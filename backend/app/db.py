@@ -4,7 +4,7 @@ from .config import DatabaseSettings
 
 
 def build_engine(settings: DatabaseSettings) -> Engine:
-    """Create once at startup when persistence is enabled. Dispose on shutdown."""
+    """Create once at startup and dispose on shutdown."""
     return create_engine(
         settings.url(),
         pool_size=3,

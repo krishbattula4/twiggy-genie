@@ -1,0 +1,306 @@
+import logging
+import secrets
+import time
+from concurrent.futures import ThreadPoolExecutor
+from uuid import UUID, uuid4
+
+import jwt
+import pytest
+from argon2 import extract_parameters
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select, text, update
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.main import app
+from app.models import DIETS, Address, Cart, Profile, User
+from app.security import HASHER
+
+PREFS = {"diet": "veg", "city": "Hyderabad", "budget": 500, "allergens": ["peanut"]}
+PIN = {"address_text": "Synthetic test point", "lat": 0, "lng": 0, "city": "Hyderabad"}
+
+
+def credentials():
+    return {"email": uuid4().hex + "@example.org", "password": secrets.token_urlsafe(24)}
+
+
+def bearer(value):
+    return {"Authorization": "Bearer " + value}
+
+
+def signup(client):
+    body = credentials()
+    assert client.post("/api/auth/register", json=body | PREFS).status_code == 201
+    login = client.post("/api/auth/login", json=body)
+    assert login.status_code == 200
+    return bearer(login.json()["token"])
+
+
+def test_registration_login(client, engine, caplog):
+    caplog.set_level(logging.INFO)
+    creds = credentials()
+    profile = creds | PREFS
+    response = client.post(
+        "/api/auth/register", json=profile | {"email": " " + creds["email"].upper() + " "}
+    )
+    assert response.status_code == 201
+    assert set(response.json()) == {"id", "email", "kind"}
+    assert response.json()["email"] == creds["email"]
+    assert client.post("/api/auth/register", json=profile).status_code == 409
+    with Session(engine) as db:
+        user = db.get(User, UUID(response.json()["id"]))
+        assert extract_parameters(user.password_hash).memory_cost == 32768
+        assert user.password_hash.startswith("$argon2id$")
+        assert HASHER.verify(user.password_hash, creds["password"])
+        assert db.get(Profile, user.id).default_budget_paise == 50000
+    wrong = client.post("/api/auth/login", json=creds | {"password": secrets.token_hex(24)})
+    unknown = client.post("/api/auth/login", json=credentials())
+    assert wrong.status_code == unknown.status_code == 401
+    assert wrong.json() == unknown.json()
+    login = client.post("/api/auth/login", json=creds)
+    assert set(login.json()) == {"token"}
+    value = login.json()["token"]
+    auth = bearer(value)
+    me = client.get("/api/auth/me", headers=auth)
+    assert me.json() == response.json() and me.headers["cache-control"] == "no-store"
+    for sensitive in (creds["password"], creds["email"], value, user.password_hash):
+        assert sensitive not in caplog.text
+    assert client.post("/api/auth/logout", headers=auth).status_code == 204
+    assert client.get("/api/auth/me", headers=auth).status_code == 401
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"email": "invalid"},
+        {"email": "' OR 1=1 --"},
+        {"password": "tiny"},
+        {"password": "x" * 129},
+        {"password": " " * 16},
+        {"kind": "admin"},
+        {"auth_version": 10},
+        {"user_id": str(uuid4())},
+    ],
+)
+def test_registration_rejects_invalid(client, change):
+    result = client.post("/api/auth/register", json=credentials() | PREFS | change)
+    assert result.status_code == 422 and result.json() == {"error": "invalid_request"}
+
+
+def test_concurrent_duplicate(client):
+    body = credentials() | PREFS
+    with ThreadPoolExecutor(2) as threads:
+        codes = list(
+            threads.map(
+                lambda _: client.post("/api/auth/register", json=body).status_code, range(2)
+            )
+        )
+    assert sorted(codes) == [201, 409]
+
+
+def test_token_validation(client, engine):
+    auth = signup(client)
+    key = app.state.secret
+    raw = auth["Authorization"].split()[1]
+    claims = jwt.decode(raw, key, algorithms=["HS256"], audience="twiggy-api")
+    now = int(time.time())
+    assert claims["exp"] - claims["iat"] == 900
+    invalid = [
+        "bad",
+        raw[:-8] + "aaaaaaaa",
+        jwt.encode(claims, secrets.token_bytes(48)),
+        jwt.encode(claims, key, algorithm="HS384"),
+    ]
+    for override in (
+        {"iat": now - 1000, "exp": now - 1},
+        {"iat": now + 300},
+        {"type": "refresh"},
+        {"iss": "other"},
+        {"aud": "other"},
+        {"scope": "evaluation"},
+        {"ver": False},
+        {"sub": str(uuid4())},
+        {"sub": "invalid"},
+        {"iat": []},
+        {"exp": None},
+    ):
+        invalid.append(jwt.encode(claims | override, key, algorithm="HS256"))
+    assert client.get("/api/auth/me").status_code == 401
+    for item in invalid:
+        assert client.get("/api/auth/me", headers=bearer(item)).status_code == 401
+    with engine.begin() as c:
+        c.execute(update(User).where(User.id == UUID(claims["sub"])).values(disabled=True))
+    assert client.get("/api/auth/me", headers=auth).status_code == 401
+
+
+def test_profiles(client):
+    first, second = signup(client), signup(client)
+    url = "/api/profile"
+    other = client.get(url, headers=second).json()
+    data = client.get(url, headers=first).json()
+    assert data["user_id"] != other["user_id"]
+    for diet in DIETS:
+        body = PREFS | {
+            "diet": diet,
+            "version": data["version"],
+            "budget": None,
+            "allergens": [" Peanuts ", "milk", "Fish", "tree nuts"],
+        }
+        result = client.put(url, headers=first, json=body)
+        assert result.status_code == 200
+        data = result.json()
+        assert data["known_allergens"] == ["dairy", "peanut", "tree_nut"]
+        assert data["unknown_allergens"] == ["Fish"]
+        assert data["budget"] is None and data["version"] == body["version"] + 1
+        assert client.put(url, headers=first, json=body).status_code == 409
+    assert (
+        client.put(url, headers=first, json=body | {"user_id": other["user_id"]}).status_code == 422
+    )
+    assert client.get(url, headers=second).json() == other
+
+
+def test_address_isolation(client, engine):
+    a, b = signup(client), signup(client)
+    path = "/api/addresses"
+    one = client.post(path, json=PIN, headers=a).json()
+    assert one["is_default"] and not one["coordinates_verified"]
+    url = path + "/" + one["id"]
+    assert client.get(path, headers=b).json() == []
+    for method, suffix, body in [
+        ("GET", "", None),
+        ("PUT", "", PIN | {"revision": 1}),
+        ("DELETE", "", None),
+        ("PUT", "/default", None),
+    ]:
+        assert client.request(method, url + suffix, json=body, headers=b).status_code == 404
+    for change in (
+        {"lat": 91},
+        {"lng": -181},
+        {"lat": True},
+        {"city": "Delhi"},
+        {"source": "simulated"},
+        {"user_id": str(uuid4())},
+    ):
+        assert client.post(path, json=PIN | change, headers=a).status_code == 422
+    untrusted = "Test point ' with punctuation --"
+    edited = PIN | {"revision": 1, "address_text": untrusted}
+    assert client.put(url, json=edited, headers=a).json()["revision"] == 2
+    assert client.put(url, json=edited, headers=a).status_code == 409
+    assert client.get(url, headers=a).json()["address_text"] == untrusted
+    two = client.post(path, json=PIN, headers=a).json()
+    assert not two["is_default"]
+    assert client.put(path + "/" + two["id"] + "/default", headers=a).json()["is_default"]
+    assert client.get(url, headers=a).json()["revision"] == 3
+    with pytest.raises(IntegrityError), engine.begin() as c:
+        c.execute(update(Address).where(Address.id == UUID(one["id"])).values(is_default=True))
+    assert client.delete(url, headers=a).status_code == 204
+    assert client.get(url, headers=a).status_code == 404
+    assert (
+        client.put(
+            "/api/profile", headers=a, json=PREFS | {"city": "Pune", "version": 1}
+        ).status_code
+        == 200
+    )
+    assert not client.get(path, headers=a).json()[0]["is_default"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"diet": "egg"},
+        {"city": "unknown"},
+        {"budget": -5},
+        {"budget": True},
+        {"budget": 1.2},
+        {"budget": "500"},
+        {"budget": 0},
+        {"budget": 100001},
+        {"allergens": None},
+        {"allergens": [" "]},
+        {"allergens": ["x" * 65]},
+        {"allergens": [5]},
+        {"admin": True},
+        {"city": "x' OR 1=1 --"},
+    ],
+)
+def test_bad_preferences(client, change):
+    assert client.post("/api/eval/token", json=PREFS | change).status_code == 422
+    auth = signup(client)
+    assert (
+        client.put("/api/profile", headers=auth, json=PREFS | change | {"version": 1}).status_code
+        == 422
+    )
+
+
+def test_fresh_evaluation_principals(client, engine):
+    def issue(_):
+        result = client.post("/api/eval/token", json=PREFS)
+        assert result.status_code == 200 and set(result.json()) == {"token"}
+        return bearer(result.json()["token"])
+
+    with ThreadPoolExecutor(6) as threads:
+        auths = list(threads.map(issue, range(8)))
+    ids = set()
+    for auth in auths:
+        me = client.get("/api/auth/me", headers=auth).json()
+        assert me["kind"] == "evaluation" and me["email"] is None
+        ids.add(UUID(me["id"]))
+        profile = client.get("/api/profile", headers=auth).json()
+        assert all(profile[k] == v for k, v in PREFS.items()) and profile["user_id"] == me["id"]
+        (destination,) = client.get("/api/addresses", headers=auth).json()
+        assert destination["source"] == "simulated" and destination["is_default"]
+        assert all(destination[k] is None for k in ("address_text", "lat", "lng"))
+        assert (
+            client.put("/api/profile", headers=auth, json=PREFS | {"version": 1}).status_code == 403
+        )
+        assert client.post("/api/addresses", headers=auth, json=PIN).status_code == 403
+    assert len(ids) == 8
+    assert client.get("/api/addresses/" + destination["id"], headers=auths[0]).status_code == 404
+    with Session(engine) as db:
+        carts = db.scalars(select(Cart).where(Cart.user_id.in_(ids))).all()
+        assert len(carts) == len({c.destination_id for c in carts}) == 8
+        assert all(c.restaurant_id is None and c.state == "active" for c in carts)
+        with pytest.raises(IntegrityError):
+            carts[0].destination_id = carts[1].destination_id
+            db.flush()
+        db.rollback()
+    raw = auths[0]["Authorization"].split()[1]
+    claims = jwt.decode(raw, app.state.secret, algorithms=["HS256"], audience="twiggy-api")
+    assert claims["exp"] - claims["iat"] == 3600
+    with engine.begin() as c:
+        c.execute(update(User).where(User.id == UUID(claims["sub"])).values(expires_at=func.now()))
+    assert client.get("/api/auth/me", headers=auths[0]).status_code == 401
+
+
+def test_failed_provision_is_atomic(client, engine):
+    tables = (User, Profile, Address, Cart)
+
+    def counts(c):
+        return [c.scalar(select(func.count()).select_from(t)) for t in tables]
+
+    with engine.begin() as c:
+        before = counts(c)
+        c.execute(text("ALTER TABLE carts ADD CONSTRAINT test_reject CHECK (false) NOT VALID"))
+    try:
+        assert client.post("/api/eval/token", json=PREFS).status_code == 503
+    finally:
+        with engine.begin() as c:
+            c.execute(text("ALTER TABLE carts DROP CONSTRAINT test_reject"))
+            assert counts(c) == before
+
+
+def test_malformed_rate_limit_and_missing_auth(client):
+    for url in ("/api/addresses", "/api/profile", "/api/auth/me"):
+        assert client.get(url).status_code == 401
+    url = "/api/eval/token"
+    assert client.post(url, content=b"x" * 17000).status_code == 413
+    for _ in range(12):
+        assert client.post("/api/auth/register", content=b"{").status_code == 422
+    assert client.post("/api/auth/register", json={}).status_code == 429
+    assert client.post(url, json=PREFS).status_code == 200
+
+
+def test_invalid_settings(engine, monkeypatch):
+    monkeypatch.setenv("JWT_SECRET", "short")
+    with pytest.raises(ValueError), TestClient(app):
+        pytest.fail("invalid signing key accepted")

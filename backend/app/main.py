@@ -1,14 +1,94 @@
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
+from starlette.types import ASGIApp, Receive, Scope, Send
 
-app = FastAPI(title="Twiggy", docs_url=None, redoc_url=None, openapi_url=None)
+from .accounts import router
+from .config import DatabaseSettings, load_local, signing_key
+from .db import build_engine
+from .security import DB, Limiter
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    load_local()
+    app.state.secret = signing_key()
+    app.state.engine = build_engine(DatabaseSettings.from_env())
+    app.state.limiter = Limiter()
+    try:
+        yield
+    finally:
+        app.state.engine.dispose()
+
+
+app = FastAPI(title="Twiggy", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app.include_router(router)
+
+
+class LimitBody:
+    """Bound incoming JSON including chunked bodies before FastAPI parses them."""
+
+    def __init__(self, app: ASGIApp):
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send):
+        if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}:
+            return await self.app(scope, receive, send)
+        data = bytearray()
+        while True:
+            event = await receive()
+            if event["type"] == "http.disconnect":
+                return
+            chunk = event.get("body", b"")
+            if len(data) + len(chunk) > 16384:
+                await JSONResponse({"error": "request_too_large"}, 413)(scope, receive, send)
+                return
+            data.extend(chunk)
+            if not event.get("more_body", False):
+                break
+        delivered = False
+
+        async def replay():
+            nonlocal delivered
+            if delivered:
+                return await receive()
+            delivered = True
+            return {"type": "http.request", "body": bytes(data)}
+
+        await self.app(scope, replay, send)
+
+
+app.add_middleware(LimitBody)
+
+
+@app.middleware("http")
+async def protect(request: Request, call_next):
+    path = request.url.path.rstrip("/")
+    limits = {"/api/auth/register": 12, "/api/auth/login": 30, "/api/eval/token": 120}
+    peer = request.client.host if request.client else "unknown"
+    if path in limits and not request.app.state.limiter.allow((peer, path), limits[path]):
+        return JSONResponse({"error": "rate_limited"}, 429, headers={"Retry-After": "60"})
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.exception_handler(HTTPException)
 async def http_error(_: Request, exc: HTTPException):
-    code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "request_error")
+    code = {
+        401: "unauthorized",
+        403: "forbidden",
+        404: "not_found",
+        405: "method_not_allowed",
+        409: "conflict",
+        422: "invalid_request",
+        503: "unavailable",
+    }.get(exc.status_code, "request_error")
     return JSONResponse({"error": code}, status_code=exc.status_code, headers=exc.headers)
 
 
@@ -20,6 +100,18 @@ async def invalid_request(_: Request, __: RequestValidationError):
 @app.exception_handler(Exception)
 async def internal_error(_: Request, __: Exception):
     return JSONResponse({"error": "internal_error"}, status_code=500)
+
+
+@app.exception_handler(SQLAlchemyError)
+async def database_error(_: Request, __: SQLAlchemyError):
+    return JSONResponse({"error": "unavailable"}, status_code=503)
+
+
+@app.get("/api/ready")
+def ready(db: DB):
+    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0001":
+        raise HTTPException(503)
+    return {"status": "ready"}
 
 
 @app.get("/api/health")

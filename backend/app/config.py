@@ -1,7 +1,23 @@
 import os
+import re
 from dataclasses import dataclass, field
+from pathlib import Path
 
+from dotenv import load_dotenv
 from sqlalchemy import URL
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+def load_local():
+    load_dotenv(ROOT / ".env", override=False, interpolate=False)
+
+
+def signing_key() -> bytes:
+    raw = os.getenv("JWT_SECRET", "")
+    if not re.fullmatch(r"[a-fA-F0-9]{96}", raw) or len(set(raw.lower())) < 10:
+        raise ValueError("Generate JWT_SECRET with secrets.token_hex(48)")
+    return bytes.fromhex(raw)
 
 
 @dataclass(frozen=True)
@@ -16,15 +32,20 @@ class DatabaseSettings:
     def from_env(cls):
         if not (password := os.getenv("POSTGRES_PASSWORD")):
             raise ValueError("Set POSTGRES_PASSWORD before using PostgreSQL")
-        port = int(os.getenv("POSTGRES_PORT", "5432"))
-        if not 1 <= port <= 65535:
+        raw = os.getenv("POSTGRES_PORT", "5432")
+        if not raw.isascii() or not raw.isdigit() or len(raw) > 5 or not 1 <= int(raw) <= 65535:
             raise ValueError("Invalid PostgreSQL port")
+        if any(
+            not os.getenv(name, "default").strip()
+            for name in ("POSTGRES_HOST", "POSTGRES_USER", "POSTGRES_DB")
+        ):
+            raise ValueError("Invalid PostgreSQL settings")
         return cls(
             password=password,
             user=os.getenv("POSTGRES_USER", cls.user),
             database=os.getenv("POSTGRES_DB", cls.database),
             host=os.getenv("POSTGRES_HOST", cls.host),
-            port=port,
+            port=int(raw),
         )
 
     def url(self) -> URL:
