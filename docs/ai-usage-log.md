@@ -31,3 +31,9 @@ Keep provider and model selection server-side and configurable. The owner report
 | Gemini 3.1 Flash Lite | 15 | 250,000 | 500 |
 
 Use a disabled default and a fake adapter for tests. Before any later live check require owner approval, confirmed free access, server-only credentials and an explicit user action. Reserve usage atomically before each attempt. Until quota scope is known apply the lower shared ceiling across both models. Enforce per-user budgets and stop on quota, unknown pricing or provider errors. No automatic retries or fallback calls. Record model, usage, latency and outcome without payloads. Leave missing token or cost data unknown.
+
+## P5 · 2026-12-22
+
+Sitanshu confirmed the official endpoint and tools, external authorization semantics and separate future Genie consent. Codex reviewed the existing code, private P1 material and official SDK, implemented transport, typed bindings, shared approval transitions, tests, smoke runner, CI and documentation. Windows sandbox startup again required scoped approvals. Initial resolution exposed a hash-mode mismatch, an unavailable GitHub patch on PyPI and an idna constraint. A separate resolver report and hash-checked lock fixed installation. The unknown-tool test found an SDK exception mismatch, corrected before publication. See [verified results](requirements-checklist.md#p5-verification).
+
+No additional agents, Gemini requests, billing, purchases, real orders, deployment or P6 implementation. Inspector and a supported Node runtime were installed under the ignored local cache only.

@@ -89,34 +89,11 @@ For example, request `GET /api/restaurants?diet=veg&under=300&limit=5` then send
 - Discovery returns restaurant (null for search), matches with restaurant, dish, eta and orderable, next_offset, constraints and limitation. Dish price is source INR. ETA includes prep_minutes, travel_minutes, total_minutes, destination_type, model and assumptions.
 - A basket contains cart_id, version, restaurant, lines (dish, quantity, unit_paise, subtotal_paise, blockers), total_paise, additional_fees_paise (zero), constraints, blockers, eta and limitation.
 - Send `{}` to preview. The response carries confirmation_id, cart, destination, profile_version, approvals_required (two above 200000 paise, otherwise one), expires_at and simulated. A new preview replaces the previous one. The ID alone confers no authorization.
-- Receipts include order_id, placed_at, status, events with status and occurred_at, cart, destination and simulated. See the [schedule](../ARCHITECTURE.md#lifecycles). No public approval or placement route exists.
+- Receipts include order_id, placed_at, status, events with status and occurred_at, cart, destination and simulated. See the [schedule](../ARCHITECTURE.md#lifecycles). REST exposes no approval or placement route.
 - Business failures include a stable code and safe message, for example `{"error":"closed","message":"This restaurant is closed."}`. Unknown restaurant, dish, line or order returns 404. Unresolved exclusions, missing label metadata or quantity overflow return 422. Conflicts such as diet_conflict, allergen_conflict, different_restaurant, over_budget, cart_changed, key_conflict, too_late and not_cancellable return 409.
 
-## Proposed MCP transport
+## Authenticated MCP in P5
 
-P3 validates evaluation and regular tokens at the API boundary. The future MCP transport must validate a specific accepted audience and scope. Verify the dashboard lifetime and audience rules before P5. No MCP calls are available yet.
+See the [wire contract and safe workflow](mcp-client-guide.md) for all eight tools, arguments, typed responses, error codes and retries. Use POST /mcp with the same regular or evaluation bearer as REST. The backend has one strictly checked audience. Per-user authentication also applies to discovery, initialization and notifications. There is no transport session or request-ID replay cache.
 
-Use Streamable HTTP at `/mcp`. Authenticate every request. Publish JSON Schemas through tools/list. All tools derive the owner from the bearer. Never accept an owner argument. Use structured results and a readable summary. Report business failures with isError, a stable code, safe message and next action. Protocol errors use MCP errors. These are proposed field names pending evaluator checks.
-
-| Tool | Required input | Optional input and behavior |
-| --- | --- | --- |
-| search_restaurants | none | city defaults to profile, query, cuisine, diet, allergens, price_band (1–4), min_price and max_price (unit INR), min_rating (restaurant, 0–5), max_eta_minutes, limit (20), cursor. Return open matches with IDs and matching dish estimates |
-| get_menu | restaurant_id | Same dish filters and paging. Return IDs, variants, price, labels, prep and orderability. A closed menu stays read-only |
-| add_to_cart | dish_id | quantity defaults to 1, operation defaults to add. Infer merchant from dish. Return updated cart |
-| view_cart | none | Current cart or empty lines, server totals, constraints, version and any blockers |
-| preview_order | none | address_id defaults to owned default. Return priced lines, total, destination type, ETA assumptions, confirmation_id, expiry, required approval count and review URL |
-| place_order | confirmation_id from preview | Require validated authorization under the P5 protocol still to be verified. Return order_id, immutable receipt and simulated status |
-| track_order | order_id | Return own order status, timestamped history and estimate |
-| cancel_order | order_id | Optional reason. Cancel only while Placed after advancing due transitions. Repeat cancellation returns prior result |
-
-Apply all active item predicates to the **same dish**. Compute search ETA for one unit of a qualifying dish. Return that dish ID and distinguish the cart estimate. Sort by descending rating then ascending ID and bind cursors to the filters. Bounds are inclusive, with strict language such as “under” enforced separately. Never loosen a profile restriction. Intersect diets, union allergen exclusions and use the tighter spending cap. Reject destination conflicts. Unknown ETA cannot satisfy a hard filter.
-
-For cart edits, add increments the existing line, set replaces it, and remove deletes it. Set with zero also removes. Reject negative, fractional or resulting quantities above 99. Reject mixed merchants without clearing the cart. Resolve ambiguous references with the user. Each accepted change increments the version and invalidates outstanding consent. Optional expected_version detects conflicts. Without it operate on the locked current state.
-
-Support optional idempotency_key on writes. Scope by principal and operation and store the canonical payload digest and result transactionally. A duplicate key with a changed payload conflicts. Otherwise return the first result. Without a key, use the session and stable request ID for a transport retry. A new add request is another increment. Do not blindly retry an ambiguous increment. Reconcile with view_cart. Placement always deduplicates by owner and confirmation, even with a new request ID.
-
-## Delivery simulation and approval
-
-An evaluation destination is a server-owned city record marked simulated, without a street address or personal coordinates. Use the [versioned estimate](database-design.md#availability-and-delivery). No real fulfillment. Regular users select an owned address with an unverified pin.
-
-Genie must enforce [independent approval](security-design.md#independent-approval). The proposed review URL is optional design work. An external evaluator may support only preview_order followed by place_order with confirmation_id. Defer the external mechanism to P5 after official verification. Never count generated prose as human consent.
+Preview returns a five-minute owner-bound confirmation_id. It does not order. After review and approval the external host deliberately invokes place_order with the ID. Above ₹2,000 wait for a second approval before returning the server's second_challenge on a second invocation. No client claim can waive validation. Exact completed keyed retries replay the original receipt. Other attempts to reuse a consumed quote fail with confirmation_used. This is a simulated host attestation protocol. See [consent boundaries](security-design.md#independent-approval).

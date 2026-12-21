@@ -1,8 +1,23 @@
 # Twiggy + Genie
 
-India AI Open 2026 · Sitanshu · P4
+India AI Open 2026 · Sitanshu · P5
 
-Sign in to browse the catalog, edit a persistent single-restaurant cart and preview a simulated order. FastAPI uses shared commerce services backed by PostgreSQL 17. The browser and public API stop at preview for new purchases. Only isolated tests provision an approval authority for the internal placement service. Tracking and cancellation are available for owned orders. No real fulfillment, payments, MCP or Genie.
+Sign in to browse the catalog, edit a persistent single-restaurant cart and preview a simulated order. The browser and REST API stop at preview for purchases. Authenticated MCP hosts can also authorize simulated placement, track and cancel through the same FastAPI services and PostgreSQL 17. No real fulfillment, payments or Genie agent.
+
+## Test MCP
+
+After the [local checks](#local-checks), run `& $python backend/mcp_smoke.py` for a disposable live server, synthetic PostgreSQL catalog and official Python client. With verified private data add `--official`. For interactive use [seed the catalog](#reproduce-p1-locally), [start FastAPI](#run-the-shell) and obtain a test token in PowerShell without printing it.
+
+```powershell
+$base = 'http://127.0.0.1:8000'
+$testProfile = @{city='Hyderabad'; diet='veg'; allergens=@('peanut'); budget=500} | ConvertTo-Json
+$issued = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentType 'application/json' -Body $testProfile
+$headers = @{Authorization = ('Bearer ' + $issued.token)}
+```
+
+Use the private header value on every Streamable HTTP request to `http://127.0.0.1:8000/mcp`. Each issuance creates a separate one-hour evaluation identity. A regular login bearer also works. Never paste credentials into chat or a command line. Revoke with `Invoke-RestMethod -Method Post -Uri "$base/api/auth/logout" -Headers $headers`.
+
+Discover search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order. Present the actual preview before placing. A deliberate authenticated placement with the valid confirmation_id attests to host approval. Above ₹2,000 ask again before sending second_challenge. The server cannot observe the human interaction. See the [client guide and schemas](docs/mcp-client-guide.md), [verification](docs/requirements-checklist.md#p5-verification) and [future Genie contract](docs/mcp-integration.md).
 
 ## Local checks
 
@@ -75,4 +90,4 @@ The importer runs verification again before insertion. It compares all stored ca
 
 ## Project records
 
-Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). P5 requires separate owner approval.
+Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). P6 requires separate owner approval.

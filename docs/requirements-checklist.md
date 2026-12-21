@@ -1,6 +1,6 @@
 # Requirements and evidence
 
-P4 scope as of 2026-12-22. The supplied v1 README and owner brief are the available competition references. Dashboard-only details remain open.
+P5 scope as of 2026-12-22. The supplied v1 README and owner-confirmed challenge contract govern this implementation.
 
 ## Official requirements identified in the supplied material
 
@@ -9,10 +9,35 @@ P4 scope as of 2026-12-22. The supplied v1 README and owner brief are the availa
 | Preserve v1 IDs and seed from the official files | All six source and four report hashes matched. PostgreSQL seed verified twice with 120 restaurants, 3,000 dishes, 7 labels, 3,133 links and no intent records |
 | Block closed merchants and use preparation plus travel for estimates | [Runtime policy](database-design.md#availability-and-delivery) tested at discovery, cart, preview and placement, including closure after preview and unknown ETA |
 | Treat catalog text as untrusted | All eight flagged descriptions preserved exactly. Deferred ORM field requires explicit loading. No agent path exists |
-| POST /api/eval/token and eight required tools | [Issuance](api-contracts.md) verified with exact token envelope and fresh isolated identities. All eight tool names documented. Transport and execution pending |
-| Enforce profile, cart, budget and explicit consent including a second approval above ₹2,000 | [Internal enforcement](security-design.md) verified with signed test evidence and concurrent transactions. Human-facing issuer and public placement remain pending |
+| POST /api/eval/token and eight required tools | [Issuance](api-contracts.md) verified with exact token envelope and fresh isolated identities. Live SDK discovery, ordering and cancellation passed |
+| Enforce profile, cart, budget and explicit consent including a second approval above ₹2,000 | [External host attestations and internal signed verification](security-design.md) tested separately. Independent Genie controller pending P6 |
 | Evaluate at least 25 supplied intents end to end for M6 | Pending. The 40 offline P1 screens are analysis only |
 | Original challenge-window history and public source | Existing repository had no commits or remotes. Verified [public initial commit](https://github.com/krishbattula4/twiggy-genie/commit/3bc54e67d33ae85869d2b5e1aa0f41a0641f4dc5) on main with matching remote HEAD. No history rewritten |
+
+## P5 verification
+
+| Area | Local evidence |
+|---|---|
+| Baseline | Clean main and remote HEAD at 816171226c73e042b206ece3e816d5ce0ce52b32, [successful P4 run](https://github.com/krishbattula4/twiggy-genie/actions/runs/50877445026), 74 backend tests in 27.79 s and five browser tests in 15.3 s |
+| Integrity | Six original and four report hashes matched. Verified wheel lock with 64 hashes, pip check, Ruff, healthy PostgreSQL, Compose validation and Alembic 0002 with no drift |
+| Live HTTP | Official Python SDK 2.4.0 negotiated 2026-07-28 and 2025-11-25. Fresh evaluation tokens, schema discovery, all eight tools, separate cancellation and cleanup passed with real PostgreSQL. Local official-catalog smoke passed in both modes. Inspector 2.20.0 CLI passed strict listing and authenticated synthetic search |
+| Isolation | Both cart directions between REST and MCP, regular address checkout, forged, expired, revoked and wrong-claim tokens, disabled users, hostile origins, malformed JSON, excessive size, foreign IDs, invalid edits and inert text tested |
+| Placement | ₹2,000 ordinary checkout, 200001 paise policy boundary and ₹2,100 two-stage checkout passed. The catalog only supports whole rupees. Three concurrent first calls yielded one challenge. Three final calls with different keys yielded one order. Exact keyed retry replayed that receipt. Changes to cart, profile, destination, price, availability and expiry rejected |
+| Regression | 93 pytest tests passed in 26.61 s including three private tests. Clean npm install, npm ls, TypeScript, ESLint, Vite build and five Playwright tests passed in the local verification run. Browser suite took 19.3 s. The existing ESLint support warning remains |
+| Hosted scope | [Actions by commit](https://github.com/krishbattula4/twiggy-genie/actions/workflows/ci.yml) includes a separate live protocol step on synthetic PostgreSQL. Three private tests skip in public clones. No organizer harness or production host was exercised |
+
+Local median milliseconds across ten sequential SDK cycles after one warm-up against the verified catalog. Auth includes the principal lookup. Service includes SQL, transaction and commit excluding adapter encoding. SQL is overlapping cursor execution time across both phases. Encode covers structured output and compact JSON. Residual includes loopback HTTP, SDK negotiation headers, dispatch, scheduling, wire serialization and client validation. Independent medians need not sum. These measurements exclude token issuance and human delay.
+
+| Tool | Total | Auth | Service | SQL overlap | Encode | Residual |
+|---|---:|---:|---:|---:|---:|---:|
+| search_restaurants | 32.68 | 3.04 | 21.07 | 6.31 | 0.16 | 8.47 |
+| get_menu | 25.00 | 3.33 | 13.49 | 7.13 | 0.15 | 7.91 |
+| add_to_cart | 26.79 | 3.27 | 18.77 | 12.08 | 0.07 | 4.64 |
+| view_cart | 18.15 | 2.83 | 11.12 | 7.13 | 0.07 | 4.35 |
+| preview_order | 22.41 | 3.21 | 14.12 | 9.15 | 0.08 | 4.64 |
+| place_order | 34.46 | 2.95 | 26.89 | 17.50 | 0.08 | 4.59 |
+| track_order | 14.98 | 2.84 | 7.56 | 4.92 | 0.09 | 4.57 |
+| cancel_order | 16.60 | 2.98 | 8.60 | 5.68 | 0.10 | 4.49 |
 
 ## P4 verification
 
@@ -71,7 +96,7 @@ P4 implements the simulated city reference, 20 km/h travel assumption, zero extr
 
 ## Pending dashboard or organizer verification
 
-- Confirm the supplied evaluation contract against the dashboard, token lifetime, required tool arguments and filter units. P5 must check if preview_order followed by place_order with confirmation_id is sufficient. A separate external human channel could break compatibility. P4 exposes no placement transport. Maintain Genie's human consent requirements independently.
+- The owner confirmed the ordinary external contract. The second-stage wire format, token lifetime and optional filters are engineering choices. Organizer client compatibility remains untested. Maintain Genie's independent human consent requirement.
 - Simulation acceptance, time policy, fee rules, spice zero, allergen coverage and data redistribution rights.
 - Challenge timing and submission evidence, hosting rules, scoring rubric, required demo materials and any additional milestones.
 - Confirm model identifiers, free access and how quotas are shared before any separately authorized live integration check.

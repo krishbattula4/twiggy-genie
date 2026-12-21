@@ -8,9 +8,9 @@ Alembic revision 0001 creates nine tables. A separate offline importer verifies 
 
 Revision 0002 adds six commerce tables. The [REST adapter](backend/app/commerce_api.py) passes typed commands to [shared services](backend/app/commerce/) without HTTP objects. Context owns transaction scope, account checks, destination resolution and retry records. Catalog uses one bounded join and tests every active condition on the same dish before paging. The policy module computes the diet intersection, allergen union, tightest budget, travel estimate and blockers. Cart and checkout reuse these rules with current database values. Orders persist due transitions on demand.
 
-The public surface ends at preview for purchases. Internal approval and placement require independent evidence. The only signer lives in tests. A future adapter must provide a validated principal and the same short transaction scope. No model has database access.
+P5 adds [an exact ASGI route](backend/app/mcp_transport.py) at /mcp. FastAPI creates a fresh official SDK StreamableHTTPSessionManager per lifespan and shuts it down before disposing the engine. The transport is stateless with JSON responses. Every request authenticates before dispatch. The [eight bindings](backend/app/mcp_tools.py) validate typed inputs, offload a short synchronous transaction to a worker thread and return typed results. The authentication connection is released before tool execution. No model has database access.
 
-The context, component, deployment and tool diagrams include future P5 transport, P6 agent work and later hosting. Sessions, messages, memory and usage accounting are also future work.
+The external placement adapter records host attestations under the same profile and quote locks and calls the shared placement service. The internal signed verifier remains separate. Only tests provision a signer. REST purchases end at preview. The diagrams include future P6 agent work and later hosting. Sessions, messages, memory and usage accounting are also future work.
 
 ## Context
 
@@ -121,7 +121,7 @@ sequenceDiagram
 
 Login verifies Argon2id and establishes a secure session. Evaluation issuance creates an isolated principal and a simulated city destination. External clients initialize and call tools at /mcp with their bearer on every request. Genie gets a short-lived MCP audience token server-side and runs the identical SDK protocol. No credential enters model context. Missing information stops the loop for a user turn.
 
-The [eight proposed tools](docs/api-contracts.md) must preserve server-side authorization. Genie requires [explicit user approval](docs/security-design.md). The external approval mechanism remains open for P5. The implemented [estimate](docs/database-design.md#availability-and-delivery) uses a city reference for evaluation without storing a personal pin.
+The [eight implemented tools](docs/mcp-client-guide.md) accept external host attestations. The future [Genie controller](docs/mcp-integration.md) must capture independent, quote-specific user actions before dispatch. The implemented [estimate](docs/database-design.md#availability-and-delivery) uses a city reference for evaluation without storing a personal pin.
 
 ## Lifecycles
 

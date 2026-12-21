@@ -30,3 +30,12 @@ Sitanshu approved shared commerce and a minimal local UI through P4. These engin
 - Keep one five-minute quote per cart. Internal approval validates independent signed, rotating challenges. Tests alone simulate the trusted issuer. No public placement route or extra mandatory evaluator step. Resolve the preview_order and place_order compatibility risk in P5 without weakening Genie's user-action requirement.
 - Progress simulated orders on demand using stored deadlines. Allow cancellation only before acceptance at 15 seconds. No background process, payment or refund.
 - Keep private data and analysis local. Public automation runs with a small synthetic catalog. No new packages, hosting or model calls.
+
+## P5 · 2026-12-22
+
+Sitanshu supplied the complete available contract, approved external host attestation and required two separate approvals above ₹2,000. No extra ordinary credential or tool. Preserve independent user consent in the future Genie controller. This supersedes earlier provisional external signing proposals.
+
+- Keep the random confirmation ID in trusted code because only the server can bind, expire and atomically consume a priced quote. Text cannot issue one. A deliberate external host call records the authorization signal. The second_challenge field is an engineering extension. Never infer human intent from it.
+- Ask on ambiguity or blockers. Act only within clear constraints. Require a trusted affirmative user event before each Genie placement call. See the [controller design](mcp-integration.md). Keep the P4 15-second simulated cancellation deadline. Live immediate cancellation worked. Manual interaction may take longer and warrants later usability testing.
+- Use SDK 2.4.0 from PyPI. GitHub listed [2.4.1](https://github.com/modelcontextprotocol/python-sdk/releases/tag/v2.4.1) but PyPI rejected that exact release for both packages. The transport applies bounded Pydantic JSON parsing before SDK dispatch. Recheck the patch before deployment. Keep FastAPI 0.128.0, Starlette 0.50.0 and Pydantic 2.12.5. The new HTTP stack required moving idna from 3.11 to 3.22.
+- Genuine protocol evaluation failure for the walkthrough: an unknown tool yielded -32603 because the adapter passed an ErrorData object to the SDK v2 exception constructor. Supplying code and message restored -32602 and the live regression passed. This was a local adversarial test. No organizer score or agent evaluation is claimed.
