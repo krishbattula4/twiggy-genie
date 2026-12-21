@@ -12,7 +12,7 @@ P2-R scope as of 2026-12-21. The supplied v1 README and owner brief are the avai
 | POST /api/eval/token and eight required tools | [Contract design](api-contracts.md) only. Issuance, transport, tool discovery and execution pending |
 | Enforce profile, cart, budget and explicit consent including a second approval above ₹2,000 | [Security design](security-design.md) only. Transaction and concurrency tests pending |
 | Evaluate at least 25 supplied intents end to end for M6 | Pending. The 40 offline P1 screens are analysis only |
-| Original challenge-window history and public source | Existing repository had no commits or remotes. Verify publication, HEAD and Actions separately in the P2-R handoff |
+| Original challenge-window history and public source | Existing repository had no commits or remotes. Verified [public initial commit](https://github.com/krishbattula4/twiggy-genie/commit/3bc54e67d33ae85869d2b5e1aa0f41a0641f4dc5) on main with matching remote HEAD. No history rewritten |
 
 ## Local foundation evidence
 
@@ -24,7 +24,7 @@ P2-R scope as of 2026-12-21. The supplied v1 README and owner brief are the avai
 | TypeScript, ESLint and Vite | Passed. 1,710 modules transformed. ESLint emitted a version support warning at install |
 | Chromium Playwright | 3 tests passed. Live proxy to FastAPI returned HTTP 200 and expected JSON. Theme, keyboard and mobile retry tests use mocked health responses |
 | Compose | Configuration valid. No running project database or listener on 5432. Live PostgreSQL query skipped |
-| CI | Reviewed read-only workflow, pinned runtimes, locked installs, browser dependencies and loopback checks. Public CI omits restricted data. Local results do not establish hosted success |
+| CI | Read-only workflow with pinned runtimes, locked installs and loopback checks. Public CI omits restricted data. [First run](https://github.com/krishbattula4/twiggy-genie/actions/runs/50845437492) failed before jobs ran. Moved the pip command into a YAML block. Check the latest run for hosted results |
 | Gemini | Disabled. Live connectivity deferred |
 
 ## Proposed enhancements and policies
