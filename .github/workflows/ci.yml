@@ -39,7 +39,9 @@ jobs:
           python -m pip check
           python -m ruff check backend scripts/verify_dataset.py
       - name: PostgreSQL regressions and synthetic commerce tests
-        run: python -m pytest backend -ra
+        run: python -m pytest backend -ra --ignore=backend/tests/test_mcp.py --ignore=backend/tests/test_mcp_live.py
+      - name: Live Streamable HTTP client, security and concurrency
+        run: python -m pytest backend/tests/test_mcp.py backend/tests/test_mcp_live.py -ra
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
