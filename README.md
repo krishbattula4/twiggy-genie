@@ -1,8 +1,8 @@
 # Twiggy + Genie
 
-India AI Open 2026 · Sitanshu · P3
+India AI Open 2026 · Sitanshu · P4
 
-The React shell uses FastAPI through Vite for health, registration, login, logout and profile editing. PostgreSQL stores identity, addresses, empty carts and a verified catalog. Evaluation tokens are available through the API. Ordering, MCP and Genie remain future work.
+Sign in to browse the catalog, edit a persistent single-restaurant cart and preview a simulated order. FastAPI uses shared commerce services backed by PostgreSQL 17. The browser and public API stop at preview for new purchases. Only isolated tests provision an approval authority for the internal placement service. Tracking and cancellation are available for owned orders. No real fulfillment, payments, MCP or Genie.
 
 ## Local checks
 
@@ -45,6 +45,12 @@ Pop-Location
 
 The container binds to loopback only. GET /api/health is process liveness. GET /api/ready checks database access and the migration version. Neither certifies a seeded catalog. See the [API examples](docs/api-contracts.md).
 
+## Try the local commerce flow
+
+Upgrade through revision 0002 and follow [catalog acquisition](#reproduce-p1-locally) before browsing. Sign up, sign in and choose a menu. Add an item and adjust the quantity. If the cart has no destination, supply your own label and pin for the selected city. Coordinates are unverified. Preview shows the simulated total, estimate, approval count and expiry. A changed profile may block the cart. Remove affected items or clear the cart to recover.
+
+The [evaluation API](docs/api-contracts.md) uses an isolated simulated city destination. Leave the internal approval key unset. Run the private catalog exercise with `& $python -m pytest backend/tests/test_official_commerce.py -q -s` after acquiring the data. It exercises the complete simulated lifecycle through cancellation in a disposable database. See [local evidence and timings](docs/requirements-checklist.md#p4-verification).
+
 ## Run the shell
 
 Run each command from the root in its own terminal, then open [localhost](http://127.0.0.1:5173). Keep the default same-origin API path.
@@ -69,4 +75,4 @@ The importer runs verification again before insertion. It compares all stored ca
 
 ## Project records
 
-Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). P4 requires separate owner approval.
+Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). P5 requires separate owner approval.

@@ -1,10 +1,16 @@
 # Twiggy + Genie
 
-P3 runs a React account form through Vite and FastAPI against PostgreSQL 17. The API validates bearer identity, loads current account state and scopes every resource query to its owner. SQLAlchemy sessions span one request. Writes commit before the response, and failures roll back. The application creates the engine on startup and disposes it on shutdown. GET /api/health checks liveness and GET /api/ready queries the schema revision.
+P4 runs React through Vite and FastAPI against PostgreSQL 17. The API validates bearer identity, loads current account state and scopes every resource query to its owner. SQLAlchemy sessions span one request. Writes commit before the response, and failures roll back. The application creates the engine on startup and disposes it on shutdown. GET /api/health checks liveness and GET /api/ready queries the schema revision.
 
 Alembic revision 0001 creates nine tables. A separate offline importer verifies P1 and seeds the catalog. No application path imports the evaluator or P1 audit. The browser stores its short-lived token in memory. See [implemented routes](docs/api-contracts.md) and the [schema](docs/database-design.md).
 
-The diagrams below show the broader target. P3 ends at identity, profiles, addresses, catalog persistence and empty carts. Commerce, consent, MCP, Genie, streaming and deployment remain unimplemented.
+## Implemented commerce path
+
+Revision 0002 adds six commerce tables. The [REST adapter](backend/app/commerce_api.py) passes typed commands to [shared services](backend/app/commerce/) without HTTP objects. Context owns transaction scope, account checks, destination resolution and retry records. Catalog uses one bounded join and tests every active condition on the same dish before paging. The policy module computes the diet intersection, allergen union, tightest budget, travel estimate and blockers. Cart and checkout reuse these rules with current database values. Orders persist due transitions on demand.
+
+The public surface ends at preview for purchases. Internal approval and placement require independent evidence. The only signer lives in tests. A future adapter must provide a validated principal and the same short transaction scope. No model has database access.
+
+The context, component, deployment and tool diagrams include future P5 transport, P6 agent work and later hosting. Sessions, messages, memory and usage accounting are also future work.
 
 ## Context
 
@@ -115,11 +121,11 @@ sequenceDiagram
 
 Login verifies Argon2id and establishes a secure session. Evaluation issuance creates an isolated principal and a simulated city destination. External clients initialize and call tools at /mcp with their bearer on every request. Genie gets a short-lived MCP audience token server-side and runs the identical SDK protocol. No credential enters model context. Missing information stops the loop for a user turn.
 
-The [eight proposed tools](docs/api-contracts.md) must preserve server-side authorization. Genie requires [explicit user approval](docs/security-design.md). The external approval mechanism remains open for P5. The [availability and delivery proposal](docs/database-design.md#availability-and-delivery) uses the stored flag and a city reference for evaluation. P3 stores a destination without a pin and computes no ETA.
+The [eight proposed tools](docs/api-contracts.md) must preserve server-side authorization. Genie requires [explicit user approval](docs/security-design.md). The external approval mechanism remains open for P5. The implemented [estimate](docs/database-design.md#availability-and-delivery) uses a city reference for evaluation without storing a personal pin.
 
 ## Lifecycles
 
-- Cart starts empty. First add chooses one restaurant. Further edits use the current version and exact dish ID. Final removal releases the restaurant. Successful checkout seals the cart. Start a new cart on the next add.
+- Cart starts empty. First add chooses one restaurant. Further edits use the current version and exact dish ID. Final removal releases the restaurant and request restrictions. Successful placement seals the cart and creates its empty successor immediately.
 - Preview prices the whole cart. Consent moves from pending to approved, or pending to first approval to approved above ₹2,000. Expiry or material change voids all approvals. Placement consumes approval atomically. See [contracts](docs/api-contracts.md).
 - Simulated orders follow the graph below. On reads and cancellation lock the order and append all due transitions in order under an injected UTC clock. Base deadlines on the original placement time and a versioned simulation schedule. This avoids background workers. Late polling never extends the cancellation window. A missing ETA must stay unknown even if the simulation advances.
 
@@ -127,14 +133,17 @@ The [eight proposed tools](docs/api-contracts.md) must preserve server-side auth
 stateDiagram-v2
   [*] --> Placed
   Placed --> Cancelled
-  Placed --> Preparing
-  Preparing --> InTransit
-  InTransit --> Delivered
+  Placed --> Accepted
+  Accepted --> Preparing
+  Preparing --> OutForDelivery
+  OutForDelivery --> Delivered
   Delivered --> [*]
   Cancelled --> [*]
 ```
 
-## Streams and failure handling
+Schedule v1 stores offsets from placement. ACCEPTED occurs at 15 seconds and PREPARING at 30 seconds. OUT_FOR_DELIVERY occurs at the longest prep duration and DELIVERED at prep plus simulated travel. Zero travel allows both last events at the same instant. The service accepts an injected clock and simulation parameters. Cancellation is terminal and available strictly before acceptance. Repetition returns the cancelled receipt. No refund or actual delivery occurs.
+
+## Future streams and failure handling
 
 Use authenticated fetch POST with text/event-stream. Emit sequenced turn events (progress, tool summary, validated answer, quote, error, done), heartbeats and bounded buffering. Never stream unvalidated tool fragments to execution. Cancel generation on disconnect and reconcile committed mutations by request ID. Resume by fetching saved messages and order state. No automatic replay of writes. Disable proxy buffering. Poll order status only while visible until a live stream is justified.
 

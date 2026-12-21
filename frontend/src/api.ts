@@ -15,13 +15,13 @@ export async function checkHealth(signal: AbortSignal): Promise<void> {
 }
 
 export class AccountError extends Error {
-  constructor(public readonly status: number) {
-    super('Account request failed')
+  constructor(public readonly status: number, message?: string) {
+    super(message || 'Check the submitted details and try again.')
   }
 }
 
 export function account(path: '/auth/logout', method: 'POST', token: string): Promise<void>
-export function account<T>(path: '/auth/register' | '/auth/login' | '/profile', method: 'GET' | 'PUT' | 'POST', token?: string, body?: object): Promise<T>
+export function account<T>(path: '/auth/register' | '/auth/login' | '/profile' | '/addresses' | `/cart${string}` | `/restaurants${string}` | '/orders/preview', method: 'GET' | 'PUT' | 'POST' | 'DELETE', token?: string, body?: object): Promise<T>
 export async function account(path: string, method: string, token?: string, body?: object): Promise<unknown> {
   const response = await fetch(endpoint(path), {
     method, redirect: 'error', credentials: 'omit', cache: 'no-store',
@@ -32,6 +32,9 @@ export async function account(path: string, method: string, token?: string, body
     },
     body: body && JSON.stringify(body),
   })
-  if (!response.ok) throw new AccountError(response.status)
+  if (!response.ok) {
+    const data = await response.json().catch(() => null)
+    throw new AccountError(response.status, data?.message)
+  }
   return response.status === 204 ? undefined : response.json()
 }

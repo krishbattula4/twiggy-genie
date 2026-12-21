@@ -11,7 +11,7 @@ type Profile = {
   unknown_allergens: string[]
   version: number
 }
-type Session = { token: string; profile: Profile }
+export type Session = { token: string; profile: Profile }
 
 function Preferences({ profile }: { profile?: Profile }) {
   return <>
@@ -38,8 +38,10 @@ function Preferences({ profile }: { profile?: Profile }) {
   </>
 }
 
-export function Account() {
-  const [session, setSession] = useState<Session>()
+export function Account({ session, setSession }: {
+  session?: Session
+  setSession: (session?: Session) => void
+}) {
   const [register, setRegister] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')

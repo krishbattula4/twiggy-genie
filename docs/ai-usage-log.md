@@ -15,6 +15,12 @@ Sitanshu approved database and identity work through P3. Codex implemented the s
 
 The owner deferred the external confirmation protocol to P5. No P4 work, live provider requests, Antigravity delegation, purchases, billing or deployment.
 
+## P4 · 2026-12-22
+
+Sitanshu approved P4 and asked Codex to resume the interrupted work without restarting. Codex implemented the migration, shared commerce and safety services, HTTP and browser integration, tests and documentation. The initial migration draft needed the unique cart key before the dependent foreign key. Synthetic coordinate types needed Decimal consistency. UUID routing corrected an unintended method response on an absent placement path. An approval review usage limit interrupted a combined check. Scoped checks resumed against the intact working tree. The [verification record](requirements-checklist.md#p4-verification) distinguishes local catalog and public synthetic coverage.
+
+The test-only authority enabled simulation without introducing a public placement bypass. No Antigravity, Gemini calls, billing, production deployment or real ordering. Further phases require owner approval.
+
 ## Proposed provider adapter
 
 Keep provider and model selection server-side and configurable. The owner reported these dashboard limits. Availability, exact API model identifiers, shared quota behavior and live connectivity remain unverified.

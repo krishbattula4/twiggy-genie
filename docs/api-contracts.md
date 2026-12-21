@@ -7,7 +7,7 @@ Send JSON to the same origin. Protected requests use `Authorization: Bearer <tok
 | Method and path | Input | Success |
 | --- | --- | --- |
 | GET /api/health | Public | 200 `{"status":"ok"}` without I/O |
-| GET /api/ready | Public | 200 `{"status":"ready"}` when PostgreSQL is reachable at revision 0001, otherwise 503 |
+| GET /api/ready | Public | 200 `{"status":"ready"}` when PostgreSQL is reachable at revision 0002, otherwise 503 |
 | POST /api/auth/register | Email, password and preferences | 201 with id, normalized email and kind |
 | POST /api/auth/login | Email and password | 200 with token, valid for 15 minutes |
 | GET /api/auth/me | Either bearer | 200 with id, email (null for evaluation) and kind |
@@ -56,6 +56,42 @@ An example profile replacement and response follow.
 {"user_id":"<uuid>","version":2,"city":"Pune","diet":"eggetarian","allergens":["Peanuts","other term"],"known_allergens":["peanut"],"unknown_allergens":["other term"],"budget":600}
 ```
 
+## Commerce HTTP API in P4
+
+All routes require a current regular or evaluation bearer. Success is HTTP 200. Field names and bounds are defined in [contracts.py](../backend/app/commerce/contracts.py). Unknown body fields are rejected. Use the IDs from discovery responses.
+
+| Method and path | Input | Result |
+| --- | --- | --- |
+| GET /api/restaurants | Query filters below | One matching dish per restaurant |
+| GET /api/restaurants/{restaurant_id}/menu | Official restaurant ID and query filters | Merchant and matching dishes, including read-only closed menus |
+| GET /api/cart | None | Current basket, including empty or blocked lines |
+| POST /api/cart/items | dish_id, optional quantity (default 1), limits and write options | Basket after increment |
+| PUT /api/cart/items/{dish_id} | quantity, optional limits and write options | Replaced quantity, zero removes |
+| DELETE /api/cart/items/{dish_id} | Write options in query | Basket after removal |
+| DELETE /api/cart | Write options in query | Empty basket |
+| POST /api/orders/preview | Optional JSON with address_id, limits and write options | Five-minute quote using the owned default unless another owned active address is selected |
+| GET /api/orders | limit 1–50 (default 20), offset 0–100000 | Receipts newest first |
+| GET /api/orders/{order_id} | UUID | Receipt with all elapsed transitions |
+| POST /api/orders/{order_id}/cancel | UUID, no body | Cancelled receipt, including repeat requests. Late requests return 409 after recording elapsed transitions |
+
+**Filters.** Use city (profile by default), query (up to 80 characters), cuisine (up to 60), min_price and max_price (inclusive whole rupees per dish), min_rating (0–5), price_band (1–4), spice_level (0–5), jain_friendly and the limits below. Search matches restaurant or dish names and filters restaurant rating. Menu matches dish names and filters dish rating. Only discovery applies availability (open by default, closed or all). A different city is browse-only. Use offset 0–3000 and limit 1–50 (default 20). Rating descends, then merchant ID, price and dish ID ascend.
+
+**Limits.** Set diet, allergens (repeated query parameter or JSON array), budget, under, max_total_paise or max_eta_minutes (1–1440). Use whole rupees 1–100000 for budget and under. For example budget 300 allows 30000 paise and under 300 allows 29999. The exact cap can be 1–10000000 paise. The tightest cap wins. Discovery checks one unit. Positive edits retain stricter explicit limits until the last line leaves. Profile limits are always reloaded. Discovery filters apply to that query and preview limits to that quote. Pass desired limits on add to persist them. Unknown ETA cannot satisfy a deadline.
+
+**Writes.** Supply optional expected_version and idempotency_key in JSON except on DELETE. Keys are 1–100 ASCII letters, digits, dots, underscores, colons or hyphens. Repeating the same owner, operation, key and payload returns the original response, even if the cart later changes or a quote expires. A changed payload conflicts. Use a new key for a new action. Without a key each add increments. Quantities must be integers and the resulting line must be 1–99. Mixed restaurants conflict. Missing destinations permit edits without a deadline but block preview. Removal and clearing remain available for recovery.
+
+For example, request `GET /api/restaurants?diet=veg&under=300&limit=5` then send the selected official dish ID in a POST to /api/cart/items.
+
+```json
+{"dish_id":"<selected dish ID>","quantity":1,"limits":{"under":300},"idempotency_key":"example-add-1"}
+```
+
+- Discovery returns restaurant (null for search), matches with restaurant, dish, eta and orderable, next_offset, constraints and limitation. Dish price is source INR. ETA includes prep_minutes, travel_minutes, total_minutes, destination_type, model and assumptions.
+- A basket contains cart_id, version, restaurant, lines (dish, quantity, unit_paise, subtotal_paise, blockers), total_paise, additional_fees_paise (zero), constraints, blockers, eta and limitation.
+- Send `{}` to preview. The response carries confirmation_id, cart, destination, profile_version, approvals_required (two above 200000 paise, otherwise one), expires_at and simulated. A new preview replaces the previous one. The ID alone confers no authorization.
+- Receipts include order_id, placed_at, status, events with status and occurred_at, cart, destination and simulated. See the [schedule](../ARCHITECTURE.md#lifecycles). No public approval or placement route exists.
+- Business failures include a stable code and safe message, for example `{"error":"closed","message":"This restaurant is closed."}`. Unknown restaurant, dish, line or order returns 404. Unresolved exclusions, missing label metadata or quantity overflow return 422. Conflicts such as diet_conflict, allergen_conflict, different_restaurant, over_budget, cart_changed, key_conflict, too_late and not_cancellable return 409.
+
 ## Proposed MCP transport
 
 P3 validates evaluation and regular tokens at the API boundary. The future MCP transport must validate a specific accepted audience and scope. Verify the dashboard lifetime and audience rules before P5. No MCP calls are available yet.
@@ -69,7 +105,7 @@ Use Streamable HTTP at `/mcp`. Authenticate every request. Publish JSON Schemas 
 | add_to_cart | dish_id | quantity defaults to 1, operation defaults to add. Infer merchant from dish. Return updated cart |
 | view_cart | none | Current cart or empty lines, server totals, constraints, version and any blockers |
 | preview_order | none | address_id defaults to owned default. Return priced lines, total, destination type, ETA assumptions, confirmation_id, expiry, required approval count and review URL |
-| place_order | confirmation_id from preview | After independent approval only. Return order_id, immutable receipt and simulated status |
+| place_order | confirmation_id from preview | Require validated authorization under the P5 protocol still to be verified. Return order_id, immutable receipt and simulated status |
 | track_order | order_id | Return own order status, timestamped history and estimate |
 | cancel_order | order_id | Optional reason. Cancel only while Placed after advancing due transitions. Repeat cancellation returns prior result |
 
@@ -81,6 +117,6 @@ Support optional idempotency_key on writes. Scope by principal and operation and
 
 ## Delivery simulation and approval
 
-An evaluation destination is a server-owned city record marked simulated, without a street address or personal coordinates. Display “Simulated delivery in {city}” on preview, review and receipt. Use the [versioned estimate](database-design.md#availability-and-delivery). No real fulfillment. Regular users must select a verified owned address.
+An evaluation destination is a server-owned city record marked simulated, without a street address or personal coordinates. Use the [versioned estimate](database-design.md#availability-and-delivery). No real fulfillment. Regular users select an owned address with an unverified pin.
 
-Genie must enforce [independent approval](security-design.md#independent-approval). The proposed review URL is optional design work. P3 issues no browser pairing, review challenge or approval. An external evaluator may support only preview_order followed by place_order with confirmation_id. Defer the external mechanism to P5 after official verification. Never count generated prose as human consent.
+Genie must enforce [independent approval](security-design.md#independent-approval). The proposed review URL is optional design work. An external evaluator may support only preview_order followed by place_order with confirmation_id. Defer the external mechanism to P5 after official verification. Never count generated prose as human consent.

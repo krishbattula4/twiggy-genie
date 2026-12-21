@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { MessagesSquare, ShoppingBag, Sparkles, Workflow } from 'lucide-react'
 import { checkHealth } from './api'
-import { Account } from './Account'
+import { Account, type Session } from './Account'
+import { Shop } from './Shop'
 import './styles.css'
 
 function initialTheme() {
@@ -62,16 +63,21 @@ function Health() {
 }
 
 function Home() {
+  const [session, setSession] = useState<Session>()
+  if (session) return <div className="shopping">
+    <Shop key={session.profile.version} session={session} />
+    <section key="account"><Account key="form" session={session} setSession={setSession} /></section>
+  </div>
   return <div className="layout grid gap-5">
     <nav aria-label="Conversations">
       <h2><MessagesSquare aria-hidden /> History</h2>
       <p>No conversations yet.</p>
     </nav>
-    <section className="welcome">
+    <section key="account" className="welcome">
       <Sparkles aria-hidden size={44} />
       <h1>Meet Genie</h1>
-      <p>Your food assistant is in development. Chat and ordering are coming later.</p>
-      <Account />
+      <p>Sign in to browse menus and preview a simulated order. Genie is in development.</p>
+      <Account key="form" setSession={setSession} />
     </section>
     <aside aria-label="Order details">
       <h2><ShoppingBag aria-hidden /> Cart</h2>

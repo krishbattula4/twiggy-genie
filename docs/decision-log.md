@@ -20,3 +20,13 @@ Sitanshu approved P3 and publication of verified work. The phase covers PostgreS
 - Use integer rupees for the API budget and integer paise in profiles. Cap the optional default at ₹100,000. Preserve unresolved terms. Ordinary addresses require a user pin. Evaluation users receive a simulated city without invented coordinates. Their profile and destination are read-only for the lifetime of the token.
 - Use 15-minute regular tokens in browser memory. A reload requires another login. Explicit logout increases the account version across sessions. One-hour evaluation tokens share the account expiry instant. Durations and limits are engineering choices.
 - The brief specifies the evaluation JSON shape. No separate local dashboard specification was found. Preserve all eight MCP names. A mandatory independent browser flow could prevent an external evaluator from placing an order using only preview_order and place_order with a valid confirmation_id. No extra protocol is imposed. Verify the official contract in P5 before deciding how external authorization works. Genie must still require explicit human consent and a second approval above ₹2,000.
+
+## P4 · 2026-12-22
+
+Sitanshu approved shared commerce and a minimal local UI through P4. These engineering decisions remain subject to dashboard verification.
+
+- Use one restaurant per active cart. Serialize writes per owner. Store retry results transactionally and require a fresh quote after changes. Retain request restrictions through positive edits, including the stricter paise cap for “under”.
+- Keep the source open flag authoritative. Use the existing city medoid for simulated destinations, maximum preparation plus great-circle travel at 20 km/h and zero additional fees. Hours are descriptive. Never interpret a source description as an instruction.
+- Keep one five-minute quote per cart. Internal approval validates independent signed, rotating challenges. Tests alone simulate the trusted issuer. No public placement route or extra mandatory evaluator step. Resolve the preview_order and place_order compatibility risk in P5 without weakening Genie's user-action requirement.
+- Progress simulated orders on demand using stored deadlines. Allow cancellation only before acceptance at 15 seconds. No background process, payment or refund.
+- Keep private data and analysis local. Public automation runs with a small synthetic catalog. No new packages, hosting or model calls.
