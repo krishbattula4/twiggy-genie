@@ -1,11 +1,13 @@
 from contextlib import asynccontextmanager
 
+import anyio
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from starlette.exceptions import HTTPException
+from starlette.routing import Route
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .accounts import router
@@ -13,6 +15,7 @@ from .commerce.contracts import Conflict
 from .commerce_api import commerce, conflict_response
 from .config import DatabaseSettings, load_local, signing_key
 from .db import build_engine
+from .mcp_transport import Endpoint, check_body, manager
 from .security import DB, Limiter
 
 
@@ -23,7 +26,9 @@ async def lifespan(app: FastAPI):
     app.state.engine = build_engine(DatabaseSettings.from_env())
     app.state.limiter = Limiter()
     try:
-        yield
+        app.state.mcp = manager()
+        async with app.state.mcp.run():
+            yield
     finally:
         app.state.engine.dispose()
 
@@ -31,6 +36,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Twiggy", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.include_router(router)
 app.include_router(commerce)
+app.router.routes.append(Route("/mcp", Endpoint()))
 app.add_exception_handler(Conflict, conflict_response)
 
 
@@ -44,17 +50,22 @@ class LimitBody:
         if scope["type"] != "http" or scope["method"] not in {"POST", "PUT", "PATCH"}:
             return await self.app(scope, receive, send)
         data = bytearray()
-        while True:
-            event = await receive()
-            if event["type"] == "http.disconnect":
-                return
-            chunk = event.get("body", b"")
-            if len(data) + len(chunk) > 16384:
-                await JSONResponse({"error": "request_too_large"}, 413)(scope, receive, send)
-                return
-            data.extend(chunk)
-            if not event.get("more_body", False):
-                break
+        with anyio.move_on_after(10) as timer:
+            while True:
+                event = await receive()
+                if event["type"] == "http.disconnect":
+                    return
+                chunk = event.get("body", b"")
+                if len(data) + len(chunk) > 16384:
+                    await JSONResponse({"error": "request_too_large"}, 413)(scope, receive, send)
+                    return
+                data.extend(chunk)
+                if not event.get("more_body", False):
+                    break
+        if timer.cancel_called:
+            return await JSONResponse({"error": "request_timeout"}, 408)(scope, receive, send)
+        if scope["path"] == "/mcp":
+            scope["mcp_body_error"] = check_body(data)
         delivered = False
 
         async def replay():
@@ -72,7 +83,9 @@ app.add_middleware(LimitBody)
 
 @app.middleware("http")
 async def protect(request: Request, call_next):
-    path = request.url.path.rstrip("/")
+    path = request.scope["path"].rstrip("/")
+    if path == "/mcp" and request.scope["path"] != path:
+        return JSONResponse({"error": "not_found"}, 404)
     limits = {"/api/auth/register": 12, "/api/auth/login": 30, "/api/eval/token": 120}
     peer = request.client.host if request.client else "unknown"
     if path in limits and not request.app.state.limiter.allow((peer, path), limits[path]):

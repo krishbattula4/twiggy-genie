@@ -8,6 +8,9 @@ from ..inputs import clean
 from ..models import CITIES, DIETS
 
 MESSAGES = {
+    "invalid_arguments": "Check required fields, types and limits in tools/list.",
+    "unavailable": "Service unavailable. Check current state before retrying writes.",
+    "response_too_large": "Reduce the page size or cart size.",
     "authentication_required": "Sign in again.",
     "restaurant_missing": "Restaurant not found.",
     "dish_missing": "Dish not found.",
@@ -32,7 +35,8 @@ MESSAGES = {
     "confirmation_expired": "The preview expired. Request a new preview.",
     "quote_changed": "Details changed. Review a new preview.",
     "approval_required": "Explicit approval is required.",
-    "second_approval_required": "Explicit second approval is required above ₹2,000.",
+    "second_approval_required": "Ask again above ₹2,000. Only after a second approval, "
+    "send the same confirmation ID with the returned second_challenge.",
     "invalid_evidence": "Trusted authorization evidence is missing or invalid.",
     "order_missing": "Order not found.",
     "not_cancellable": "Only a simulated order still in PLACED can be cancelled.",

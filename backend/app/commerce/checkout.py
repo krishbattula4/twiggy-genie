@@ -1,4 +1,4 @@
-"""Internal authorization and placement. Neither operation has a public route."""
+"""Shared quote validation, approval transitions and atomic placement."""
 
 import os
 import re
@@ -13,6 +13,10 @@ from .cart import ActiveCart
 from .context import Context, digest
 from .contracts import Basket, Conflict, Destination, Limits, Preview, Quote, Receipt
 from .orders import Simulation, receipt
+
+
+def approvals_required(total_paise: int) -> int:
+    return 2 if total_paise > 200_000 else 1
 
 
 def snapshot(cart: ActiveCart, extra: Limits) -> dict:
@@ -63,7 +67,7 @@ def preview(ctx: Context, command: Preview) -> Quote:
             cart=data["cart"],
             destination=data["destination"],
             profile_version=quote.profile_version,
-            approvals_required=2 if total > 200000 else 1,
+            approvals_required=approvals_required(total),
             expires_at=quote.expires_at,
         )
 
@@ -112,7 +116,8 @@ def approve(ctx: Context, confirmation_id: str, evidence: str) -> str:
     _, q = validated(ctx, confirmation_id)
     key = os.getenv("COMMERCE_APPROVAL_KEY", "")
     if (
-        not re.fullmatch("[0-9a-f]{96}", key)
+        q.challenge.startswith("external:")
+        or not re.fullmatch("[0-9a-f]{96}", key)
         or len(set(key)) < 10
         or key == os.getenv("JWT_SECRET", "").lower()
         or not isinstance(evidence, str)
@@ -145,18 +150,62 @@ def approve(ctx: Context, confirmation_id: str, evidence: str) -> str:
         or claims["exp"] > q.expires_at.timestamp()
     ):
         raise Conflict("invalid_evidence")
+    return _record_stage(ctx, q, stage)
+
+
+def _record_stage(ctx, q, stage, *, prefix=""):
     now = ctx.clock()
     if now >= q.expires_at or (q.approved_at and now < q.approved_at):
         raise Conflict("confirmation_expired")
-    q.challenge = secrets.token_urlsafe(32)
+    q.challenge = prefix + secrets.token_urlsafe(32)
     if stage == 1:
         q.approved_at = now
-        q.state = "first" if q.total_paise > 200000 else "approved"
+        q.state = "first" if approvals_required(q.total_paise) == 2 else "approved"
     else:
         q.second_at = now
         q.state = "approved"
     ctx.db.flush()
     return q.state
+
+
+def _external_challenge(q: Confirmation) -> str:
+    # Never hand the private approval nonce to a client.
+    return digest(["external-stage-2", str(q.user_id), q.id, q.challenge, q.snapshot])
+
+
+def external_placement(
+    ctx: Context, confirmation_id: str, second_challenge: str | None, key: str | None
+) -> Receipt | str:
+    """Authenticated MCP host attestation only. Return a challenge or a receipt.
+
+    Returning the challenge commits stage one. Raising a conflict rolls back.
+    The caller holds the owner profile lock across validation and placement.
+    """
+
+    def submit():
+        _, q = validated(ctx, confirmation_id)
+        if q.state == "pending" and second_challenge is None:
+            _record_stage(ctx, q, 1, prefix="external:")
+        elif q.state == "first" and q.challenge.startswith("external:"):
+            if second_challenge is not None:
+                if not secrets.compare_digest(second_challenge, _external_challenge(q)):
+                    raise Conflict("second_approval_required")
+                _record_stage(ctx, q, 2)
+        else:
+            raise Conflict("approval_required")
+        if q.state == "first":
+            return _external_challenge(q)
+        return place(ctx, confirmation_id)
+
+    # Cache only completed placements. Always revalidate an outstanding stage.
+    return ctx.once(
+        "mcp_place",
+        key,
+        [confirmation_id, second_challenge],
+        Receipt,
+        submit,
+        cache_if=lambda result: isinstance(result, Receipt),
+    )
 
 
 def place(
@@ -170,7 +219,7 @@ def place(
         cart, q = validated(ctx, confirmation_id)
         if not q.approved_at:
             raise Conflict("approval_required")
-        if q.total_paise > 200000 and not q.second_at:
+        if approvals_required(q.total_paise) == 2 and not q.second_at:
             raise Conflict("second_approval_required")
         if q.state != "approved":
             raise Conflict("approval_required")

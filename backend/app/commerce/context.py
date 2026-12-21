@@ -82,7 +82,7 @@ class Context:
         points = tuple(tuple(row) for row in self.db.execute(query))
         return medoid(points), "simulated_city"
 
-    def once(self, operation, key, payload, model, action):
+    def once(self, operation, key, payload, model, action, *, cache_if=None):
         """The caller holds the profile write lock throughout the transaction."""
         if not key:
             return action()
@@ -93,6 +93,8 @@ class Context:
                 raise Conflict("key_conflict")
             return model.model_validate(record.result)
         result = action()
+        if cache_if is not None and not cache_if(result):
+            return result
         self.db.add(
             Replay(
                 user_id=self.uid,
