@@ -9,6 +9,12 @@
 
 No Antigravity delegation or live Gemini requests in P2-R. No API key configured for the project. AI remains disabled. This record covers engineering assistance separately from application inference.
 
+## P3 · 2026-12-21
+
+Sitanshu approved database and identity work through P3. Codex implemented the schema, migration, offline importer, authentication, account UI, tests, CI and documentation. The Windows sandbox setup failure recurred. Scoped approvals permitted the checks and project-only database startup. The dependency report needed explicit UTF-8 decoding. TypeScript rejected the initial empty logout return type. Typed overloads fixed it. A repeated concurrency test exposed a one-second discrepancy between evaluation issuance and database expiry. Both now use one UTC timestamp. A credential scan matched a test helper's Bearer prefix, reviewed without a literal token.
+
+The owner deferred the external confirmation protocol to P5. No P4 work, live provider requests, Antigravity delegation, purchases, billing or deployment.
+
 ## Proposed provider adapter
 
 Keep provider and model selection server-side and configurable. The owner reported these dashboard limits. Availability, exact API model identifiers, shared quota behavior and live connectivity remain unverified.

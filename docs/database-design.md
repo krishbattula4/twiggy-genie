@@ -1,18 +1,27 @@
-# PostgreSQL design proposal
+# PostgreSQL schema and roadmap
 
-No tables or migrations exist in P2. Plan Alembic migrations with SQLAlchemy 2. Use timestamptz in UTC, UUID primary keys unless specified, non-null fields by default and explicit checks on enums. Arrow targets denote foreign keys. Every owned parent also has UNIQUE(user_id,id) so dependent rows can reference the full owner pair. Index referencing columns and all owner lookups. Restrict deletion of referenced history.
+Alembic revision 0001 implements the first nine tables using SQLAlchemy 2. Resources use UUIDs and timezone-aware creation timestamps. Profiles share the user's primary key. Arrow targets denote foreign keys. See the [migration](../backend/migrations/versions/0001_foundation.py) and [commands](../README.md).
 
 | Table | Key, fields and relationships | Constraints and query paths |
 |---|---|---|
-| users | id, kind, normalized_email?, password_hash?, auth_version, expires_at? | Unique email where present. Evaluators have expiry and no password. Index expiry |
+| users | id, kind, normalized_email?, password_hash?, auth_version, disabled, expires_at? | Unique email where present. Evaluators have expiry and no password. Index expiry |
 | user_profiles | user_id PK → users, city, diet, default_budget_paise?, version | Four contract diets. Positive cap |
-| addresses | id, user_id → users, revision, city, address_text?, lat?, lng?, source, is_default | One default per owner by partial unique index. Simulated city records have no street or pin. Require text and a validated pin for real delivery |
-| restaurants | official id text PK, name, city, cuisine, description, lat, lng, rating, open_hours, is_open, price_band | Check R + three digits, rating 0–5, band 1–4. Index city/is_open/cuisine and lower(name) |
-| dishes | official id text PK, restaurant_id → restaurants, name, veg_type, jain_friendly, spice_level, allergens_raw, price, prep_minutes, rating | D + four digits. Positive integer rupees and prep, spice smallint 0–5. Unique restaurant_id/id. Index restaurant_id/veg_type/price and lower(name) |
+| addresses | id, user_id → users, revision, city, address_text?, lat?, lng?, source, is_default, active | Unique owner/id. One active default per owner by partial unique index. Simulated records have no street or pin. User pins are bounded and unverified |
+| restaurants | official id text PK, name, city, cuisine, description, lat, lng, rating, open_hours, is_open, price_band | Check R + three digits, rating 0–5, band 1–4. Index city/is_open/cuisine. ORM requires explicit loading of untrusted descriptions |
+| dishes | official id text PK, restaurant_id → restaurants, name, veg_type, jain_friendly, spice_level, allergens, price, prep_minutes, rating | D + four digits. Positive integer rupees and prep, spice 0–5. JSONB allergen array. Unique restaurant_id/id. Index restaurant_id/veg_type/price |
 | allergens | token text PK | Source vocabulary verbatim |
 | dish_allergens | PK(dish_id → dishes, token → allergens) | Reverse index token/dish_id. Retain source array independently |
-| profile_allergens | PK(user_id → user_profiles, token → allergens), original_term | Unknown terms block checkout until clarified |
-| carts | id, user_id → users, restaurant_id? → restaurants, state, version, effective_constraints | One active per user, partial unique. Unique user/id/restaurant |
+| profile_allergens | PK(user_id → user_profiles, original_term), token? → allergens | Null token preserves an unresolved term |
+| carts | id, user_id → users, restaurant_id? → restaurants, destination_id?, state, version | One active per user. Composite owner/destination FK to addresses and unique owner/id |
+
+The migration installs the seven canonical tokens for profiles without needing a private seed. The offline importer checks the same vocabulary and locks catalog tables while inserting or comparing all rows. Profile mutations and default selection lock the owner's profile. Profile and address revisions increment on changes. A later checkout must reject stale revisions.
+
+## Planned tables
+
+Future migrations must extend carts with effective constraints and an owner/cart/merchant unique key before adding line items.
+
+| Table | Key, fields and relationships | Constraints and query paths |
+|---|---|---|
 | cart_items | PK(cart_id,dish_id), user_id, restaurant_id, quantity | Composite references to cart and dish in same restaurant. Quantity 1–99 |
 | order_confirmations | opaque random id PK, user_id, cart_id/version, address_id/revision, snapshot_digest, profile_version, total_paise, expires_at, state, approved_at?, second_at?, consumed_at? | Owned references to carts and addresses, index user/cart/state and expiry. Unique user/cart/version for live quotes only |
 | orders | id, user_id → users, confirmation_id, restaurant_id → restaurants, address_snapshot, total_paise, placed_at, status, schedule_version, idempotency_key, request_digest | Owned confirmation unique, unique user/key and user/id/restaurant. Index user/placed_at |

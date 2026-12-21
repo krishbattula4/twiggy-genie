@@ -10,8 +10,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
-    "lint": "eslint src tests *.ts",
-    "test": "playwright test"
+    "lint": "eslint src tests *.ts test-runner.mjs",
+    "test": "node test-runner.mjs"
   },
   "dependencies": {
     "lucide-react": "0.562.0",

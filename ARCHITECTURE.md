@@ -1,6 +1,10 @@
 # Twiggy + Genie
 
-P2 implements only browser shell → GET /api/health and a lazy SQLAlchemy engine factory. Compose defines local PostgreSQL. Everything below describes the target.
+P3 runs a React account form through Vite and FastAPI against PostgreSQL 17. The API validates bearer identity, loads current account state and scopes every resource query to its owner. SQLAlchemy sessions span one request. Writes commit before the response, and failures roll back. The application creates the engine on startup and disposes it on shutdown. GET /api/health checks liveness and GET /api/ready queries the schema revision.
+
+Alembic revision 0001 creates nine tables. A separate offline importer verifies P1 and seeds the catalog. No application path imports the evaluator or P1 audit. The browser stores its short-lived token in memory. See [implemented routes](docs/api-contracts.md) and the [schema](docs/database-design.md).
+
+The diagrams below show the broader target. P3 ends at identity, profiles, addresses, catalog persistence and empty carts. Commerce, consent, MCP, Genie, streaming and deployment remain unimplemented.
 
 ## Context
 
@@ -111,7 +115,7 @@ sequenceDiagram
 
 Login verifies Argon2id and establishes a secure session. Evaluation issuance creates an isolated principal and a simulated city destination. External clients initialize and call tools at /mcp with their bearer on every request. Genie gets a short-lived MCP audience token server-side and runs the identical SDK protocol. No credential enters model context. Missing information stops the loop for a user turn.
 
-The [eight tool contracts](docs/api-contracts.md) share [independent user approval and constraint checks](docs/security-design.md). Evaluation uses the stored open flag and a reproducible city proxy for travel estimates. See [availability and delivery](docs/database-design.md#availability-and-delivery). These policies are proposed and have no runtime implementation in P2.
+The [eight proposed tools](docs/api-contracts.md) must preserve server-side authorization. Genie requires [explicit user approval](docs/security-design.md). The external approval mechanism remains open for P5. The [availability and delivery proposal](docs/database-design.md#availability-and-delivery) uses the stored flag and a city reference for evaluation. P3 stores a destination without a pin and computes no ETA.
 
 ## Lifecycles
 

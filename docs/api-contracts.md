@@ -1,10 +1,64 @@
 # API contracts
 
-Only `GET /api/health` exists. It returns HTTP 200 and `{"status":"ok"}` for process liveness, without opening a database connection or calling a provider. Unknown paths return 404 and unsupported methods return 405.
+## Implemented HTTP API
 
-## Proposed identity and transport
+Send JSON to the same origin. Protected requests use `Authorization: Bearer <token>`. The server derives ownership. Extra JSON fields are rejected. Responses use no-store caching. The request body limit is 16 KiB.
 
-Preserve `POST /api/eval/token` as the entry point for a fresh isolated evaluation principal. Accept the official profile including city, diet and allergen exclusions. Do not add a required address, password, client ID or registration step. Verify the exact dashboard field names, nesting, diet enum, token response and expiry before implementation. Issue a scoped, expiring bearer, never reuse an account by profile similarity. Persist the profile, empty cart and simulated default destination together. An unsupported city needs clarification.
+| Method and path | Input | Success |
+| --- | --- | --- |
+| GET /api/health | Public | 200 `{"status":"ok"}` without I/O |
+| GET /api/ready | Public | 200 `{"status":"ready"}` when PostgreSQL is reachable at revision 0001, otherwise 503 |
+| POST /api/auth/register | Email, password and preferences | 201 with id, normalized email and kind |
+| POST /api/auth/login | Email and password | 200 with token, valid for 15 minutes |
+| GET /api/auth/me | Either bearer | 200 with id, email (null for evaluation) and kind |
+| POST /api/auth/logout | Either bearer | 204. Revokes all access tokens for that principal |
+| GET /api/profile | Either bearer | 200 with user_id, preferences, known_allergens, unknown_allergens and version |
+| PUT /api/profile | Regular bearer, full preferences and current version | 200 with updated profile. A city change clears the default address |
+| GET /api/addresses | Either bearer | 200 with active owned addresses |
+| GET /api/addresses/{id} | Either bearer | 200 with one active owned address |
+| POST /api/addresses | Regular bearer, city, address_text, lat and lng | 201 with address. Becomes default if none exists |
+| PUT /api/addresses/{id} | Regular bearer, same fields and current revision | 200 with updated address |
+| PUT /api/addresses/{id}/default | Regular bearer, no body | 200 with selected address. Revises both affected defaults |
+| DELETE /api/addresses/{id} | Regular bearer | 204. Deactivates and clears any default without automatic replacement |
+| POST /api/eval/token | Public, preferences only | 200 with only token, valid for one hour |
+
+Preferences require city, diet and allergens. Cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Diet is veg, jain, eggetarian or nonveg. Supply up to 32 nonblank allergen terms of up to 64 characters each. Exact duplicates after trimming collapse. Original terms remain available alongside the canonical and unresolved lists. Budget is an optional whole number of rupees from 1 through 100,000. Omitted or null clears the default cap. Clarify spending before future purchases. Never infer permission from a missing cap.
+
+User addresses require nonblank text up to 300 characters, profile city, and numeric latitude and longitude in ±90 and ±180 degrees respectively. Address results include id, revision, city, address_text, lat, lng, is_default, source and coordinates_verified. Coordinates are user-supplied and unverified. The evaluation-only simulated record contains null text and coordinates. For local simulation, issue an evaluation token and read the address list. No geocoder or real destination is needed.
+
+Errors return a short code such as `{"error":"unauthorized"}`. Expect 401 for a failed login or invalid token, 403 for insufficient scope, 404 for an unknown or foreign resource, 409 for duplicate registration or a revision conflict, 413 for oversized bodies, 422 for validation, 429 for rate limits and 503 for database failures.
+
+### Examples
+
+POST /api/eval/token creates a fresh principal, profile, simulated city default and isolated empty cart in one transaction. The known brief requires no other identifiers or credentials.
+
+```json
+{"diet":"veg","allergens":["peanut"],"city":"Hyderabad","budget":500}
+```
+
+```json
+{"token":"<generated-user-token>"}
+```
+
+For registration supply the additional fields shown below. Replace the password placeholder locally. Login uses only email and password and returns the same token envelope.
+
+```json
+{"email":"member@example.org","password":"<private passphrase>","diet":"jain","city":"Pune","allergens":[]}
+```
+
+An example profile replacement and response follow.
+
+```json
+{"version":1,"city":"Pune","diet":"eggetarian","allergens":["Peanuts","other term"],"budget":600}
+```
+
+```json
+{"user_id":"<uuid>","version":2,"city":"Pune","diet":"eggetarian","allergens":["Peanuts","other term"],"known_allergens":["peanut"],"unknown_allergens":["other term"],"budget":600}
+```
+
+## Proposed MCP transport
+
+P3 validates evaluation and regular tokens at the API boundary. The future MCP transport must validate a specific accepted audience and scope. Verify the dashboard lifetime and audience rules before P5. No MCP calls are available yet.
 
 Use Streamable HTTP at `/mcp`. Authenticate every request. Publish JSON Schemas through tools/list. All tools derive the owner from the bearer. Never accept an owner argument. Use structured results and a readable summary. Report business failures with isError, a stable code, safe message and next action. Protocol errors use MCP errors. These are proposed field names pending evaluator checks.
 
@@ -29,4 +83,4 @@ Support optional idempotency_key on writes. Scope by principal and operation and
 
 An evaluation destination is a server-owned city record marked simulated, without a street address or personal coordinates. Display “Simulated delivery in {city}” on preview, review and receipt. Use the [versioned estimate](database-design.md#availability-and-delivery). No real fulfillment. Regular users must select a verified owned address.
 
-Both clients use the [same approval flow](security-design.md#independent-approval). A review URL starts review only. A fresh evaluation client must retain the separate human session established at token issuance or complete the verified host handoff. Return approval_required until the user acts, approval_expired for stale consent, and require a fresh preview for quote_changed. No extra MCP tool or model-supplied approval flag. Verify support for the independent user channel with the evaluator before implementation.
+Genie must enforce [independent approval](security-design.md#independent-approval). The proposed review URL is optional design work. P3 issues no browser pairing, review challenge or approval. An external evaluator may support only preview_order followed by place_order with confirmation_id. Defer the external mechanism to P5 after official verification. Never count generated prose as human consent.

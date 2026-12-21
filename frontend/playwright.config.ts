@@ -7,8 +7,8 @@ export default defineConfig({
     {
       cwd: '../backend',
       command: process.platform === 'win32'
-        ? '.venv\\Scripts\\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port 8000'
-        : 'python -m uvicorn app.main:app --host 127.0.0.1 --port 8000',
+        ? '.venv\\Scripts\\python.exe -m uvicorn app.main:app --no-proxy-headers --no-access-log'
+        : 'python -m uvicorn app.main:app --no-proxy-headers --no-access-log',
       url: 'http://127.0.0.1:8000/api/health',
     },
     {

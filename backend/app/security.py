@@ -63,9 +63,9 @@ def verify_password(digest: str | None, password: str) -> bool:
     return digest is not None
 
 
-def token(user: User, secret: bytes) -> str:
-    now = int(time.time())
-    end = int(user.expires_at.timestamp()) if user.expires_at else now + LIFETIME[user.kind]
+def token(user: User, secret: bytes, issued_at: datetime) -> str:
+    now = int(issued_at.timestamp())
+    end = now + LIFETIME[user.kind]
     return jwt.encode(
         {
             "sub": str(user.id),

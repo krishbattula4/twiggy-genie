@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { MessagesSquare, ShoppingBag, Sparkles, Workflow } from 'lucide-react'
 import { checkHealth } from './api'
+import { Account } from './Account'
 import './styles.css'
 
 function initialTheme() {
@@ -70,6 +71,7 @@ function Home() {
       <Sparkles aria-hidden size={44} />
       <h1>Meet Genie</h1>
       <p>Your food assistant is in development. Chat and ordering are coming later.</p>
+      <Account />
     </section>
     <aside aria-label="Order details">
       <h2><ShoppingBag aria-hidden /> Cart</h2>

@@ -267,6 +267,16 @@ def test_fresh_evaluation_principals(client, engine):
     raw = auths[0]["Authorization"].split()[1]
     claims = jwt.decode(raw, app.state.secret, algorithms=["HS256"], audience="twiggy-api")
     assert claims["exp"] - claims["iat"] == 3600
+    with Session(engine) as db:
+        for auth in auths:
+            data = jwt.decode(
+                auth["Authorization"].split()[1],
+                app.state.secret,
+                algorithms=["HS256"],
+                audience="twiggy-api",
+            )
+            account = db.get(User, UUID(data["sub"]))
+            assert account.expires_at.timestamp() == data["exp"] == data["iat"] + 3600
     with engine.begin() as c:
         c.execute(update(User).where(User.id == UUID(claims["sub"])).values(expires_at=func.now()))
     assert client.get("/api/auth/me", headers=auths[0]).status_code == 401

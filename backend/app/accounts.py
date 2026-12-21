@@ -106,7 +106,7 @@ def login(payload: Credentials, request: Request, db: DB):
         raise unauthorized()
     if not user or user.disabled:
         raise unauthorized()
-    return {"token": token(user, request.app.state.secret)}
+    return {"token": token(user, request.app.state.secret, datetime.now(UTC))}
 
 
 @router.get("/auth/me")
@@ -124,14 +124,15 @@ def logout(owner: Owner, db: DB):
 @router.post("/eval/token")
 def evaluate(payload: Preferences, request: Request, db: DB):
     with db.begin():
+        issued_at = datetime.now(UTC).replace(microsecond=0)
         user = User(
             kind="evaluation",
-            expires_at=datetime.now(UTC) + timedelta(seconds=LIFETIME["evaluation"]),
+            expires_at=issued_at + timedelta(seconds=LIFETIME["evaluation"]),
         )
         db.add(user)
         db.flush()
         provision(db, user, payload)
-        issued = token(user, request.app.state.secret)
+        issued = token(user, request.app.state.secret, issued_at)
     return {"token": issued}
 
 

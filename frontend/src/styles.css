@@ -32,6 +32,15 @@ select, button { background: var(--surface); padding: .65rem; border: 1px solid 
 button { cursor: pointer; margin-left: 1rem; }
 nav, section, aside { background: var(--surface); border: 1px solid var(--edge); border-radius: 1.5rem; padding: 1.5rem; }
 .welcome { display: grid; justify-items: center; align-content: center; text-align: center; min-height: 44vh; }
+.welcome { grid-template-columns: minmax(0, 1fr); }
+.account { width: min(100%, 24rem); text-align: left; margin-top: 1.5rem; }
+.account label { display: grid; gap: .3rem; margin-top: .8rem; font-size: .93rem; }
+.account fieldset { min-width: 0; }
+.account input, .account select, .account textarea { min-width: 0; width: 100%; padding: .65rem; background: var(--bg); border: 1px solid var(--quiet); border-radius: .65rem; }
+.account button { margin: 1rem 1rem 0 0; }
+.account button[type=submit] { background: var(--accent); color: var(--surface); border-color: var(--accent); }
+.account button:disabled { opacity: .65; cursor: wait; }
+.account p { overflow-wrap: anywhere; }
 h1 { font-size: clamp(2rem, 4vw, 3.4rem); letter-spacing: -.05em; font-weight: 750; }
 h2 { display: flex; gap: .6rem; align-items: center; font-weight: 650; }
 p, footer { color: var(--quiet); margin-top: .75rem; max-width: 36ch; }

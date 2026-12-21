@@ -1,20 +1,33 @@
 # Requirements and evidence
 
-P2-R scope as of 2026-12-21. The supplied v1 README and owner brief are the available competition references. Dashboard-only details remain open.
+P3 scope as of 2026-12-21. The supplied v1 README and owner brief are the available competition references. Dashboard-only details remain open.
 
 ## Official requirements identified in the supplied material
 
 | Requirement | Evidence and status |
 | --- | --- |
-| Preserve v1 IDs and seed from the official files | P1 audit passed locally. All six SHA-256 hashes and four report hashes matched. 120 restaurants, 3,000 dishes and 40 intents. No CSV discrepancies. Database seed pending |
+| Preserve v1 IDs and seed from the official files | All six source and four report hashes matched. PostgreSQL seed verified twice with 120 restaurants, 3,000 dishes, 7 labels, 3,133 links and no intent records |
 | Block closed merchants and use preparation plus travel for estimates | [Availability design](database-design.md#availability-and-delivery) only. Runtime checks pending |
-| Treat catalog text as untrusted | P1 offline scan complete. Runtime prompt isolation and policy tests pending |
-| POST /api/eval/token and eight required tools | [Contract design](api-contracts.md) only. Issuance, transport, tool discovery and execution pending |
+| Treat catalog text as untrusted | All eight flagged descriptions preserved exactly. Deferred ORM field requires explicit loading. No agent path exists |
+| POST /api/eval/token and eight required tools | [Issuance](api-contracts.md) verified with exact token envelope and fresh isolated identities. All eight tool names documented. Transport and execution pending |
 | Enforce profile, cart, budget and explicit consent including a second approval above ₹2,000 | [Security design](security-design.md) only. Transaction and concurrency tests pending |
 | Evaluate at least 25 supplied intents end to end for M6 | Pending. The 40 offline P1 screens are analysis only |
 | Original challenge-window history and public source | Existing repository had no commits or remotes. Verified [public initial commit](https://github.com/krishbattula4/twiggy-genie/commit/3bc54e67d33ae85869d2b5e1aa0f41a0641f4dc5) on main with matching remote HEAD. No history rewritten |
 
-## Local foundation evidence
+## P3 verification
+
+| Area | Local evidence |
+| --- | --- |
+| PostgreSQL 17.12 | Compose healthy. Authenticated sessions, wrong-password rejection, commit, rollback and three simultaneous connections verified. Zero checked out after cleanup |
+| Alembic | 0001 at head. Empty upgrade, downgrade and re-upgrade in disposable PostgreSQL. Metadata check clean |
+| Import | Every persisted catalog column compared. 430 spice-zero values, nine closed restaurants and 875 empty arrays. Synthetic conflict and rollback tests |
+| Identity | Argon2id registration and duplicate race, generic login failure, typed bearer validation, revocation, disabled accounts, limits and error redaction covered |
+| Profiles and addresses | Owner-only access, revisions, supported diets and cities, integer budget validation, aliases, unresolved terms and default uniqueness covered |
+| Evaluation | Atomic provisioning and rollback, eight concurrent requests, distinct carts, foreign destination FK and scoped API access tested |
+| Local verification | 39 pytest tests including private catalog, Ruff, hash-checked dependency install, pip check, npm ci, typecheck, ESLint, Vite and four Chromium tests including real account flow |
+| Hosted verification | PostgreSQL service in both jobs. Synthetic catalog fixture only. One official catalog test skips without private data. See [Actions](https://github.com/krishbattula4/twiggy-genie/actions/workflows/ci.yml) for actual results |
+
+## P2-R baseline evidence
 
 | Check | Result |
 | --- | --- |
@@ -33,7 +46,7 @@ The simulated city reference, 20 km/h travel assumption, optional non-evaluation
 
 ## Pending dashboard or organizer verification
 
-- Exact evaluation request and response schema, diet vocabulary, token lifetime, required tool arguments, filter units and independent approval handoff for external evaluators.
+- Confirm the supplied evaluation contract against the dashboard, token lifetime, required tool arguments and filter units. P5 must check if preview_order followed by place_order with confirmation_id is sufficient. A separate external human channel could break compatibility. P3 requires none. Maintain Genie's human consent requirements independently.
 - Simulation acceptance, time policy, fee rules, spice zero, allergen coverage and data redistribution rights.
 - Challenge timing and submission evidence, hosting rules, scoring rubric, required demo materials and any additional milestones.
 - Confirm model identifiers, free access and how quotas are shared before any separately authorized live integration check.
