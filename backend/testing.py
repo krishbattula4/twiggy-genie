@@ -43,10 +43,14 @@ def migrate(engine, action=command.upgrade, *args):
 
 
 def browser_suite():
+    from fixtures_catalog import synthetic
+
     with disposable() as settings:
         engine = build_engine(settings)
         try:
             migrate(engine)
+            with engine.begin() as conn:
+                synthetic(conn)
         finally:
             engine.dispose()
         web = ROOT / "frontend"

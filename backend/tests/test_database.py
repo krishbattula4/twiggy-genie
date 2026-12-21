@@ -21,6 +21,25 @@ def test_migrations():
         engine = build_engine(config)
         try:
             assert inspect(engine).get_table_names() == []
+            migrate(engine, command.upgrade, "0001")
+            assert "cart_items" not in inspect(engine).get_table_names()
+            with engine.begin() as c:
+                c.execute(
+                    text("""
+                    WITH owner AS (
+                        INSERT INTO users (id,kind,auth_version,disabled,expires_at)
+                        VALUES (gen_random_uuid(),'evaluation',1,false,now()+interval '1 hour')
+                        RETURNING id
+                    )
+                    INSERT INTO carts(id,user_id,state,version)
+                    SELECT gen_random_uuid(),id,'active',4 FROM owner
+                """)
+                )
+            migrate(engine)
+            with engine.connect() as c:
+                assert c.execute(text("SELECT version,constraints FROM carts")).one() == (4, {})
+            migrate(engine, command.downgrade, "0001")
+            assert "carts" in inspect(engine).get_table_names()
             migrate(engine)
             migrate(engine, command.check)
             migrate(engine, command.downgrade, "base")
@@ -66,7 +85,7 @@ def test_readiness(client):
         assert client.get("/api/health").status_code == 200
     finally:
         with client.app.state.engine.begin() as conn:
-            conn.execute(text("UPDATE alembic_version SET version_num='0001'"))
+            conn.execute(text("UPDATE alembic_version SET version_num='0002'"))
 
 
 def test_synthetic_catalog_rollback(engine):

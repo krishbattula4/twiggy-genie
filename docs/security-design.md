@@ -14,6 +14,10 @@ Maximum JSON body size is 16 KiB. A bounded process-local limiter allows 12 regi
 
 Before deployment require TLS, trusted ingress configuration, cross-worker and account-aware abuse controls, a restricted runtime database role separate from migration and test privileges, breach screening, account recovery and email verification, log controls, key rotation and a cleanup policy. The local Compose owner has database administration rights.
 
+## Commerce controls in P4
+
+Both token scopes may use the commerce API. Each transaction rechecks the account, takes a profile lock and resolves owned rows. The service never accepts client identity, prices, totals or approval flags. Reads of another owner's order return the same error as a missing order. Unknown destinations have one generic error. Search binds parameters and escapes LIKE wildcards. Descriptions are excluded from commerce queries and responses. The UI renders labels as text.
+
 ## Future boundaries
 
 - Authenticate at REST and MCP boundaries. Use short-lived audience-scoped bearer tokens with issuer, expiry, scope and revocation checks. For browser sessions use Secure, HttpOnly, SameSite cookies, origin checks and CSRF protection. Validate host and origin on MCP connections. Rate-limit issuance and calls per principal and source.
@@ -22,18 +26,18 @@ Before deployment require TLS, trusted ingress configuration, cross-worker and a
 
 ## Independent approval
 
-This is a future Genie constraint. Browser pairing and independent approval for external callers are options only. Verify the official preview and placement sequence in P5. P3 imposes no approval channel.
+P4 separates a quote, trusted evidence and placement. Only preview is public. No application route issues assertions or accepts approvals. The internal verifier fails closed without a separate authority key. Tests generate an isolated key and sign assertions in a disposable environment. Leave COMMERCE_APPROVAL_KEY unset locally.
 
 1. Preview locks the owned profile, destination and cart. Recalculate from source IDs, prices and effective constraints. Store a random opaque confirmation ID with the owner, cart and address revisions, profile version, line snapshot, total in paise, ETA policy, digest and a five-minute server expiry. Start pending. IDs identify quotes and carry no consent.
-2. Genie presents a server-rendered review outside chat. External clients open the same first-party review from the preview URL in a separate user-controlled browser. Require an authenticated owner session independent of MCP credentials. For evaluators, propose binding an isolated human review session during issuance via a browser cookie or a verified host-mediated pairing with that principal. A headless caller with only a tool bearer cannot approve. Finalize the pairing protocol against the official harness. Never put tokens in URLs.
-3. Show merchant, each item and quantity, exclusions, full total, destination and estimate. Require an explicit button action via a CSRF-protected user-only POST with a one-use, stage-specific challenge bound to the exact quote and browser session. Only the trusted UI receives the challenge. A GET, chat reply, bearer alone, tool argument or model statement cannot authorize. Decline voids the quote.
+2. The internal approve function requires an HS256 assertion from twiggy-consent for order-approval. It checks owner, quote, digest of the stored snapshot, issuance and expiry, stage and a private one-time challenge in jti. A login token, quote ID, boolean or model statement cannot authorize a purchase.
+3. A trusted human-facing issuer remains future work. For Genie it must present the exact merchant, lines, total, constraints, destination and estimate outside model control and capture a deliberate user action per stage. Protect that flow against CSRF and replay. Never put credentials in URLs. Verify the external MCP contract in P5 before deciding how its evidence works. No additional external approval endpoint is required in P4.
 4. Up to and including 200,000 paise, one action approves. Above that threshold, the first action records only the first stage. Redisplay the amount and require a separate second action with a newly issued challenge. Lock the row at each transition and check owner, expiry, stage and snapshot. Duplicate submissions cannot advance another stage or extend expiry.
 5. On placement lock in [database order](database-design.md), recheck all constraints, availability, revisions, amount, expiry and approvals. Changes void consent. In one transaction consume the approval, seal the cart and insert the order, lines, history and replay result. A unique owned confirmation reference prevents concurrent duplicates. Rollback leaves no partial order. An authorized retry can retrieve the original receipt only.
 
 ## Constraint policy
 
-Use structured labels on the exact dish ID. Veg excludes egg and nonveg. Jain requires veg and the Jain flag. Eggetarian includes veg and egg. Treat nonveg as permissive unless further constrained. P3 preserves original exclusions and normalizes only reviewed aliases. Keep peanut and tree nut distinct. Commerce enforcement is deferred.
+Use structured labels on the exact dish ID. Veg excludes egg and nonveg. Jain requires veg and the Jain flag. Eggetarian includes veg and egg. Nonveg permits all three classifications. Intersect saved and explicit diets, union exclusions using reviewed aliases and preserve unresolved terms. Keep peanut and tree nut distinct. Enforce the smallest spending cap in integer paise. Cart edits cannot raise the profile limit.
 
 Listed conflicts block a dish. An empty array records no listed allergens. Missing, invalid or contradictory metadata is unknown. Neither an absent label nor an empty array establishes real-world safety. For simulated label filtering disclose incomplete coverage, block unmapped exclusions or unknown metadata and never guarantee absence of cross-contact. If actual allergy safety is required and cannot be verified, stop and seek verified information. Recheck rules on recommendation, edits, substitution, preview and placement. Never relax them based on a model suggestion.
 
-Later tests must cover foreign IDs, concurrent edits, replay, threshold boundaries, timer expiry, malicious text, ambiguous exclusions, closed merchants and stale quotes. No such commerce tests have run in P2.
+PostgreSQL tests cover foreign IDs, concurrent edits, replay, the approval threshold, expiry, injected text, unknown labels, closed merchants and stale quotes. Protect stored snapshots and replay rows like other address data. Before deployment define retention and key rotation, limit commerce traffic, separate database roles and review the issuer against [OWASP transaction authorization guidance](https://cheatsheetseries.owasp.org/cheatsheets/Transaction_Authorization_Cheat_Sheet.html).

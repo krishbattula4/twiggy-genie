@@ -16,17 +16,25 @@ Alembic revision 0001 implements the first nine tables using SQLAlchemy 2. Resou
 
 The migration installs the seven canonical tokens for profiles without needing a private seed. The offline importer checks the same vocabulary and locks catalog tables while inserting or comparing all rows. Profile mutations and default selection lock the owner's profile. Profile and address revisions increment on changes. A later checkout must reject stale revisions.
 
-## Planned tables
+## Commerce revision 0002
 
-Future migrations must extend carts with effective constraints and an owner/cart/merchant unique key before adding line items.
+The [second migration](../backend/migrations/versions/0002_commerce.py) adds an empty JSONB constraint object to existing carts and a unique owner/cart/merchant key. It leaves revision 0001 intact. Existing carts retain their versions. The migration test inserts a P3 cart before upgrading, then checks both rollback paths on a disposable database.
 
 | Table | Key, fields and relationships | Constraints and query paths |
 |---|---|---|
 | cart_items | PK(cart_id,dish_id), user_id, restaurant_id, quantity | Composite references to cart and dish in same restaurant. Quantity 1–99 |
-| order_confirmations | opaque random id PK, user_id, cart_id/version, address_id/revision, snapshot_digest, profile_version, total_paise, expires_at, state, approved_at?, second_at?, consumed_at? | Owned references to carts and addresses, index user/cart/state and expiry. Unique user/cart/version for live quotes only |
-| orders | id, user_id → users, confirmation_id, restaurant_id → restaurants, address_snapshot, total_paise, placed_at, status, schedule_version, idempotency_key, request_digest | Owned confirmation unique, unique user/key and user/id/restaurant. Index user/placed_at |
-| order_items | PK(order_id,dish_id), user_id, restaurant_id, quantity, name_snapshot, unit_paise, labels_snapshot | Composite references to order and dish as for cart lines. Immutable |
+| order_confirmations | opaque id PK, user_id, cart_id/version, address_id/revision, profile_version, snapshot, total_paise, created_at, expires_at, state, challenge and approval/consumption timestamps | Owned cart and address references. Partial unique index permits one live quote per owner/cart. Expiry index |
+| orders | id, user_id, confirmation_id, restaurant_id, snapshot, total_paise, created_at, schedule | Unique confirmation and composite owner reference. Index owner/time/id. Status derives from history |
+| order_items | PK(order_id,dish_id), user_id, restaurant_id, quantity, name, unit_paise, labels | Composite references to order and dish as for cart lines. Immutable |
 | order_status_history | PK(order_id,sequence), user_id, status, occurred_at | Owned order FK, unique order/status for monotone simulation |
+| commerce_replays | PK(user_id,operation,key), digest, result | Canonical payload SHA-256 and original JSON response. No token or approval assertion |
+
+The quote snapshot contains the priced cart, effective and explicit constraints, profile version, destination and private pin where applicable. Its digest binds the approval assertion. Order rows store the exact snapshot and a frozen schedule of elapsed seconds. Database triggers reject updates and deletes of receipts, order lines and history. Status insertion requires a legal sequence, an existing non-cancelled predecessor and non-decreasing event time. Replay rows and order snapshots contain private user information and need a retention policy before deployment.
+
+## Future tables
+
+| Table | Key, fields and relationships | Constraints and query paths |
+|---|---|---|
 | conversation_sessions | id, user_id → users, updated_at, revision | Index user/updated_at |
 | conversation_messages | PK(session_id,sequence), user_id, role, redacted_content, created_at | Owned session FK. Serialize appends by session revision |
 | preference_memory | PK(user_id,key), value, source_order_id, expires_at | Owned order FK, opt-in only. Index expiry. Suggestions cannot relax safety |
@@ -34,14 +42,14 @@ Future migrations must extend carts with effective constraints and an owner/cart
 
 Seed in one transaction after hash, type, cross-file and count checks. Keep original JSON values including integer prices, arrays, decimal coordinates and ratings using exact NUMERIC. Retain raw source outside Git. Reject conflicts on re-seed, allow identical repeat. No unique names or attribute deduplication. Intent records stay evaluation-only.
 
-Calculate with checked BIGINT paise (price × 100 × quantity). No inferred fees, taxes, discounts or stock. Confirm the fee policy before checkout goes live. Use stable lock order profile → address → cart → confirmation. All cart writes increment version under lock, validate effective constraints, invalidate quotes and commit together. Placement repeats checks and writes items, order, history and consumption in one transaction. Serialize cancellation and status simulation on order row. Test contention with two independent connections.
+Prices remain whole rupees. Compute line paise as price × 100 × quantity using integers. The simulation adds zero fees, taxes and discounts. Lock the current user, profile, active destination, cart and confirmation in order. Re-read catalog rows under shared locks for final validation. Edits and quote creation serialize per owner. A successful edit increments the version and voids any live quote. Placement consumes the quote, seals the cart, inserts the immutable records and initial event, creates a replacement active cart and writes any replay result in one transaction. Tracking and cancellation lock owned orders before advancing events. History locks a bounded page in consistent descending time and ID order.
 
 ## Availability and delivery
 
 Preserve is_open and open_hours verbatim. In evaluation mode the flag is authoritative regardless of wall time. Hours are informative because the snapshot has no observation time. Exclude closed merchants from orderable search and reject additions, preview and placement when the flag is false. Recheck under lock. Never let a schedule reopen a closed merchant.
 
-An optional schedule mode outside evaluation additionally checks Asia/Kolkata time from an injected clock. For start < end require start ≤ now < end. For overnight intervals allow now ≥ start OR now < end. Thus 18:00–02:00 includes 01:59 and excludes 02:00. Fail closed on equal or malformed endpoints in this mode.
+Operating-hour enforcement is deferred. If later enabled outside evaluation, use Asia/Kolkata and half-open intervals. For overnight intervals allow now ≥ start OR now < end. Thus 18:00–02:00 includes 01:59 and excludes 02:00. Never override a false open flag.
 
-Proposed estimate v1 uses a city proxy for evaluation only. From all restaurants in the profile city, select the existing restaurant point with the smallest sum of great-circle distances to all others in that city. Break ties by ascending official ID. Cache the selected reference ID by dataset digest and city. Do not store it as a user pin or present it as a home address. Ordinary delivery uses an explicitly confirmed, bounded, same-city user pin.
+The simulated-v1 estimate uses a city proxy for evaluation only. Among the restaurants in the profile city, select the existing point with the smallest sum of great-circle distances to all others in that city. Break ties by ascending official ID. The bounded process cache uses the ordered city IDs and exact coordinates. The point is never stored as a home address. Regular users supply a bounded, unverified same-city pin.
 
 Use haversine distance in km with radius 6371 km and angles in radians. Assume 20 km/h for simulation. Travel minutes = ceil(60 × distance / 20). ETA minutes = max(line prep_minutes) + travel minutes. Assume parallel preparation with no extra quantity delay. Search estimates one dish, preview recomputes the full cart. Return both components, reference type and model version. Missing inputs yield null and cannot satisfy a deadline. Traffic, routing, queues and bulk preparation are unknown. Label every result as an estimate and never promise an arrival time.

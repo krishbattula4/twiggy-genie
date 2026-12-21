@@ -9,6 +9,8 @@ from starlette.exceptions import HTTPException
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from .accounts import router
+from .commerce.contracts import Conflict
+from .commerce_api import commerce, conflict_response
 from .config import DatabaseSettings, load_local, signing_key
 from .db import build_engine
 from .security import DB, Limiter
@@ -28,6 +30,8 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Twiggy", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.include_router(router)
+app.include_router(commerce)
+app.add_exception_handler(Conflict, conflict_response)
 
 
 class LimitBody:
@@ -109,7 +113,7 @@ async def database_error(_: Request, __: SQLAlchemyError):
 
 @app.get("/api/ready")
 def ready(db: DB):
-    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0001":
+    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0002":
         raise HTTPException(503)
     return {"status": "ready"}
 

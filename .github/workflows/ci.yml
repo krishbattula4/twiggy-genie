@@ -38,7 +38,8 @@ jobs:
           python -m pip install --require-hashes --only-binary=:all: -r backend/requirements.lock
           python -m pip check
           python -m ruff check backend scripts/verify_dataset.py
-          python -m pytest backend
+      - name: PostgreSQL regressions and synthetic commerce tests
+        run: python -m pytest backend -ra
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -75,4 +76,5 @@ jobs:
           npm run typecheck
           npm run build
           npx --no-install playwright install --with-deps chromium --only-shell
-          npm test
+      - name: Exercise accounts and commerce on a disposable synthetic catalog
+        run: npm test
