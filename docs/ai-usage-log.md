@@ -1,0 +1,19 @@
+# AI assistance and provider limits
+
+| Date | Assistance and evidence | Human direction |
+| --- | --- | --- |
+| 2026-12-21 | Prior Codex work produced the local P1 audit and P2 foundation. Earlier npm log records access errors. Environment recovery was incomplete | Sitanshu accepted P1 and reported P2 partial |
+| 2026-12-21 | Codex inspected existing files, preserved source bytes, pinned dependencies, strengthened verification, added a real health smoke test, reviewed CI and documented design and checks. Sandbox startup failed. Approved scoped operations worked. Fixed a Windows Playwright path failure | Owner requested P2-R, zero extra cost and public source publication. Stop before P3 |
+
+No Antigravity delegation or live Gemini requests in P2-R. No API key configured for the project. AI remains disabled. This record covers engineering assistance separately from application inference.
+
+## Proposed provider adapter
+
+Keep provider and model selection server-side and configurable. The owner reported these dashboard limits. Availability, exact API model identifiers, shared quota behavior and live connectivity remain unverified.
+
+| Dashboard model | Requests/minute | Tokens/minute | Requests/day |
+| --- | ---: | ---: | ---: |
+| Gemini 3.5 Flash Lite | 15 | 250,000 | 500 |
+| Gemini 3.1 Flash Lite | 15 | 250,000 | 500 |
+
+Use a disabled default and a fake adapter for tests. Before any later live check require owner approval, confirmed free access, server-only credentials and an explicit user action. Reserve usage atomically before each attempt. Until quota scope is known apply the lower shared ceiling across both models. Enforce per-user budgets and stop on quota, unknown pricing or provider errors. No automatic retries or fallback calls. Record model, usage, latency and outcome without payloads. Leave missing token or cost data unknown.

@@ -1,0 +1,49 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg: #fff8ef;
+  --surface: #fffdfa;
+  --ink: #30251e;
+  --quiet: #675a50;
+  --accent: #af3904;
+  --edge: #e7ddd0;
+}
+:root[data-theme=dark] { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme=light]) { color-scheme: dark; }
+}
+@supports (color: light-dark(white, black)) {
+  :root {
+    --bg: light-dark(#fff8ef, #18191b);
+    --surface: light-dark(#fffdfa, #242528);
+    --ink: light-dark(#30251e, #fff8ef);
+    --quiet: light-dark(#675a50, #c8c4bf);
+    --accent: light-dark(#af3904, #ff955b);
+    --edge: light-dark(#e7ddd0, #404145);
+  }
+}
+body { background: var(--bg); color: var(--ink); font-family: system-ui, sans-serif; }
+#root { max-width: 86rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+header { margin-bottom: 2rem; }
+header a { font-size: 1.4rem; font-weight: 800; letter-spacing: -.04em; }
+header span, svg, button, main a { color: var(--accent); }
+select, button { background: var(--surface); padding: .65rem; border: 1px solid currentColor; border-radius: .75rem; }
+button { cursor: pointer; margin-left: 1rem; }
+nav, section, aside { background: var(--surface); border: 1px solid var(--edge); border-radius: 1.5rem; padding: 1.5rem; }
+.welcome { display: grid; justify-items: center; align-content: center; text-align: center; min-height: 44vh; }
+h1 { font-size: clamp(2rem, 4vw, 3.4rem); letter-spacing: -.05em; font-weight: 750; }
+h2 { display: flex; gap: .6rem; align-items: center; font-weight: 650; }
+p, footer { color: var(--quiet); margin-top: .75rem; max-width: 36ch; }
+hr { margin: 2rem 0; color: var(--edge); }
+.skip:not(:focus) { position: absolute; left: -100vw; }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 4px; }
+@media (max-width: 47.99rem) { .welcome { grid-row: 1; } }
+@media (min-width: 48rem) {
+  .layout { grid-template-columns: 1fr 2fr; }
+  aside { grid-column: 1 / -1; }
+}
+@media (min-width: 68rem) {
+  .layout { grid-template-columns: 1fr 2.3fr 1.15fr; min-height: 65vh; }
+  aside { grid-column: auto; }
+}
