@@ -24,7 +24,7 @@ P2-R scope as of 2026-12-21. The supplied v1 README and owner brief are the avai
 | TypeScript, ESLint and Vite | Passed. 1,710 modules transformed. ESLint emitted a version support warning at install |
 | Chromium Playwright | 3 tests passed. Live proxy to FastAPI returned HTTP 200 and expected JSON. Theme, keyboard and mobile retry tests use mocked health responses |
 | Compose | Configuration valid. No running project database or listener on 5432. Live PostgreSQL query skipped |
-| CI | Read-only workflow with pinned runtimes, locked installs and loopback checks. Public CI omits restricted data. [First run](https://github.com/krishbattula4/twiggy-genie/actions/runs/50845437492) failed before jobs ran. Moved the pip command into a YAML block. Check the latest run for hosted results |
+| CI | Read-only workflow with locked installs and loopback checks. Public CI omits restricted data. Fixed [YAML parsing](https://github.com/krishbattula4/twiggy-genie/actions/runs/50845437492) and selected Ubuntu 24.04 after [Python setup failed](https://github.com/krishbattula4/twiggy-genie/actions/runs/50845876745) on 26.04. See [hosted results](https://github.com/krishbattula4/twiggy-genie/actions/workflows/ci.yml) for the current commit |
 | Gemini | Disabled. Live connectivity deferred |
 
 ## Proposed enhancements and policies

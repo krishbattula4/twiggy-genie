@@ -5,6 +5,7 @@
 | 2026-12-21 | Prior Codex work produced the local P1 audit and P2 foundation. Earlier npm log records access errors. Environment recovery was incomplete | Sitanshu accepted P1 and reported P2 partial |
 | 2026-12-21 | Codex inspected existing files, preserved source bytes, pinned dependencies, strengthened verification, added a real health smoke test, reviewed CI and documented design and checks. Sandbox startup failed. Approved scoped operations worked. Fixed a Windows Playwright path failure | Owner requested P2-R, zero extra cost and public source publication. Stop before P3 |
 | 2026-12-21 | The publication scan caught a literal sample request in the audit code. Codex removed the literal and verified unchanged output. The first hosted workflow failed before jobs ran. Codex moved a colon-containing pip command into a YAML block and added a local parsing check to the recovery review | Continue verification within the approved foundation scope |
+| 2026-12-21 | Both hosted jobs then failed during Python setup on Ubuntu 26.04. Codex checked the official Python builds, selected Ubuntu 24.04 for 3.11.8 and pinned the v6 action commits to address runner runtime warnings | Retain the requested Python and Node versions |
 
 No Antigravity delegation or live Gemini requests in P2-R. No API key configured for the project. AI remains disabled. This record covers engineering assistance separately from application inference.
 
