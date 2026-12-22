@@ -1,0 +1,157 @@
+"""Authenticated POST SSE. Reading saved state never submits a turn."""
+
+import asyncio
+import json
+from contextlib import suppress
+from datetime import UTC, datetime
+from time import monotonic
+from uuid import UUID
+
+import anyio
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import Field
+
+from ..inputs import Input
+from ..security import Owner
+from . import store
+from .controller import Controller
+from .gateway import connect
+
+router = APIRouter(prefix="/api/genie")
+
+
+class Revision(Input):
+    session: UUID = Field(strict=False)
+    revision: int = Field(ge=0)
+
+
+class Turn(Revision):
+    request_id: UUID = Field(strict=False)
+    text: str = Field(min_length=1, max_length=350)
+    action: UUID | None = Field(default=None, strict=False)
+
+
+@router.get("")
+def history(request: Request, owner: Owner):
+    state = request.app.state
+    return store.conversation(state.engine, owner.id) | {"ai": state.provider is not None}
+
+
+@router.delete("")
+def reset(payload: Revision, request: Request, owner: Owner):
+    try:
+        store.conversation(request.app.state.engine, owner.id, payload, True)
+    except store.Busy:
+        raise HTTPException(409) from None
+    return {"deleted": True}
+
+
+@router.post("/turn")
+async def turn(payload: Turn, request: Request, owner: Owner):
+    state = request.app.state
+    if not state.limiter.allow(("genie", owner.id), 30) or state.slots.locked():
+        raise HTTPException(429, headers={"Retry-After": "60"})
+    uid = owner.id
+    auth = request.headers["authorization"]
+    return StreamingResponse(
+        stream(state, uid, auth, payload),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no"},
+    )
+
+
+async def stream(state, uid, auth, payload):
+    queue = asyncio.Queue(maxsize=64)
+    producer = asyncio.create_task(produce(state, uid, auth, payload, queue))
+    try:
+        while event := await queue.get():
+            yield f"id: {event['seq']}\nevent: {event['type']}\ndata: {json.dumps(event)}\n\n"
+    finally:
+        producer.cancel()
+        with anyio.CancelScope(shield=True):
+            with suppress(asyncio.CancelledError):
+                await producer
+
+
+async def produce(state, uid, auth, payload, queue):
+    rid = str(payload.request_id)
+    start = monotonic()
+    record = dict(
+        request_id=rid,
+        at=datetime.now(UTC).isoformat(),
+        tools=[],
+        attempts=[],
+        replies=[],
+        intent="request",
+    )
+    seq = 0
+
+    async def emit(kind, **fields):
+        nonlocal seq
+        seq += 1
+        if kind in {"tool_finished", "tool_failed"}:
+            record["tools"].append(fields)
+        if kind == "assistant_delta":
+            record["replies"].append(fields["text"])
+        if kind == "clarification_required":
+            record["clarification"] = fields["reason"]
+        if kind == "error":
+            record["error"] = fields["code"]
+        if kind == "order_placed":
+            record["order_id"] = fields["receipt"]["order_id"]
+        queue.put_nowait(
+            dict(
+                type=kind,
+                request_id=rid,
+                seq=seq,
+                elapsed_ms=round((monotonic() - start) * 1000),
+                **fields,
+            )
+        )
+
+    try:
+        async with state.slots:
+            memory, previous = await asyncio.to_thread(
+                store.conversation, state.engine, uid, payload
+            )
+            ctx = Controller(payload, memory, emit, state.provider, record["attempts"])
+            try:
+                await emit("turn_started", revision=payload.revision + 1)
+                await emit("assistant_delta", text="Checking your request…")
+                async with asyncio.timeout(35), connect(state.origin, auth, emit) as gateway:
+                    try:
+                        await ctx.run(gateway, previous)
+                    except store.Quota:
+                        await emit(
+                            "error",
+                            code="quota",
+                            message="Provider limit reached. Try again later.",
+                        )
+            except (Exception, asyncio.CancelledError) as exc:
+                ctx.review = None
+                if memory.get("state") != "PLACED":
+                    ctx.state("CANCELLED")
+                await emit(
+                    "error",
+                    code="interrupted",
+                    message="Interrupted. Check cart and orders before another action.",
+                )
+                if isinstance(exc, asyncio.CancelledError):
+                    raise
+            finally:
+                record.update(
+                    ms=round((monotonic() - start) * 1000),
+                    state=memory.get("state"),
+                    intent=getattr(ctx, "intent", "request"),
+                )
+                await asyncio.to_thread(
+                    store.finish, state.engine, uid, payload, memory, ctx.review, record
+                )
+            await emit("turn_completed", revision=payload.revision + 1)
+    except store.Busy:
+        await emit("error", code="stale", message="Refresh the conversation before continuing.")
+    except Exception:
+        await emit("error", code="unavailable", message="Refresh conversation and cart.")
+    finally:
+        queue.put_nowait(None)

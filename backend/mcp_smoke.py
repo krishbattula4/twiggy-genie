@@ -54,6 +54,7 @@ def running(official=False):
             os.environ,
             POSTGRES_DB=settings.database,
             MCP_ORIGIN=origin,
+            AI_ENABLED="false",
             JWT_SECRET=secrets.token_hex(48),
         ):
             server = uvicorn.Server(

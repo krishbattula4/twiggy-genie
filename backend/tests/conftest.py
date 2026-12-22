@@ -13,6 +13,7 @@ from testing import disposable, migrate
 def engine():
     with disposable() as config, pytest.MonkeyPatch.context() as patch:
         patch.setenv("POSTGRES_DB", config.database)
+        patch.setenv("AI_ENABLED", "false")
         patch.setenv("JWT_SECRET", secrets.token_hex(48))
         db = build_engine(config)
         try:

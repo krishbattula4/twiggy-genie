@@ -1,3 +1,5 @@
+import asyncio
+import os
 from contextlib import asynccontextmanager
 
 import anyio
@@ -15,6 +17,8 @@ from .commerce.contracts import Conflict
 from .commerce_api import commerce, conflict_response
 from .config import DatabaseSettings, load_local, signing_key
 from .db import build_engine
+from .genie.api import router as genie
+from .genie.provider import Gemini
 from .mcp_transport import Endpoint, check_body, manager
 from .security import DB, Limiter
 
@@ -27,6 +31,11 @@ async def lifespan(app: FastAPI):
     app.state.limiter = Limiter()
     try:
         app.state.mcp = manager()
+        app.state.origin = os.getenv("MCP_ORIGIN", "http://127.0.0.1:8000").lower()
+        app.state.slots = asyncio.Semaphore(3)
+        app.state.provider = (
+            Gemini(app.state.engine) if os.getenv("AI_ENABLED", "false").lower() == "true" else None
+        )
         async with app.state.mcp.run():
             yield
     finally:
@@ -36,6 +45,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="Twiggy", docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 app.include_router(router)
 app.include_router(commerce)
+app.include_router(genie)
 app.router.routes.append(Route("/mcp", Endpoint()))
 app.add_exception_handler(Conflict, conflict_response)
 
@@ -126,7 +136,7 @@ async def database_error(_: Request, __: SQLAlchemyError):
 
 @app.get("/api/ready")
 def ready(db: DB):
-    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0002":
+    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0003":
         raise HTTPException(503)
     return {"status": "ready"}
 

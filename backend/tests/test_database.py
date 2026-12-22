@@ -85,7 +85,7 @@ def test_readiness(client):
         assert client.get("/api/health").status_code == 200
     finally:
         with client.app.state.engine.begin() as conn:
-            conn.execute(text("UPDATE alembic_version SET version_num='0002'"))
+            conn.execute(text("UPDATE alembic_version SET version_num='0003'"))
 
 
 def test_synthetic_catalog_rollback(engine):

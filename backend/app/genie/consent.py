@@ -1,0 +1,101 @@
+"""Only this controller can turn a new authenticated event into placement."""
+
+import re
+from datetime import UTC, datetime
+from uuid import uuid4
+
+from ..commerce.checkout import approvals_required
+from .gateway import Rejected
+from .language import Ask
+from .store import public
+
+
+async def preview(ctx):
+    ctx.state("REVIEW_REQUIRED")
+    basket = await ctx.cart()
+    if not basket.lines:
+        raise Rejected("empty_cart")
+    quote = await ctx.call(
+        "preview_order",
+        expected_version=basket.version,
+        idempotency_key=ctx.key("preview"),
+        limits=ctx.memory.get("limits", {}),
+    )
+    if (
+        quote.cart.cart_id != basket.cart_id
+        or quote.cart.version != basket.version
+        or quote.cart.lines != basket.lines
+        or quote.cart.total_paise != basket.total_paise
+        or quote.approvals_required != approvals_required(quote.cart.total_paise)
+        or not re.fullmatch(r"[A-Za-z0-9_-]{43}", quote.confirmation_id)
+        or quote.expires_at <= datetime.now(UTC)
+    ):
+        raise ValueError
+    await show(
+        ctx,
+        dict(
+            quote=quote.model_dump(mode="json", exclude={"confirmation_id"}),
+            confirmation_id=quote.confirmation_id,
+            stage=1,
+        ),
+    )
+
+
+async def show(ctx, review):
+    second = review["stage"] == 2
+    ctx.state("AWAITING_SECOND_APPROVAL" if second else "AWAITING_FIRST_APPROVAL")
+    ctx.review = review | {"action": str(uuid4())}
+    data = public(ctx.review)
+    if not data:
+        ctx.review = None
+        raise Rejected("confirmation_expired")
+    await ctx.emit("second_approval_required" if second else "review_required", **data)
+    await ctx.say(
+        "Please confirm this amount again."
+        if second
+        else "Review the simulated order. Confirm to continue.",
+        "Rakam dobara confirm karein." if second else "Order dekh kar haan boliye.",
+    )
+
+
+async def approve(ctx, previous):
+    if not previous or str(ctx.turn.action) != previous["action"]:
+        raise Ask("review")
+    if not public(previous):
+        ctx.state("EXPIRED")
+        await ctx.say("Preview expired. Review the new quote.")
+        return await preview(ctx)
+    ctx.state("PLACING")
+    quote = previous["quote"]
+    second = previous["stage"] == 2
+    args = {"confirmation_id": previous["confirmation_id"], "idempotency_key": ctx.key("place")}
+    if second:
+        args["second_challenge"] = previous["challenge"]
+    try:
+        receipt = await ctx.call("place_order", **args)
+    except Rejected as error:
+        if error.code in {"confirmation_expired", "quote_changed", "cart_changed"}:
+            ctx.state("EXPIRED")
+            await ctx.say("The order details changed. A new review is required.")
+            return await preview(ctx)
+        if (
+            error.code == "second_approval_required"
+            and not second
+            and quote["approvals_required"] == 2
+            and re.fullmatch("[0-9a-f]{64}", error.challenge or "")
+        ):
+            return await show(ctx, previous | {"stage": 2, "challenge": error.challenge})
+        raise
+    if (
+        receipt.status != "PLACED"
+        or receipt.cart.model_dump(mode="json") != quote["cart"]
+        or receipt.destination.model_dump(mode="json") != quote["destination"]
+        or (quote["approvals_required"] == 2) != second
+    ):
+        raise ValueError
+    ctx.memory.clear()
+    ctx.state("PLACED")
+    ctx.memory["order"] = str(receipt.order_id)
+    await ctx.emit("order_placed", receipt=receipt.model_dump(mode="json"))
+    await ctx.say("Simulated order placed. Cancellation closes after 15 seconds.")
+    await ctx.cart()

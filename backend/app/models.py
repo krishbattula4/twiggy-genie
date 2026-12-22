@@ -43,6 +43,36 @@ class User(Resource, Base):
     )
 
 
+class Conversation(Base):
+    __tablename__ = "genie_sessions"
+    id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
+    user_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), unique=True
+    )
+    revision: Mapped[int] = mapped_column(default=0)
+    busy_until: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    memory: Mapped[dict] = mapped_column(JSONB, default=dict)
+    history: Mapped[list] = mapped_column(JSONB, default=list)
+    review: Mapped[dict | None] = mapped_column(JSONB)
+
+
+class GenieRequest(Base):
+    __tablename__ = "genie_requests"
+    session_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("genie_sessions.id", ondelete="CASCADE"), primary_key=True
+    )
+    request_id: Mapped[UUID] = mapped_column(primary_key=True)
+
+
+class Attempt(Resource, Base):
+    __tablename__ = "provider_attempts"
+    request_id: Mapped[UUID]
+    model: Mapped[str] = mapped_column(sa.Text)
+    reserved: Mapped[int]
+    result: Mapped[dict] = mapped_column(JSONB, default=dict)
+    retry_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+
+
 class Profile(Base):
     __tablename__ = "user_profiles"
     user_id: Mapped[UUID] = mapped_column(sa.ForeignKey("users.id"), primary_key=True)

@@ -60,6 +60,7 @@ def browser_suite():
             env={
                 **os.environ,
                 "POSTGRES_DB": settings.database,
+                "AI_ENABLED": "false",
                 "JWT_SECRET": secrets.token_hex(48),
             },
             check=False,
