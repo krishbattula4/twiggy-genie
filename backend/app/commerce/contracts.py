@@ -8,6 +8,11 @@ from ..inputs import clean
 from ..models import CITIES, DIETS
 
 MESSAGES = {
+    "group_locked": "Group is locked; ask the owner for a new review.",
+    "group_limit": "Group capacity reached.",
+    "invite_invalid": "Invitation is invalid, expired, revoked or exhausted.",
+    "already_member": "Already a member of this group.",
+    "owner_cart_not_empty": "Clear your own cart before reviewing a group.",
     "invalid_arguments": "Check required fields, types and limits in tools/list.",
     "unavailable": "Service unavailable. Check current state before retrying writes.",
     "response_too_large": "Reduce the page size or cart size.",

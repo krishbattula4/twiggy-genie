@@ -9,7 +9,8 @@ services:
     rootDir: backend
     autoDeploy: false
     healthCheckPath: /api/health
-    buildCommand: pip install --require-hashes --only-binary=:all: -r requirements.lock && pip check
+    buildCommand: >-
+      pip install --require-hashes --only-binary=:all: -r requirements.lock && pip check
     startCommand: >-
       python -m uvicorn app.main:app
       --host 0.0.0.0

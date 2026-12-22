@@ -149,6 +149,8 @@ export function account<T>(
     | `/addresses/${string}`
     | `/cart${string}`
     | `/restaurants${string}`
+    | `/groups${string}`
+    | `/recommendations${string}`
     | '/orders/preview'
     | '/orders'
     | `/orders${string}`,

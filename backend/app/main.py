@@ -20,6 +20,7 @@ from .db import build_engine
 from .genie.api import router as genie
 from .genie.provider import Gemini
 from .mcp_transport import Endpoint, check_body, manager
+from .p9.api import router as groups
 from .security import DB, Limiter
 
 
@@ -48,6 +49,7 @@ app = FastAPI(title="Twiggy", docs_url=None, redoc_url=None, openapi_url=None, l
 app.include_router(router)
 app.include_router(commerce)
 app.include_router(genie)
+app.include_router(groups)
 app.router.routes.append(Route("/mcp", Endpoint()))
 app.add_exception_handler(Conflict, conflict_response)
 
@@ -99,10 +101,14 @@ async def protect(request: Request, call_next):
     if path == "/mcp" and request.scope["path"] != path:
         return JSONResponse({"error": "not_found"}, 404)
     limits = {"/api/auth/register": 12, "/api/auth/login": 30, "/api/eval/token": 120}
+    if path.startswith(("/api/groups", "/api/recommendations")):
+        limits[path] = 120
     peer = request.client.host if request.client else "unknown"
     if path in limits and not request.app.state.limiter.allow((peer, path), limits[path]):
         return JSONResponse({"error": "rate_limited"}, 429, headers={"Retry-After": "60"})
     response = await call_next(request)
+    if path.startswith("/api/groups"):
+        response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -138,7 +144,7 @@ async def database_error(_: Request, __: SQLAlchemyError):
 
 @app.get("/api/ready")
 def ready(db: DB):
-    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0003":
+    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0004":
         raise HTTPException(503)
     return {"status": "ready"}
 

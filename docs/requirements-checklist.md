@@ -1,5 +1,14 @@
 # Requirements and evidence
 
+## P9 integration - 2026-12-22
+
+Integrated against e64d855: migration 0004 persists serialized group aggregates; authenticated shared links, hashed/revocable expiring invites, self-only item edits, current strictest diet/allergen union, server catalog prices and conservative shared/personal budgets. Owner-only priced preview and fresh action capabilities reuse shared checkout and the two-stage threshold; race tests verify one receipt. An additive Account panel preserves navigation/branding and offers group/time-aware recommendations. Eight MCP names are unchanged. See [contract, tests and limits](p9-integration.md).
+
+Full backend suite: **180 passed in 129.41 s**; final expanded group integration tests **4 passed in 6.25 s**. Frontend typecheck, lint and build passed; **13 Playwright tests passed in 29.3 s**. Earlier 11-test UI run passed in 34.7 s. Local migration 0004/no drift, Ruff, pip check, config validator and six source/four report hashes passed. Permanent ledger still has 19 unchanged P6 and 7 P8 records: **zero new Gemini requests, INR 0 additional cost**.
+
+Uptime run 51099098846 had no jobs: GitHub's annotation identifies invalid YAML line 26. The inline pip command's colon-space in --only-binary=:all: -r caused the parser error; Render's buildCommand had the same defect. Both use block scalars now with parser regressions. Monitoring is manual-dispatch-only with a default-false approval input; no run or monitor was enabled. No deployment, dataset transfer or CI waiting. Existing same-origin, catalog, approval and injection safeguards remain tested. Limitations: single merchant, ten members, four-hour groups, empty owner cart for review, strictest profile cap also constrains shared total, bounded recommendation scan and no hosted behavior claim.
+
+
 ## P10 local preparation audit - 2026-12-22
 
 Audited both handoffs and current provider limits. Corrected smoke lifecycle/empty-data handling, credential-bearing origin rejection/error redaction, blank template inclusion, automatic Vercel deployment, private CLI-upload exclusions, verified TLS with locked Certifi roots, wake/health budgets and explicitly opt-in monitoring. Removed unsafe cleanup SQL and unsupported availability claims. P9 remains separate; P8 retains its HTTP 503 and 17 remaining attempts.

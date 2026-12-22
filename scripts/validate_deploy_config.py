@@ -186,19 +186,18 @@ def _check_uptime_workflow(errors: list[str], warnings: list[str]) -> None:
         return
     text = path.read_text("utf-8")
     required_snippets = {
-        'cron: "0 */6 * * *"': "uptime-smoke.yml must run <= 4x/day (0 */6 * * *) for Neon cap",
-        "vars.PUBLIC_BACKEND_ORIGIN != ''": (
-            "uptime-smoke.yml must stay gated on vars.PUBLIC_BACKEND_ORIGIN"
-        ),
+        "workflow_dispatch:": "workflow must remain manual only",
+        "inputs.approved == true": "workflow requires explicit boolean opt-in",
         "backend/remote_mcp_smoke.py": "uptime-smoke.yml must run backend/remote_mcp_smoke.py",
         "--require-hashes --only-binary=:all: -r backend/requirements.lock": (
             "uptime-smoke.yml must use hash-checked requirements.lock"
         ),
-        "REMOTE_SMOKE_APPROVED": "uptime-smoke.yml requires explicit operator opt-in",
     }
     for snippet, message in required_snippets.items():
         if snippet not in text:
             errors.append(f"uptime-smoke.yml: {message}")
+    if "schedule:" in text:
+        errors.append("uptime-smoke.yml: scheduling must remain disabled")
     if "--full-order" in text:
         errors.append("uptime-smoke.yml: must be read-only (no --full-order write spam)")
     for forbidden in ("GEMINI_API_KEY", "POSTGRES_PASSWORD", "JWT_SECRET", "secrets."):

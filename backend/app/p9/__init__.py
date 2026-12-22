@@ -1,0 +1,53 @@
+"""P9 policy and recommendation modules; authenticated REST integration is in api.py."""
+
+from .group_policy import (
+    GroupConfirmation,
+    GroupItem,
+    GroupMember,
+    GroupPolicyError,
+    InviteRecord,
+    build_confirmation_snapshot,
+    check_version_and_replay,
+    combine_group_rules,
+    hash_invite_token,
+    issue_invite,
+    redact_group_summary,
+    validate_confirmation_snapshot,
+    validate_group_budgets,
+    validate_invite,
+    validate_member_access,
+)
+from .time_aware import (
+    OpenHoursWindow,
+    TimeAwareRecommendation,
+    TimeAwareResponse,
+    classify_meal_period,
+    evaluate_open_hours,
+    parse_open_hours,
+    recommend_for_time,
+)
+
+__all__ = [
+    "GroupConfirmation",
+    "GroupItem",
+    "GroupMember",
+    "GroupPolicyError",
+    "InviteRecord",
+    "OpenHoursWindow",
+    "TimeAwareRecommendation",
+    "TimeAwareResponse",
+    "build_confirmation_snapshot",
+    "check_version_and_replay",
+    "classify_meal_period",
+    "combine_group_rules",
+    "evaluate_open_hours",
+    "hash_invite_token",
+    "issue_invite",
+    "parse_open_hours",
+    "recommend_for_time",
+    "redact_group_summary",
+    "validate_confirmation_snapshot",
+    "validate_group_budgets",
+    "validate_invite",
+    "validate_member_access",
+]

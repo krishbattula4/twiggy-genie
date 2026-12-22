@@ -48,7 +48,7 @@ backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini current
 backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini check
 ```
 
-Expected revision is 0003. Do not downgrade the existing development database or blindly downgrade live data. Stop on migration errors. Grant the runtime role only required schema/table/sequence privileges after migration; it must not create databases or migrate schemas.
+Expected revision is 0004 after P9 integration. Do not downgrade the existing development database or blindly downgrade live data. Stop on migration errors. Grant the runtime role only required schema/table/sequence privileges after migration; it must not create databases or migrate schemas.
 
 4. Catalog provisioning is a separate rights gate. Only after written transfer approval, with those same direct-host variables, run:
 
@@ -79,7 +79,7 @@ There is no guaranteed free-tier uptime or SLA. Render Free sleeps after 15 minu
 
 Neon Free currently includes 100 CU-hours/project/month, 1 GB storage/project and 5 GB public transfer/project/month. Compute suspends at exhaustion; quotas and actual dashboard usage must be checked through January 31. At 0.25 CU, continuous January activity costs 186 CU-hours, above the allowance. Auto-scaling or extra compute can consume more. A five-minute probe may keep compute awake; a ten-minute probe does not necessarily do so. Four probes/day with five-minute idle tails cost roughly 2.6 CU-hours/month at minimum compute, excluding work, other clients, retries and wake overhead; this is a planning estimate, not a quota guarantee. [Neon Free plan](https://neon.com/docs/introduction/plans).
 
-The GitHub workflow runs at most four times/day, only after both PUBLIC_BACKEND_ORIGIN and REMOTE_SMOKE_APPROVED=true are manually set. It creates persistent evaluation identities and revokes sessions, performs a rejected placement probe, but places no orders and makes no Gemini calls. No automatic full-smoke retry is included. Scheduled Actions can be delayed or disabled; they are monitoring, not uptime assurance. Do not add anti-sleep keepalive traffic or activate a monitor without provider-policy review and owner approval.
+The GitHub workflow is now manual workflow_dispatch only, with a default-false approved input and PUBLIC_BACKEND_ORIGIN used only as the explicit destination. There is no schedule or push trigger. The prior invalid inline YAML was fixed with block scalars and tested. No monitoring has been enabled. Any later monitoring plan needs separate owner authorization; smokes create persistent evaluation identities and revoke sessions, so they are not database-read-only. No automatic full-smoke retry is included.
 
 Check dashboards weekly and on January 31 for Render instance hours, Neon compute/storage/transfer and Vercel transfer/build quotas. Set provider alerts where included at no cost. If quotas approach exhaustion, reduce approved monitoring frequency, export a private backup within allowances, and notify the owner. Do not auto-upgrade or silently migrate to an unreviewed card-backed provider. No paid or card-backed contingency is approved. If January 31 continuous availability is mandatory, the free plan remains an unresolved acceptance risk.
 

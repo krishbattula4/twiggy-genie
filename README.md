@@ -2,7 +2,7 @@
 
 India AI Open 2026 · Sitanshu · P8
 
-Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. Apply migrations through 0003. AI_ENABLED defaults to false. See the [P6 Genie guide](docs/genie.md) for examples, privacy, setup and verification.
+Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. Apply migrations through 0004. AI_ENABLED defaults to false. See the [P6 Genie guide](docs/genie.md) for examples, privacy, setup and verification.
 
 The [P6-R verification record](docs/requirements-checklist.md#p6-r-verification) covers live Gemini function calls, atomic substitutions and both approval paths. Developer smoke runs use a disposable synthetic catalog and the persistent project quota ledger.
 

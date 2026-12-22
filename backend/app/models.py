@@ -322,3 +322,10 @@ class Replay(Base):
     key: Mapped[str] = mapped_column(sa.String(100), primary_key=True)
     digest: Mapped[str]
     result: Mapped[dict] = mapped_column(JSONB)
+
+
+class GroupOrder(Resource, Base):
+    __tablename__ = "group_orders"
+    owner_id: Mapped[UUID] = mapped_column(sa.ForeignKey("users.id"), index=True)
+    version: Mapped[int] = mapped_column(default=1)
+    data: Mapped[dict] = mapped_column(JSONB)

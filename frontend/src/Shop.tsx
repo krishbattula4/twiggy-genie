@@ -37,6 +37,7 @@ import { OrderTracker } from './components/OrderTracker'
 import { PreferenceMemory } from './components/PreferenceMemory'
 import { CartSkeleton, CatalogSkeleton } from './components/Skeletons'
 import { TracePanel } from './components/TracePanel'
+import { GroupOrder } from './GroupOrder'
 import { Genie, type HistoryRecord } from './Genie'
 
 export type { Cart, Page, Preview }
@@ -837,6 +838,7 @@ export function Shop({
           {activeView === 'account' && (
             <section id="account-section" className="view-surface view-narrow" aria-label="Account and preferences">
               {accountPanel}
+              <GroupOrder key={token} token={token} onCommerceChange={refresh} />
             </section>
           )}
         </div>
