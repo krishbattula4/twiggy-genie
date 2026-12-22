@@ -39,7 +39,7 @@
   "rewrites": [
     {
       "source": "/api/:path*",
-      "destination": "https://REPLACE_WITH_RENDER_SERVICE.onrender.com/api/:path*"
+      "destination": "https://twiggy-genie-api-3bm4.onrender.com/api/:path*"
     },
     {
       "source": "/((?!api/).*)",
@@ -50,3 +50,4 @@
     "deploymentEnabled": false
   }
 }
+
