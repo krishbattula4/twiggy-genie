@@ -48,7 +48,7 @@ function Health() {
     const timer = window.setTimeout(() => {
       controller.abort()
       setStatus('API unavailable')
-    }, 5000)
+    }, 90000)
     checkHealth(controller.signal).then(() => {
       if (!controller.signal.aborted) setStatus('API online')
     }).catch(() => {

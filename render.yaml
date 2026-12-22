@@ -1,0 +1,47 @@
+# Render Free blueprint for Twiggy + Genie FastAPI/MCP backend.
+# Keep autoDeploy false: no deployments are authorized without explicit owner approval.
+services:
+  - type: web
+    name: twiggy-genie-api
+    runtime: python
+    plan: free
+    region: singapore
+    rootDir: backend
+    autoDeploy: false
+    healthCheckPath: /api/health
+    buildCommand: pip install --require-hashes --only-binary=:all: -r requirements.lock && pip check
+    startCommand: >-
+      python -m uvicorn app.main:app
+      --host 0.0.0.0
+      --port $PORT
+      --workers 1
+      --no-proxy-headers
+      --no-access-log
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.8"
+      - key: AI_ENABLED
+        value: "false"
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      # Set PGSSLMODE=verify-full so psycopg 3 enforces TLS against Neon PostgreSQL.
+      - key: PGSSLMODE
+        value: verify-full
+      - key: POSTGRES_HOST
+        sync: false
+      - key: POSTGRES_PORT
+        value: "5432"
+      - key: POSTGRES_USER
+        sync: false
+      - key: POSTGRES_DB
+        sync: false
+      - key: POSTGRES_PASSWORD
+        sync: false
+      # Generate with: python -c "import secrets; print(secrets.token_hex(48))"
+      - key: JWT_SECRET
+        sync: false
+      # Exact single HTTPS origin with NO trailing slash or path, e.g.
+      # https://twiggy-genie-api.onrender.com
+      - key: MCP_ORIGIN
+        sync: false
+      # Leave GEMINI_API_KEY unset unless free-tier terms & shared ledger are verified.

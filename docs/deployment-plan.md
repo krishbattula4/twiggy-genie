@@ -22,3 +22,69 @@ Proposed runtime is a single HTTPS origin with static assets, one ASGI worker an
 ## MCP ingress checks for a future Render review
 
 P5 authorizes source publication only. Keep one worker, private PostgreSQL and zero additional spend. Before any later deployment verify current provider terms, capacity and catalog rights. Set MCP_ORIGIN to the single public HTTPS origin without a trailing slash. Preserve Host, Origin, Authorization, Accept, Content-Type and MCP headers to the exact /mcp path. Never forward bearer data elsewhere. Disable request and response logging, caching, redirects and proxy buffering on this route. Trust forwarding information only from a validated proxy. Recheck peer throttling behind the proxy, TLS, cold-start timeout budgets, schema readiness, both client negotiation paths and the complete simulated flow with synthetic data first.
+
+## P10 audited preparation - 2026-12-22
+
+Publication is authorized; resource creation, deployment, dataset transfer and billing remain manual gates. No hosted endpoint or account quotas were inspected. This is verified local preparation, not a claim of deployment or availability.
+
+### Architecture and configuration
+
+Vercel serves `frontend/dist` and rewrites `/api/*` to Render. Browser requests remain same-origin, so CORS middleware is unnecessary for this design. Do not enable wildcard CORS or direct browser SSE until separately implemented and tested. MCP clients connect directly to Render `/mcp`; Vercel must never proxy MCP. Replace the placeholder Render hostname before deployment. Vercel Git auto-deployment is disabled in `vercel.json`; Render uses `autoDeploy: false`. Root directory is repository root on Vercel and `backend` on Render. Both platforms must exclude private inputs: Render builds from Git only, and `.vercelignore` excludes local data, logs, backend, docs and environment files from CLI uploads. Do not upload the local repository as an archive.
+
+Render: Python 3.11.8, hash-checked locked wheels, one Uvicorn worker, health path `/api/health`, no proxy headers or access logs, `AI_ENABLED=false`, no Gemini key. All sensitive settings use `sync: false`; use `.env.deploy.example` only as a blank reference. Never put credentials in VITE variables or connection URLs in chat/commands. Populate platform secret managers manually.
+
+Neon: use PostgreSQL 17, minimum compute with scale-to-zero, no paid upgrade or payment method. Runtime may use the pooler hostname; migrations use the direct hostname. Set all POSTGRES variables and `PGSSLMODE=verify-full` (hostname and certificate verification with the locked Certifi CA bundle; an explicit PGSSLROOTCERT file can override it). Database credentials and JWT signing material stay in secret managers. `build_engine` now allows 15 seconds for connection establishment, retains three connections, no overflow and pre-ping. This accommodates a longer wake without guaranteeing success. DATABASE_URL support is unnecessary because the application already accepts separated connection fields. Neon pooling restrictions still require remote interoperability checks. [Pooling reference](https://neon.com/docs/connect/connection-pooling).
+
+### Exact manual sequence after separate deployment approval
+
+1. Confirm challenge hosting rules and written authorization to transfer the official catalog into the selected region/provider. Confirm Vercel Hobby eligibility. Select only Free services and verify dashboard spend restrictions; stop if any purchase/card/paid upgrade is required. Do not provision Render's expiring free Postgres.
+2. Manually create Neon Free PostgreSQL 17, save a snapshot/branch within included allowances, and capture direct/pooler hostnames privately. Configure a restricted runtime role and a separate migration operator role. Disable unnecessary replicas/branches. Obtain secrets through the dashboard; never print them.
+3. In a fresh operator shell, set POSTGRES_HOST to the direct hostname, POSTGRES_PORT=5432, POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD privately, and PGSSLMODE=verify-full. These process variables must override local development defaults. Run:
+
+```powershell
+$env:PYTHONPATH = 'backend'
+backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini upgrade head
+backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini current
+backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini check
+```
+
+Expected revision is 0003. Do not downgrade the existing development database or blindly downgrade live data. Stop on migration errors. Grant the runtime role only required schema/table/sequence privileges after migration; it must not create databases or migrate schemas.
+
+4. Catalog provisioning is a separate rights gate. Only after written transfer approval, with those same direct-host variables, run:
+
+```powershell
+backend/.venv/Scripts/python.exe -B scripts/verify_dataset.py
+backend/.venv/Scripts/python.exe backend/seed.py
+```
+
+This verifies six local originals and imports catalog rows only, never intents. Expected catalog: 120 restaurants, 3,000 dishes, 7 allergen labels and 3,133 links. Verify these counts privately. Do not copy source files/reports into Git, Render or Vercel. If transfer rights are absent, stop with the schema empty: readiness alone does not certify catalog readiness. The existing synthetic fixture is restricted to disposable local test databases and cannot seed a hosted demo. A publishable synthetic production fixture would require separate implementation/verification, not a guard bypass.
+
+5. Manually create Render Free from `render.yaml`, fill POSTGRES settings with runtime credentials/pooler host, PGSSLMODE=verify-full, a new JWT_SECRET generated privately with 48 random bytes encoded as hex, and MCP_ORIGIN equal to the exact Render HTTPS origin without slash/path. Leave AI disabled and GEMINI_API_KEY unset. Deploy only the approved commit manually. Verify `/api/health` and `/api/ready`, then catalog discovery. Do not enable AI on a second ledger: historical local P6/P8 accounting must remain permanent, and no future model traffic is authorized here.
+6. Replace the placeholder destination in `vercel.json` with that Render origin. In Vercel select repository root, Vite, frontend/dist, the committed install/build commands, and public VITE_API_BASE=/api only. Confirm Git deployment is disabled before publishing source commits. Manually deploy only after release approval.
+7. Warm Render with a GET to `/api/health` before sign-in. Cold startup is approximately a minute per Render documentation; ordinary 12-second REST writes must fail visibly and must not be automatically retried. The health indicator now allows 90 seconds. Test a first visit after genuine idle, not just a warm refresh. Backend `/api/ready` wakes Neon; do not poll it every few minutes.
+8. Run the following against the approved HTTPS backend (creates two isolated evaluation identities and revokes tokens; it is not database-read-only):
+
+```powershell
+backend/.venv/Scripts/python.exe backend/remote_mcp_smoke.py --target-origin https://<actual-render-host> --cold-start-timeout 90
+```
+
+Inspect both negotiation modes, exactly eight tool schemas and missing-confirmation refusal. The `--full-order` option requires explicit simulated-order authorization and nonempty eligible catalog data; it now fails on empty matches and verifies PLACED/CANCELLED states and token revocation. Never use it as a scheduled monitor. Logs expose fixed error types only, not exception text or tokens.
+9. Manually test authenticated order SSE through Vercel for incremental data/keepalives and reconnection (server stream has a 95-second transport bound), and Genie local-mode SSE with AI disabled. Confirm no caching, redirects, delayed chunk delivery or bearer logging. X-Accel-Buffering is advisory, not proof of Vercel behavior. Vercel documents a 120-second external-origin timeout and streaming semantics; remote acceptance is still required. [Limits](https://vercel.com/docs/limits), [streaming timeout](https://vercel.com/changelog/cdn-origin-timeout-increased-to-two-minutes).
+10. Exercise separate-client throttling through Render and Vercel before opening evaluation access. Current `--no-proxy-headers` fails closed but can aggregate proxy peers into one bucket. Do not trust arbitrary X-Forwarded-For or set forwarded-allow-ips=* as a workaround. Provider-verified proxy ranges/header sanitization and a tested trust configuration are a release blocker; no header-trust weakening was introduced locally.
+11. Save deployment IDs, migration revision, timing/error evidence and quota snapshots privately. Roll back applications to the prior compatible version if checks fail; restore a verified Neon snapshot into an isolated branch before considering schema rollback. Never use a database downgrade as a routine application rollback.
+
+### Availability through January 31, 2027
+
+There is no guaranteed free-tier uptime or SLA. Render Free sleeps after 15 minutes idle and may restart; it shares 750 instance-hours per workspace/month. January has 744 hours, leaving only six hours if one service is active all month, before other workspace consumption. Free Render Postgres expires after 30 days and cannot cover this window. [Render free limitations](https://render.com/docs/free).
+
+Neon Free currently includes 100 CU-hours/project/month, 1 GB storage/project and 5 GB public transfer/project/month. Compute suspends at exhaustion; quotas and actual dashboard usage must be checked through January 31. At 0.25 CU, continuous January activity costs 186 CU-hours, above the allowance. Auto-scaling or extra compute can consume more. A five-minute probe may keep compute awake; a ten-minute probe does not necessarily do so. Four probes/day with five-minute idle tails cost roughly 2.6 CU-hours/month at minimum compute, excluding work, other clients, retries and wake overhead; this is a planning estimate, not a quota guarantee. [Neon Free plan](https://neon.com/docs/introduction/plans).
+
+The GitHub workflow runs at most four times/day, only after both PUBLIC_BACKEND_ORIGIN and REMOTE_SMOKE_APPROVED=true are manually set. It creates persistent evaluation identities and revokes sessions, performs a rejected placement probe, but places no orders and makes no Gemini calls. No automatic full-smoke retry is included. Scheduled Actions can be delayed or disabled; they are monitoring, not uptime assurance. Do not add anti-sleep keepalive traffic or activate a monitor without provider-policy review and owner approval.
+
+Check dashboards weekly and on January 31 for Render instance hours, Neon compute/storage/transfer and Vercel transfer/build quotas. Set provider alerts where included at no cost. If quotas approach exhaustion, reduce approved monitoring frequency, export a private backup within allowances, and notify the owner. Do not auto-upgrade or silently migrate to an unreviewed card-backed provider. No paid or card-backed contingency is approved. If January 31 continuous availability is mandatory, the free plan remains an unresolved acceptance risk.
+
+Expired evaluation identities persist after logout. The handoff cleanup SQL was removed because it omitted profile_allergens, cart_items and other dependencies and could fail or delete inconsistent state. No cleanup query is authorized here. Before pruning: create a private backup, enumerate foreign keys at deployed revision, obtain retention approval, and implement/test one transactional cleanup that preserves all provider_attempts records. At four smokes/day, two identities/run means about 328 identities over 41 days before failures/retries; measure storage rather than assuming cleanup is unnecessary.
+
+### Local audit evidence
+
+Full local backend suite: 171 passed in 120.77 s before the final CA-path correction; focused final deployment/TLS tests: 7 passed in 0.56 s. Ruff, pip check, config validation, Alembic 0003/no drift, six source/four report hashes, frontend typecheck/lint/build and 10 browser tests (31.1 s) passed. Local synthetic remote-smoke driver negotiated both protocols, discovered eight tools and verified fail-closed placement plus PLACED/CANCELLED lifecycle (1,078 / 859 ms). Installed libpq 16 rejected the proposed system-CA configuration; corrected to the locked Certifi bundle with a focused regression. No new dependency installation was needed; existing locks unchanged. Prior unchanged Compose/dependency-install evidence was reused. No deployed Render/Vercel/Neon service, hosted SSE, cold-start duration, proxy isolation or January uptime has been measured. P9 remains excluded from publication. P8 is finalized separately with its HTTP 503 retained and 17 lifetime attempts remaining; no new Gemini requests were made in P10.

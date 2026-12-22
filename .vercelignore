@@ -1,0 +1,9 @@
+data/
+.cache/
+.env
+.env.*
+backend/
+docs/
+logs/
+recordings/
+.git/
