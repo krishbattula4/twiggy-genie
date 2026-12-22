@@ -53,6 +53,7 @@ class Edit(Replace):
     dish_id: DishID
     quantity: int = Field(default=1, ge=0, le=99)
     operation: Literal["add", "set", "remove"] = "add"
+    replace_dish_id: DishID | None = None
 
 
 class Placement(Input):
@@ -82,6 +83,8 @@ def menu(ctx, args: Menu):
 def edit(ctx, args: Edit):
     cart = ActiveCart(ctx)
     options = dict(expected_version=args.expected_version, idempotency_key=args.idempotency_key)
+    if args.replace_dish_id and args.operation != "add":
+        raise Conflict("invalid_arguments")
     if args.operation == "remove":
         return cart.edit(Write(**options), args.dish_id)
     if args.operation == "set":
@@ -91,7 +94,13 @@ def edit(ctx, args: Edit):
     if not args.quantity:
         raise Conflict("invalid_quantity")
     return cart.edit(
-        Change(dish_id=args.dish_id, quantity=args.quantity, limits=args.limits, **options)
+        Change(
+            dish_id=args.dish_id,
+            quantity=args.quantity,
+            replace_dish_id=args.replace_dish_id,
+            limits=args.limits,
+            **options,
+        )
     )
 
 
@@ -150,9 +159,10 @@ TOOLS = {
         Edit,
         Basket,
         edit,
-        "Add or increment a dish by 1 by default. Set an absolute quantity (zero removes), or "
-        "remove the line. Positive edits retain stricter limits. On conflict refresh view_cart. "
-        "Use an idempotency key to retry an increment.",
+        "Add or increment a dish by 1 by default. Set replace_dish_id with operation add to "
+        "atomically swap an existing same-restaurant line, set an absolute quantity (zero "
+        "removes), or remove the line. Positive edits retain stricter limits and validate the "
+        "final basket. On conflict refresh view_cart. Use an idempotency key to retry writes.",
     ),
     "view_cart": Binding(
         Input,

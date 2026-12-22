@@ -115,6 +115,7 @@ class Write(BaseModel):
 class Change(Write):
     dish_id: DishID
     quantity: int = Field(default=1, ge=1, le=99)
+    replace_dish_id: DishID | None = None
     limits: Limits = Field(default_factory=Limits)
 
 

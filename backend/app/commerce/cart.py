@@ -130,17 +130,21 @@ class ActiveCart:
         )
 
     def edit(self, command: Write, dish_id: str | None = None) -> Basket:
-        """Add, set (including zero), remove one, or clear. Caller owns the transaction."""
+        """Add, swap, set (including zero), remove one, or clear. Caller owns the transaction."""
         if isinstance(command, Change):
             dish_id = command.dish_id
-            op = "add"
+            op = "swap" if command.replace_dish_id else "add"
         elif isinstance(command, Replace):
             if not dish_id:
                 raise Conflict("line_missing")
             op = "set"
         else:
             op = "remove" if dish_id else "clear"
-        payload = [dish_id, command.model_dump(mode="json")]
+        arguments = command.model_dump(mode="json")
+        if op == "add":
+            # Keep fingerprints of ordinary adds issued before atomic swaps existed.
+            arguments.pop("replace_dish_id", None)
+        payload = [dish_id, arguments]
         return self.ctx.once(
             op, command.idempotency_key, payload, Basket, lambda: self._edit(command, dish_id)
         )
@@ -156,11 +160,23 @@ class ActiveCart:
         else:
             line = self.db.scalar(select(CartItem).where(key, owned, CartItem.dish_id == dish_id))
             if isinstance(command, Change):
+                if command.replace_dish_id:
+                    if command.replace_dish_id == dish_id:
+                        raise Conflict("invalid_arguments")
+                    old_line = self.db.scalar(
+                        select(CartItem).where(
+                            key, owned, CartItem.dish_id == command.replace_dish_id
+                        )
+                    )
+                    if not old_line:
+                        raise Conflict("line_missing")
                 dish = self.db.get(Dish, dish_id)
                 if not dish:
                     raise Conflict("dish_missing")
                 if row.restaurant_id and row.restaurant_id != dish.restaurant_id:
                     raise Conflict("different_restaurant")
+                if command.replace_dish_id:
+                    self.db.delete(old_line)
                 if line:
                     quantity += line.quantity
                 else:

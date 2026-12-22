@@ -58,6 +58,62 @@ def place(user, code, error=None, **args):
     return call(user, "place_order", error, confirmation_id=code, **args)
 
 
+def test_atomic_swap_race_scope_replays_and_bounds(http, buyer):
+    from app.commerce.context import digest
+    from app.commerce.contracts import Change
+    from app.models import Replay
+
+    schema = http.post("/mcp", headers=buyer.headers | ACCEPT, json=LIST).json()["result"]["tools"]
+    assert len(schema) == 8
+    edit = next(t for t in schema if t["name"] == "add_to_cart")["inputSchema"]
+    assert "replace_dish_id" in edit["properties"] and edit["required"] == ["dish_id"]
+    source = dict(dish_id="D9001", quantity=99, idempotency_key="old-add")
+    call(buyer, "add_to_cart", **source)
+    with buyer.engine.connect() as conn:
+        legacy = Change(**source).model_dump(mode="json", exclude={"replace_dish_id"})
+        assert conn.scalar(
+            select(Replay.digest).where(Replay.user_id == buyer.uid, Replay.key == "old-add")
+        ) == digest(["D9001", legacy])
+    old = call(buyer, "add_to_cart", dish_id="D9005")
+    call(buyer, "add_to_cart", "invalid_quantity", dish_id="D9001", replace_dish_id="D9005")
+    assert call(buyer, "view_cart") == old
+    other = Customer(http, app.state.engine)
+    call(other, "add_to_cart", "line_missing", dish_id="D9003", replace_dish_id="D9005")
+    args = dict(dish_id="D9003", replace_dish_id="D9005", expected_version=old["version"])
+    with ThreadPoolExecutor(2) as pool:
+        results = list(
+            pool.map(
+                lambda key: rpc(buyer, "add_to_cart", **args, idempotency_key=key)["result"][
+                    "structuredContent"
+                ],
+                ["swap-a", "swap-b"],
+            )
+        )
+    assert sorted(r.get("error", "ok") for r in results) == ["cart_changed", "ok"]
+    winner = "swap-a" if "error" not in results[0] else "swap-b"
+    for changed in [{"dish_id": "D9004"}, {"replace_dish_id": "D9001"}]:
+        call(buyer, "add_to_cart", "key_conflict", **(args | changed), idempotency_key=winner)
+    assert call(buyer, "view_cart")["version"] == old["version"] + 1
+
+
+def test_swap_policy_rollback_preserves_review(http):
+    buyer = Customer(http, app.state.engine, diet="veg", allergens=["soy"], budget=250)
+    code = quote(buyer)
+    initial = call(buyer, "view_cart")
+    for dish, reason in [("D9003", "diet_conflict"), ("D9002", "allergen_conflict")]:
+        call(buyer, "add_to_cart", reason, dish_id=dish, replace_dish_id="D9001")
+        assert call(buyer, "view_cart") == initial
+    with buyer.engine.begin() as db:
+        db.execute(update(Restaurant).where(Restaurant.id == "R901").values(is_open=False))
+    try:
+        call(buyer, "add_to_cart", "closed", dish_id="D9005", replace_dish_id="D9001")
+    finally:
+        with buyer.engine.begin() as db:
+            db.execute(update(Restaurant).where(Restaurant.id == "R901").values(is_open=True))
+    assert call(buyer, "view_cart") == initial
+    assert place(buyer, code)["cart"] == initial
+
+
 def test_http_guard(http, buyer):
     headers = buyer.headers | ACCEPT
     for method in ["GET", "POST", "DELETE", "OPTIONS", "PATCH", "HEAD"]:
