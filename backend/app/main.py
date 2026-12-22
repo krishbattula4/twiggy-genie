@@ -29,6 +29,8 @@ async def lifespan(app: FastAPI):
     app.state.secret = signing_key()
     app.state.engine = build_engine(DatabaseSettings.from_env())
     app.state.limiter = Limiter()
+    app.state.order_stream_slots = asyncio.Semaphore(16)
+    app.state.order_stream_owners = {}
     try:
         app.state.mcp = manager()
         app.state.origin = os.getenv("MCP_ORIGIN", "http://127.0.0.1:8000").lower()

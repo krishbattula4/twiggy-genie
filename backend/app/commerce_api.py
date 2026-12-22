@@ -1,11 +1,15 @@
 """Thin REST adapters. Approval and placement have no public P4 endpoints."""
 
+import asyncio
+import json
+from types import SimpleNamespace
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request
-from fastapi.responses import JSONResponse
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import ConfigDict
+from sqlalchemy.orm import Session
 
 from .commerce.cart import ActiveCart
 from .commerce.catalog import discover
@@ -26,7 +30,7 @@ from .commerce.contracts import (
     Write,
 )
 from .commerce.orders import history, track
-from .security import DB, Owner
+from .security import DB, Owner, principal
 
 commerce = APIRouter(prefix="/api")
 
@@ -113,6 +117,129 @@ def list_orders(
 @commerce.get("/orders/{order_id:uuid}")
 def get_order(order_id: UUID, ctx: Read) -> Receipt:
     return track(ctx, order_id)
+
+
+TERMINAL_STATUSES = frozenset({"DELIVERED", "CANCELLED"})
+STREAM_POLL_SECONDS = 1.5
+STREAM_HEARTBEAT_SECONDS = 15.0
+STREAM_MAX_SECONDS = 90.0
+
+
+def _authorize_and_track(request: Request, engine, order_id: UUID):
+    # Open and immediately close the session so StreamingResponse never holds a DB connection.
+    with Session(engine, expire_on_commit=False) as db:
+        owner = principal(request, db)
+        owner_ref = SimpleNamespace(id=owner.id, auth_version=owner.auth_version)
+        with transaction(db, owner_ref, read_only=True) as ctx:
+            initial = track(ctx, order_id)
+    return owner_ref, initial
+
+
+def _read_tracked(request, engine, owner_ref, order_id: UUID) -> Receipt:
+    with Session(engine, expire_on_commit=False) as db:
+        current = principal(request, db)
+        if current.id != owner_ref.id or current.auth_version != owner_ref.auth_version:
+            raise HTTPException(401)
+        with transaction(db, owner_ref, read_only=True) as ctx:
+            return track(ctx, order_id)
+
+
+def _sse(event: str, payload: dict, seq: int | None = None) -> str:
+    prefix = f"id: {seq}\n" if seq is not None else ""
+    return f"{prefix}event: {event}\ndata: {json.dumps(payload)}\n\n"
+
+
+@commerce.get("/orders/{order_id:uuid}/stream")
+async def stream_order(order_id: UUID, request: Request):
+    state = request.app.state
+    engine = state.engine
+    peer = request.client.host if request.client else "unknown"
+    if not state.limiter.allow(("order_stream", peer), 60) or state.order_stream_slots.locked():
+        raise HTTPException(429, headers={"Retry-After": "60"})
+    await state.order_stream_slots.acquire()
+    owner_id = None
+    try:
+        owner_ref, initial = await asyncio.to_thread(
+            _authorize_and_track, request, engine, order_id
+        )
+        if (
+            not state.limiter.allow(("track", owner_ref.id), 30)
+            or state.order_stream_owners.get(owner_ref.id, 0) >= 2
+        ):
+            raise HTTPException(429, headers={"Retry-After": "60"})
+        owner_id = owner_ref.id
+        state.order_stream_owners[owner_id] = state.order_stream_owners.get(owner_id, 0) + 1
+    except BaseException:
+        state.order_stream_slots.release()
+        raise
+
+    async def events():
+        seq = 1
+        last_key = (initial.status, len(initial.events))
+        data = initial.model_dump(mode="json") | {"seq": seq}
+        yield _sse("order_status", data, seq)
+        if initial.status in TERMINAL_STATUSES:
+            yield _sse("tracking_complete", {"order_id": str(order_id), "status": initial.status})
+            return
+
+        loop = asyncio.get_running_loop()
+        started = loop.time()
+        last_sent = started
+        while loop.time() - started < STREAM_MAX_SECONDS:
+            if await request.is_disconnected():
+                return
+            await asyncio.sleep(STREAM_POLL_SECONDS)
+            if await request.is_disconnected():
+                return
+            try:
+                current = await asyncio.to_thread(
+                    _read_tracked, request, engine, owner_ref, order_id
+                )
+            except HTTPException:
+                yield _sse(
+                    "error", {"code": "authentication_required", "message": "Sign in again."}
+                )
+                return
+            except Conflict as exc:
+                yield _sse("error", {"code": exc.code, "message": str(exc)})
+                return
+            key = (current.status, len(current.events))
+            if key != last_key:
+                seq += 1
+                last_key = key
+                last_sent = loop.time()
+                yield _sse("order_status", current.model_dump(mode="json") | {"seq": seq}, seq)
+                if current.status in TERMINAL_STATUSES:
+                    yield _sse(
+                        "tracking_complete", {"order_id": str(order_id), "status": current.status}
+                    )
+                    return
+            elif loop.time() - last_sent >= STREAM_HEARTBEAT_SECONDS:
+                last_sent = loop.time()
+                yield ": keepalive\n\n"
+        yield _sse("reconnect", {"order_id": str(order_id), "reason": "window_elapsed"})
+
+    class BoundedStream(StreamingResponse):
+        async def __call__(self, scope, receive, send):
+            try:
+                # Bound slow consumers too, including time blocked writing a chunk.
+                async with asyncio.timeout(STREAM_MAX_SECONDS + 5):
+                    await super().__call__(scope, receive, send)
+            except TimeoutError:
+                pass
+            finally:
+                state.order_stream_slots.release()
+                remaining = state.order_stream_owners[owner_id] - 1
+                if remaining:
+                    state.order_stream_owners[owner_id] = remaining
+                else:
+                    del state.order_stream_owners[owner_id]
+
+    return BoundedStream(
+        events(),
+        media_type="text/event-stream",
+        headers={"X-Accel-Buffering": "no", "Cache-Control": "no-store"},
+    )
 
 
 @commerce.post("/orders/{order_id:uuid}/cancel")

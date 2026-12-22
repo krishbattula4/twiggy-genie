@@ -19,6 +19,7 @@ test('browse, edit cart, recover from budget error and preview without checkout'
   await expect(page.getByRole('alert')).toContainText('Account created')
   await credentials()
   await click('Sign in')
+  await click('Catalog')
   await page.getByRole('button', { name: 'View menu' }).first().click()
   await click('Add D9001')
   await click('Increase D9001')

@@ -1,5 +1,18 @@
 # Requirements and evidence
 
+## P7 independent final audit · 2026-12-22
+
+Owner authorized a P7-only audit, corrections and verified source publication against `30d63fe`. P8 language/catalog/evaluation changes, isolated P9 work and P10 deployment preparation remain unstaged and unpublished. Approved branding and layout are retained.
+
+- Fixed order SSE bearer revalidation on every poll (expiry, revocation, disabled identity), pre-auth peer throttling, two concurrent streams per owner, sixteen per process, and a 95-second transport deadline including slow consumers. Sessions close between polls; admission releases on errors, disconnect and timeout.
+- Fixed browser tracking retry exhaustion, abandoned-response cleanup and restart after failed cancellation. Memory opt-in and clear state live only in the signed-in component; legacy browser-wide consent is ignored/removed, and stale revalidation responses cannot restore cleared suggestions.
+- Destination changes from Account now refresh Cart and invalidate Genie review; expiry removes approval controls on a timer. Older same-cart events cannot replace newer versions. Added destination creation when one already exists, and removed the misleading first-address fallback and unavailable-checkout message.
+- Voice requires explicit browser-provider privacy disclosure before audio recognition or reply playback, remains an editable draft, and stops on navigation/disabled state/unmount. Fixed the disabled Stop-turn control, drawer focus reset, trace button semantics, live voice announcements and budget progress bounds. Spice zero remains a source value with unverified meaning; dish ratings never fall back to restaurant ratings.
+
+Verification used an ignored export of the exact P7 index, with existing local dependencies and disposable synthetic PostgreSQL. Full suite: **138 passed, 4 private-data skips**, 80.29 s; **9 browser tests passed**, 39.6 s. Final targeted stream suite: **7 passed**, including slow-consumer deadline/release; final targeted P7 browser suite: **3 passed**, 24.9 s. Updated mobile screenshot inspected with the original layout/branding retained. The existing handoff's layout screenshots and eight-test evidence were reused; updated P7 tests exercise destination invalidation, memory storage, microphone consent/abort and drawer keyboard behavior. TypeScript, ESLint, production build, Ruff, pip check, installed pinned lock requirements, npm dependency tree, Compose validation, Alembic 0003/no drift, six original hashes and four report hashes passed. Full index scan found no credentials or prohibited files after classifying a public model identifier as a false positive.
+
+Limitations: local synthetic browser/stream coverage; browser speech providers are mocked, with no real microphone or remote speech transmission tested. Memory uses the latest 20 owned orders and first 50 eligible menu entries; absent entries fail closed. Stream admission is process-local and assumes the existing single-worker deployment plan. No deployed proxy/SSE behavior, organizer harness, live model accuracy or production uptime is claimed. Four private-data tests skip in the isolated export; originals remain local and hash-verified. **Zero Gemini requests, ₹0 additional cost, no deployment.**
+
 ## P6-R verification
 
 Local free-tier developer tests used gemini-3.5-flash-lite through the authenticated controller and real MCP transport. Each provider request returned two streamed SDK chunks and one validated native function choice. Final text and checkout cards came from trusted application code.

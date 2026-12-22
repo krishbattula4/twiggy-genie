@@ -1,50 +1,172 @@
-import { useEffect, useRef, useState } from 'react'
-import { account, endpoint } from './api'
-import type { Cart, Page, Preview } from './Shop'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import {
+  AlertCircle,
+  ArrowUpRight,
+  Ban,
+  CheckCircle2,
+  MapPin,
+  RefreshCw,
+  Send,
+  ShieldCheck,
+  Sparkles,
+  Square,
+  Trash2,
+  Truck,
+} from 'lucide-react'
+import {
+  account,
+  endpoint,
+  formatRupees,
+  type Cart,
+  type Page,
+  type Preview,
+  type TraceEntry,
+} from './api'
+import { FoodCard } from './components/FoodCard'
+import { GenieMascot } from './components/GenieMascot'
+import { VoiceControls } from './components/VoiceControls'
 
-type Trace = { name: string; outcome: string; ms: number }
-type Record = { request_id: string; replies: string[]; intent: string; error?: string; tools: Trace[] }
-type Review = { stage: number; quote: Preview; action: string }
-type State = { session: string; revision: number; ai: boolean; busy: boolean; history: Record[]
-  cards: Page['matches']; review?: Review; order?: string }
-type Receipt = { order_id: string; status: string; cart: Cart }
-type Update = Trace & { type: string; seq: number; request_id: string; label: string
-  cart: Cart; text: string; message: string; receipt: Receipt }
-
-const money = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
-
-function Summary({ cart }: { cart: Cart }) {
-  return <>
-    <strong>{cart.restaurant?.name} · {money(cart.total_paise)}</strong>
-    {cart.lines.map(line => <p key={line.dish.id}>{line.quantity} × {line.dish.name}
-      {' at '}{money(line.unit_paise)} each</p>)}
-    <p>Simulated ETA {cart.eta?.total_minutes} min</p>
-  </>
+export type HistoryRecord = {
+  request_id: string
+  at?: string
+  replies: string[]
+  intent: string
+  error?: string
+  tools: TraceEntry[]
 }
 
-export function Genie({ token, onCart, cart }: {
-  token: string; onCart: (value: Cart) => void; cart?: Cart
+type Review = { stage: number; quote: Preview; action: string }
+type State = {
+  session: string
+  revision: number
+  ai: boolean
+  busy: boolean
+  history: HistoryRecord[]
+  cards: Page['matches']
+  review?: Review
+  order?: string
+}
+type Receipt = { order_id: string; status: string; cart: Cart }
+type Update = TraceEntry & {
+  type: string
+  seq: number
+  request_id: string
+  elapsed_ms?: number
+  label: string
+  cart: Cart
+  text: string
+  message: string
+  receipt: Receipt
+}
+
+const PROMPTS = [
+  { text: '300 rupaye ke andar kuch veg suggest karo', tag: 'Hinglish' },
+  { text: 'Suggest mild vegetarian food under ₹650', tag: 'Budget' },
+  { text: 'Cart dikhao', tag: 'Cart' },
+]
+
+function Summary({ cart }: { cart: Cart }) {
+  return (
+    <div className="review-summary">
+      <strong>{cart.restaurant?.name} · <span className="tabular">{formatRupees(cart.total_paise)}</span></strong>
+      <ul className="review-lines">
+        {cart.lines.map(line => (
+          <li key={line.dish.id} className="tabular">
+            {line.quantity} × {line.dish.name} at {formatRupees(line.unit_paise)} each
+          </li>
+        ))}
+      </ul>
+      <p className="muted-copy">
+        {cart.eta?.total_minutes != null
+          ? `Simulated ETA ${cart.eta.total_minutes} min`
+          : 'Simulated ETA unavailable'}
+      </p>
+    </div>
+  )
+}
+
+export function Genie({
+  token,
+  onCart,
+  cart,
+  contextVersion,
+  hidden = false,
+  headerControls,
+  onInspectTrace,
+  onTraceUpdate,
+  onHistoryChange,
+  onOrderEvent,
+}: {
+  token: string
+  onCart: (value: Cart) => void
+  contextVersion?: string
+  cart?: Cart
+  hidden?: boolean
+  headerControls?: ReactNode
+  onInspectTrace?: () => void
+  onTraceUpdate?: (entries: TraceEntry[], live: boolean) => void
+  onHistoryChange?: (items: HistoryRecord[], ai: boolean) => void
+  onOrderEvent?: (orderId: string, status?: string) => void
 }) {
   const [data, setData] = useState<State>()
   const [input, setInput] = useState('')
+  const [now, setNow] = useState(Date.now())
+  const [voiceStatus, setVoiceStatus] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [events, setEvents] = useState<string[]>([])
   const [receipt, setReceipt] = useState<Receipt>()
   const stop = useRef<AbortController | null>(null)
   const transcript = useRef<HTMLDivElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+  const prevHiddenRef = useRef(hidden)
+  const traceCallbackRef = useRef(onTraceUpdate)
+  traceCallbackRef.current = onTraceUpdate
+  const historyCallbackRef = useRef(onHistoryChange)
+  historyCallbackRef.current = onHistoryChange
+
   const load = () => account<State>('/genie', 'GET', token)
+
   useEffect(() => {
     let active = true
     account<State>('/genie', 'GET', token).then(value => {
       if (active) setData(value)
-    }).catch(() => { if (active) setError('Conversation unavailable.') })
-    return () => { active = false; stop.current?.abort() }
+    }).catch(() => {
+      if (active) setError('Conversation unavailable.')
+    })
+    return () => {
+      active = false
+      stop.current?.abort()
+    }
   }, [token])
+
+  useEffect(() => {
+    if (!data) return
+    historyCallbackRef.current?.(data.history, data.ai)
+    const lastTurn = [...data.history].reverse().find(item => item.tools.length > 0)
+    const lastTools = lastTurn
+      ? lastTurn.tools.map(tool => ({ ...tool, request_id: lastTurn.request_id, at: lastTurn.at }))
+      : []
+    if (!busy) {
+      traceCallbackRef.current?.(lastTools, false)
+    }
+  }, [data, busy])
+
+  useEffect(() => {
+    if (prevHiddenRef.current && !hidden && !busy) {
+      inputRef.current?.focus({ preventScroll: true })
+    }
+    prevHiddenRef.current = hidden
+  }, [hidden, busy])
+
   useEffect(() => {
     const box = transcript.current
     if (box) box.scrollTop = box.scrollHeight
-  }, [data, events])
+  }, [data, events, receipt, reviewVisibleKey(data?.review, data?.cards?.length)])
+
+  function reviewVisibleKey(rev?: Review, cardsCount = 0) {
+    return `${rev?.stage ?? 0}-${cardsCount}`
+  }
 
   async function recover(clear = false) {
     setBusy(true)
@@ -57,13 +179,29 @@ export function Genie({ token, onCart, cart }: {
       setData(await load())
       onCart(await account<Cart>('/cart', 'GET', token))
       setEvents([])
-    } catch { setError('Unable to sync. Refresh or sign in again.') }
-    finally { setBusy(false) }
+      if (clear) traceCallbackRef.current?.([], false)
+    } catch {
+      setError('Unable to sync. Refresh or sign in again.')
+    } finally {
+      setBusy(false)
+    }
   }
 
+  useEffect(() => {
+    setData(current => current ? { ...current, review: undefined } : current)
+  }, [contextVersion])
+
   const review = data?.review
-  const valid = review && review.quote.cart.cart_id === cart?.cart_id &&
-    review.quote.cart.version === cart?.version && Date.parse(review.quote.expires_at) > Date.now()
+  useEffect(() => {
+    if (!review) return
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [review])
+  const valid =
+    review &&
+    review.quote.cart.cart_id === cart?.cart_id &&
+    review.quote.cart.version === cart?.version &&
+    Date.parse(review.quote.expires_at) > now
 
   async function send(text: string) {
     if (!data || busy || !text.trim() || stop.current) return
@@ -71,15 +209,30 @@ export function Genie({ token, onCart, cart }: {
     setBusy(true)
     setError('')
     setEvents([])
+    const liveTraces: TraceEntry[] = []
+    const startMap = new Map<string, number>()
+    traceCallbackRef.current?.([], true)
     const controller = new AbortController()
     stop.current = controller
     const id = crypto.randomUUID()
+    const turnAt = new Date().toISOString()
     try {
       const response = await fetch(endpoint('/genie/turn'), {
-        method: 'POST', cache: 'no-store', credentials: 'omit', redirect: 'error',
-        headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ session: data.session, revision: data.revision,
-          request_id: id, text, action: valid ? review.action : null }),
+        method: 'POST',
+        cache: 'no-store',
+        credentials: 'omit',
+        redirect: 'error',
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          session: data.session,
+          revision: data.revision,
+          request_id: id,
+          text,
+          action: valid ? review.action : null,
+        }),
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
       })
       if (!response.ok || !response.body) throw new Error()
@@ -97,87 +250,391 @@ export function Genie({ token, onCart, cart }: {
           if (!line.startsWith('data: ')) continue
           const e: Update = JSON.parse(line.slice(6))
           if (e.seq !== ++seq || e.request_id !== id) throw new Error()
-          if (e.type === 'assistant_delta' || e.type === 'tool_started') {
-            setEvents(old => [...old, e.text || e.label + '…'])
+          if (e.type === 'assistant_delta') {
+            setEvents(old => [...old, e.text])
+          }
+          if (e.type === 'tool_started') {
+            const label = e.label || e.name || 'Running tool'
+            setEvents(old => [...old, label + '…'])
+            if (e.name && e.elapsed_ms != null) {
+              startMap.set(e.name, e.elapsed_ms)
+            }
+            liveTraces.push({
+              name: e.name || label,
+              outcome: 'running',
+              ms: 0,
+              running: true,
+              seq: e.seq,
+              started_ms: e.elapsed_ms,
+              request_id: id,
+              at: turnAt,
+            })
+            traceCallbackRef.current?.([...liveTraces], true)
           }
           if (e.type === 'tool_finished' || e.type === 'tool_failed') {
-            setEvents(old => [...old, e.name + ' · ' + e.outcome + ' · ' + e.ms + ' ms'])
+            setEvents(old => [...old, `${e.name} · ${e.outcome} · ${e.ms} ms`])
+            const runningIdx = liveTraces.findIndex(item => item.running)
+            const startedMs = startMap.get(e.name) ?? (e.elapsed_ms != null ? Math.max(0, e.elapsed_ms - e.ms) : undefined)
+            const finished: TraceEntry = {
+              name: e.name,
+              outcome: e.outcome,
+              ms: e.ms,
+              seq: e.seq,
+              elapsed_ms: e.elapsed_ms,
+              started_ms: startedMs,
+              request_id: id,
+              at: turnAt,
+            }
+            if (runningIdx >= 0) {
+              liveTraces[runningIdx] = finished
+            } else {
+              liveTraces.push(finished)
+            }
+            traceCallbackRef.current?.([...liveTraces], true)
           }
           if (e.type === 'error') setError(e.message)
           if (e.type === 'cart_updated') onCart(e.cart)
-          if (e.type === 'order_status' || e.type === 'order_placed') setReceipt(e.receipt)
+          if (e.type === 'order_status' || e.type === 'order_placed') {
+            setReceipt(e.receipt)
+            onOrderEvent?.(e.receipt.order_id, e.receipt.status)
+          }
           if (e.type === 'turn_completed') completed = true
         }
       }
       if (!completed) throw new Error()
-      setData(await load())
+      const fresh = await load()
+      setData(fresh)
       setEvents([])
+      const fallbackTurn = [...fresh.history].reverse().find(h => h.tools.length)
+      const fallbackTools = fallbackTurn
+        ? fallbackTurn.tools.map(t => ({ ...t, request_id: fallbackTurn.request_id, at: fallbackTurn.at }))
+        : []
+      traceCallbackRef.current?.(liveTraces.length ? liveTraces : fallbackTools, false)
     } catch {
       setData(undefined)
       setError('Stream interrupted. Refresh conversation and check orders before retrying.')
+      traceCallbackRef.current?.(liveTraces, false)
     } finally {
       stop.current = null
       setBusy(false)
     }
   }
 
-  return <section className="shop genie" aria-label="Genie chat">
-    <h2>Genie · {data?.ai ? 'Gemini' : 'Local mode'}</h2>
-    <p>Try “300 rupaye ke andar kuch veg suggest karo”. Keep personal details, health information
-      and secrets out of chat. Filters can miss sensitive text. Set allergies in your profile.</p>
-    <div className="conversation" ref={transcript} aria-live="polite">
-      {data?.history.map(item => <article key={item.request_id}>
-        <strong>You · {item.intent}</strong>
-        <p>{item.replies.slice(1).join(' ') || item.error}</p>
-        {item.tools.map((call, i) => <div key={i}>{call.name} · {call.outcome} · {call.ms} ms</div>)}
-      </article>)}
-      {events.map((value, i) => <div key={i}>{value}</div>)}
-    </div>
-    <fieldset disabled={busy || data?.busy || !data}>
-      <div className="choices">
-        {data?.cards.map(({ restaurant, dish, orderable, eta }, i) =>
-          <article key={dish.id}>
-            <strong>{i + 1}. {dish.name} · ₹{dish.price}</strong>
-            <p>{restaurant.name} · ★ {restaurant.rating} · {dish.veg_type} · Spice {dish.spice_level}</p>
-            <p>Listed allergens · {dish.allergens?.join(', ') || 'none listed'}</p>
-            {eta.total_minutes != null && <p>Simulated ETA {eta.total_minutes} min</p>}
-            <button disabled={!orderable} onClick={() => send('add option ' + (i + 1))}>
-              {orderable ? 'Choose option ' + (i + 1) : 'Unavailable'}</button>
-            <button onClick={() => send('menu option ' + (i + 1))}>Menu {i + 1}</button>
-          </article>)}
+  const lastAssistantReply = (() => {
+    const items = data?.history ?? []
+    for (let i = items.length - 1; i >= 0; i--) {
+      const text = items[i].replies.slice(1).join(' ').trim()
+      if (text) return text
+    }
+    return undefined
+  })()
+
+  const formatIntent = (intent: string) => {
+    const clean = intent.replaceAll('_', ' ').trim()
+    return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : 'Request'
+  }
+
+  return (
+    <section
+      id="genie-section"
+      className={`genie-shell ${hidden ? 'is-hidden' : ''}`}
+      aria-label="Genie chat"
+      hidden={hidden}
+    >
+      <div className="genie-header">
+        <div className="genie-header-top">
+          <div className="genie-title-group">
+            <GenieMascot size={30} active={busy} mood={busy ? 'thinking' : receipt?.status === 'PLACED' ? 'happy' : 'idle'} />
+            <div className="genie-title-line">
+              <h1 className="genie-heading">Genie</h1>
+              <span className={`mode-dot-label ${data?.ai ? 'is-ai' : ''}`}>
+                <i aria-hidden="true" />
+                <span>{data?.ai ? 'Gemini' : 'Local'}</span>
+              </span>
+            </div>
+          </div>
+          <div className="genie-icon-actions">
+            {!busy && (
+              <button
+                type="button"
+                className="icon-btn icon-btn-sm"
+                onClick={() => recover()}
+                aria-label="Refresh conversation"
+                title="Refresh conversation"
+              >
+                <RefreshCw aria-hidden size={15} />
+              </button>
+            )}
+            {!busy && !!data?.history.length && (
+              <button
+                type="button"
+                className="icon-btn icon-btn-sm"
+                onClick={() => {
+                  if (window.confirm('Delete this chat and its pending review? Your cart stays.')) {
+                    void recover(true)
+                  }
+                }}
+                aria-label="Delete chat"
+                title="Delete chat"
+              >
+                <Trash2 aria-hidden size={15} />
+              </button>
+            )}
+          </div>
+        </div>
+        {headerControls && (
+          <div className="genie-header-controls">
+            {headerControls}
+          </div>
+        )}
       </div>
-      {receipt && <article><h2>Simulation · {receipt.status}</h2>
-        <p>{receipt.order_id}</p><Summary cart={receipt.cart} /></article>}
-      {data?.order && <>
-        <button onClick={() => send('track ' + data.order)}>Track order</button>
-        <button onClick={() => send('cancel ' + data.order)}>Cancel order</button>
-      </>}
-      {review && valid && <article className="review">
-        <h2>Review · approval {review.stage} of {review.quote.approvals_required}</h2>
-        <Summary cart={review.quote.cart} />
-        <p>{review.quote.destination.address_text ?? 'Simulated destination'} · {review.quote.destination.city}</p>
-        <p>Expires {new Date(review.quote.expires_at).toLocaleString()}</p>
-        <button onClick={() => send('yes')}>
-          {review.stage === 2 ? 'Confirm again' : 'Confirm simulation'} · {money(review.quote.cart.total_paise)}
-        </button>
-        <button onClick={() => send('no')}>Dismiss</button>
-      </article>}
-      {review && cart && !valid && <p>Request a fresh review before confirming.</p>}
-      <form onSubmit={e => { e.preventDefault(); void send(input) }}>
-        <input value={input} onChange={e => setInput(e.target.value)} aria-label="Message Genie"
-          placeholder="Ask Genie…" maxLength={350} autoComplete="off" required />
-        <button>Send</button>
-        {!!cart?.lines.length && <button type="button" onClick={() => send('preview')}>Review with Genie</button>}
-      </form>
-    </fieldset>
-    {error && <p role="alert">{error}</p>}
-    {busy && <button onClick={() => stop.current?.abort()}>Stop</button>}
-    {data?.busy && <p>Turn in progress. Refresh shortly.</p>}
-    {!busy && <>
-      <button onClick={() => recover()}>Refresh conversation</button>
-      {!!data?.history.length && <button onClick={() => {
-        if (window.confirm('Delete this chat and its pending review? Your cart stays.')) void recover(true)
-      }}>Delete chat</button>}
-    </>}
-  </section>
+
+      <div className="conversation" ref={transcript} aria-live="polite">
+        <div className="conversation-inner">
+          {!data?.history.length && !events.length && (
+            <div className="chat-welcome">
+              <GenieMascot size={68} mood="happy" framed />
+              <p className="chat-welcome-eyebrow">You crave. Genie takes care.</p>
+              <p className="chat-welcome-title">What are you craving today?</p>
+              <p className="muted-copy chat-welcome-copy">
+                Ask in English, Hindi or Hinglish. Genie checks listed allergens, respects your budget and waits for approval before any simulated order.
+              </p>
+              <div className="prompt-chips">
+                {PROMPTS.map(prompt => (
+                  <button
+                    key={prompt.text}
+                    type="button"
+                    className="prompt-card"
+                    disabled={!data || busy || data.busy}
+                    onClick={() => void send(prompt.text)}
+                  >
+                    <div className="prompt-card-top">
+                      <span className="prompt-tag">
+                        <Sparkles aria-hidden size={11} />
+                        <span>{prompt.tag}</span>
+                      </span>
+                      <ArrowUpRight aria-hidden size={14} className="prompt-arrow" />
+                    </div>
+                    <span className="prompt-text">{prompt.text}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {data?.history.map(item => (
+            <article key={item.request_id} className="chat-turn">
+              <div className="bubble-user-row">
+                <span className="bubble bubble-user">{formatIntent(item.intent)}</span>
+              </div>
+              <div className="bubble-genie">
+                <span className="bubble-avatar" aria-hidden="true">
+                  <GenieMascot size={22} />
+                </span>
+                <div className="bubble-content">
+                  <p className="bubble-text">{item.replies.slice(1).join(' ') || item.error || 'Completed.'}</p>
+                  {item.tools.length > 0 && (
+                    <div className="bubble-tools">
+                      {item.tools.map((call, i) => (
+                        onInspectTrace ? (
+                          <button
+                            key={i}
+                            type="button"
+                            className={`tool-chip ${call.outcome === 'ok' ? 'is-ok' : 'is-error'}`}
+                            onClick={onInspectTrace}
+                            title="Inspect real MCP execution trace"
+                          >
+                            {call.name} · {call.outcome} · {call.ms} ms
+                          </button>
+                        ) : (
+                          <span key={i} className={`tool-chip ${call.outcome === 'ok' ? 'is-ok' : 'is-error'}`}>
+                            {call.name} · {call.outcome} · {call.ms} ms
+                          </span>
+                        )
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </article>
+          ))}
+
+          {events.length > 0 && (
+            <div className="chat-streaming" aria-live="polite">
+              <span className="stream-dot" aria-hidden="true" />
+              <div className="stream-lines">
+                {events.map((value, i) => (
+                  <div key={i} className="stream-line">{value}</div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {!!data?.cards.length && (
+            <div className="choices-block">
+              <h2 className="sub-heading">Recommended options</h2>
+              <div className="choices">
+                {data.cards.map(({ restaurant, dish, orderable, eta }, i) => (
+                  <FoodCard
+                    key={dish.id}
+                    restaurant={restaurant}
+                    dish={dish}
+                    eta={eta}
+                    isMenuView
+                    compact
+                    index={i + 1}
+                    actions={
+                      <>
+                        <button
+                          type="button"
+                          className="btn-primary btn-compact"
+                          disabled={!orderable || busy || data?.busy}
+                          onClick={() => send('add option ' + (i + 1))}
+                        >
+                          {orderable ? 'Choose option ' + (i + 1) : 'Unavailable'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost btn-compact"
+                          disabled={busy || data?.busy}
+                          onClick={() => send('menu option ' + (i + 1))}
+                        >
+                          Menu {i + 1}
+                        </button>
+                      </>
+                    }
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {receipt && (
+            <article className={`receipt-card ${receipt.status === 'CANCELLED' ? 'is-cancelled' : ''}`}>
+              <div className="section-head">
+                <h2 className="panel-heading">
+                  {receipt.status === 'CANCELLED' ? <Ban aria-hidden size={18} /> : <CheckCircle2 aria-hidden size={18} />}
+                  <span>Simulation · {receipt.status}</span>
+                </h2>
+                <span className="muted-code">{receipt.order_id.slice(0, 8)}</span>
+              </div>
+              <Summary cart={receipt.cart} />
+            </article>
+          )}
+
+          {data?.order && (
+            <div className="order-quick-actions">
+              <button type="button" className="btn-soft btn-compact" disabled={busy} onClick={() => send('track ' + data.order)}>
+                <Truck aria-hidden size={14} />
+                <span>Track order</span>
+              </button>
+              <button type="button" className="btn-danger-outline btn-compact" disabled={busy} onClick={() => send('cancel ' + data.order)}>
+                Cancel order
+              </button>
+            </div>
+          )}
+
+          {review && valid && (
+            <article className="review-card">
+              <div className="section-head">
+                <h2 className="panel-heading">
+                  <ShieldCheck aria-hidden size={18} />
+                  <span>Review · approval {review.stage} of {review.quote.approvals_required}</span>
+                </h2>
+                <span className="badge badge-warn">Consent required</span>
+              </div>
+              <div className="approval-meter" aria-hidden="true">
+                {Array.from({ length: review.quote.approvals_required }).map((_, idx) => (
+                  <span key={idx} className={idx < review.stage ? 'is-active' : ''} />
+                ))}
+              </div>
+              <Summary cart={review.quote.cart} />
+              <p className="review-dest">
+                <MapPin aria-hidden size={14} />
+                <span>{review.quote.destination.address_text ?? 'Simulated destination'} · {review.quote.destination.city}</span>
+              </p>
+              <p className="muted-copy tabular">Expires {new Date(review.quote.expires_at).toLocaleTimeString()}</p>
+              <div className="review-actions">
+                <button type="button" className="btn-primary" disabled={busy} onClick={() => send('yes')}>
+                  {review.stage === 2 ? 'Confirm again' : 'Confirm simulation'} · {formatRupees(review.quote.cart.total_paise)}
+                </button>
+                <button type="button" className="btn-soft" disabled={busy} onClick={() => send('no')}>Dismiss</button>
+              </div>
+            </article>
+          )}
+
+          {review && cart && !valid && (
+            <p className="inline-warn">Request a fresh review before confirming.</p>
+          )}
+        </div>
+      </div>
+
+      <div className="composer-dock">
+        <div className="composer-inner">
+          {error && (
+            <p className="inline-alert" role="alert">
+              <AlertCircle aria-hidden size={15} />
+              <span>{error}</span>
+            </p>
+          )}
+          {data?.busy && <p className="muted-copy">Turn in progress. Refresh shortly.</p>}
+
+          <fieldset disabled={data?.busy || !data} className="genie-fieldset">
+            <form className="composer" onSubmit={e => { e.preventDefault(); void send(input) }}>
+              <input
+                ref={inputRef}
+                disabled={busy}
+                value={input}
+                onChange={e => setInput(e.target.value)}
+                aria-label="Message Genie"
+                placeholder="Ask Genie for dishes, changes or preview…"
+                maxLength={350}
+                autoComplete="off"
+                required
+              />
+              <div className="composer-end">
+                <VoiceControls
+                  draft={input}
+                  onTranscript={setInput}
+                  lastReply={lastAssistantReply}
+                  disabled={hidden || busy || data?.busy || !data}
+                  onStatus={setVoiceStatus}
+                />
+                {busy ? (
+                  <button type="button" className="btn-soft send-btn" onClick={() => stop.current?.abort()}>
+                    <Square aria-hidden size={14} />
+                    <span>Stop</span>
+                  </button>
+                ) : (
+                  <button type="submit" className="btn-primary send-btn" aria-label="Send">
+                    <Send aria-hidden size={15} />
+                    <span className="hide-xs">Send</span>
+                  </button>
+                )}
+              </div>
+            </form>
+          </fieldset>
+
+          <div className="composer-meta-row">
+            <p className="composer-privacy" aria-live="polite">
+              <ShieldCheck aria-hidden size={12} />
+              {voiceStatus ? (
+                <span>{voiceStatus}</span>
+              ) : (
+                <>
+                  <span className="hide-xs">Keep personal details &amp; secrets out of chat. Voice fills draft only.</span>
+                  <span className="show-xs">Draft voice · No secrets</span>
+                </>
+              )}
+            </p>
+            {!!cart?.lines.length && !busy && (
+              <button type="button" className="review-pill-btn" onClick={() => send('preview')}>
+                Review with Genie
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </section>
+  )
 }

@@ -1,9 +1,10 @@
 import { StrictMode, useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
-import { MessagesSquare, ShoppingBag, Sparkles, Workflow } from 'lucide-react'
+import { ShieldCheck, Sparkles, Truck, Workflow } from 'lucide-react'
 import { checkHealth } from './api'
 import { Account, type Session } from './Account'
+import { GenieMascot } from './components/GenieMascot'
 import { Shop } from './Shop'
 import './styles.css'
 
@@ -27,11 +28,16 @@ function Theme() {
       // Keep the current session usable.
     }
   }, [theme])
-  return <label>Theme <select value={theme} onChange={e => setTheme(e.target.value)}>
-    <option value="system">System</option>
-    <option value="light">Light</option>
-    <option value="dark">Dark</option>
-  </select></label>
+  return (
+    <label className="theme-control">
+      <span className="theme-label">Theme</span>
+      <select value={theme} onChange={e => setTheme(e.target.value)}>
+        <option value="system">System</option>
+        <option value="light">Light</option>
+        <option value="dark">Dark</option>
+      </select>
+    </label>
+  )
 }
 
 function Health() {
@@ -53,57 +59,151 @@ function Health() {
       clearTimeout(timer)
     }
   }, [attempt])
-  return <div className="health">
-    <span role="status">{status}</span>
-    {status === 'API unavailable' && <button onClick={() => {
-      setStatus('Checking API…')
-      setAttempt(n => n + 1)
-    }}>Retry</button>}
-  </div>
+  const online = status === 'API online'
+  return (
+    <div className="health">
+      <span className={`health-dot ${online ? 'is-online' : ''}`} aria-hidden="true" />
+      <span role="status">{status}</span>
+      {status === 'API unavailable' && (
+        <button
+          type="button"
+          className="btn-soft btn-compact"
+          onClick={() => {
+            setStatus('Checking API…')
+            setAttempt(n => n + 1)
+          }}
+        >
+          Retry
+        </button>
+      )}
+    </div>
+  )
 }
 
 function Home() {
   const [session, setSession] = useState<Session>()
-  if (session) return <div className="shopping">
-    <Shop key={session.profile.version} session={session} />
-    <section key="account"><Account key="form" session={session} setSession={setSession} /></section>
-  </div>
-  return <div className="layout grid gap-5">
-    <nav aria-label="Conversations">
-      <h2><MessagesSquare aria-hidden /> History</h2>
-      <p>No conversations yet.</p>
-    </nav>
-    <section key="account" className="welcome">
-      <Sparkles aria-hidden size={44} />
-      <h1>Meet Genie</h1>
-      <p>Sign in to browse menus and review a simulated order with Genie.</p>
-      <Account key="form" setSession={setSession} />
-    </section>
-    <aside aria-label="Order details">
-      <h2><ShoppingBag aria-hidden /> Cart</h2>
-      <p>Your cart is empty.</p>
-      <hr />
-      <h2><Workflow aria-hidden /> Tool activity</h2>
-      <p>No tools have run.</p>
-    </aside>
-  </div>
+  const [addressRefresh, setAddressRefresh] = useState(0)
+  const [authNotice, setAuthNotice] = useState('')
+
+  useEffect(() => {
+    document.documentElement.dataset.signedIn = session ? 'true' : 'false'
+    return () => {
+      delete document.documentElement.dataset.signedIn
+    }
+  }, [session])
+
+  if (session) {
+    return (
+      <Shop
+        session={session}
+        addressRefresh={addressRefresh}
+        onAddressChange={() => setAddressRefresh(n => n + 1)}
+        accountPanel={
+          <Account
+            key="form"
+            session={session}
+            setSession={setSession}
+            addressRefresh={addressRefresh}
+            onAddressChange={() => setAddressRefresh(n => n + 1)}
+            notice={authNotice}
+            onNotice={setAuthNotice}
+          />
+        }
+      />
+    )
+  }
+
+  return (
+    <div className="welcome-layout">
+      <section className="welcome-hero">
+        <span className="welcome-eyebrow">
+          <Sparkles aria-hidden size={13} />
+          <span>India AI Open 2026 · Simulated ordering</span>
+        </span>
+        <GenieMascot size={82} mood="happy" framed />
+        <h1>Meet Genie</h1>
+        <p className="welcome-tagline">You crave. Genie takes care.</p>
+        <p className="welcome-copy">
+          Your warm, safety-first food concierge. Browse real menus, check listed allergens and review simulated orders with explicit approval.
+        </p>
+        <ul className="welcome-pillars" aria-label="Key safeguards">
+          <li>
+            <ShieldCheck aria-hidden size={16} />
+            <div>
+              <strong>Trusted confirmations</strong>
+              <span>Explicit approval before every simulated order; double check above ₹2,000.</span>
+            </div>
+          </li>
+          <li>
+            <Workflow aria-hidden size={16} />
+            <div>
+              <strong>Inspectable MCP trace</strong>
+              <span>Watch real tool timings live without exposing private arguments or tokens.</span>
+            </div>
+          </li>
+          <li>
+            <Truck aria-hidden size={16} />
+            <div>
+              <strong>Live SSE lifecycle</strong>
+              <span>Honest simulated status updates with zero fabricated GPS tracking.</span>
+            </div>
+          </li>
+        </ul>
+      </section>
+
+      <section key="account" className="panel welcome-auth">
+        <Account
+          key="form"
+          setSession={setSession}
+          notice={authNotice}
+          onNotice={setAuthNotice}
+        />
+      </section>
+    </div>
+  )
 }
 
 function App() {
-  return <>
-    <a className="skip" href="#main">Skip to content</a>
-    <header className="flex flex-wrap items-center justify-between gap-4">
-      <Link to="/">Twiggy <span>+ Genie</span></Link>
-      <Theme />
-    </header>
-    <main tabIndex={-1} id="main">
-      <Routes>
-        <Route path="/" element={<Home />} />
-        <Route path="*" element={<section><h1>Page unavailable</h1><Link to="/">Home</Link></section>} />
-      </Routes>
-    </main>
-    <footer><Health /></footer>
-  </>
+  return (
+    <div className="app-shell">
+      <a className="skip" href="#main">Skip to content</a>
+      <header className="site-header">
+        <Link to="/" className="brand-link">
+          <span className="brand-mark" aria-hidden="true">
+            <GenieMascot size={28} />
+          </span>
+          <span className="brand-stack">
+            <span className="brand-wordmark">
+              Twiggy <em className="brand-accent">+ Genie</em>
+            </span>
+            <span className="brand-tagline">You crave. Genie takes care.</span>
+          </span>
+        </Link>
+        <div className="header-right">
+          <span className="header-sim-pill">Simulation</span>
+          <Theme />
+        </div>
+      </header>
+      <main tabIndex={-1} id="main">
+        <Routes>
+          <Route path="/" element={<Home />} />
+          <Route
+            path="*"
+            element={
+              <section className="panel welcome-fallback">
+                <h1>Page unavailable</h1>
+                <Link to="/" className="btn-primary">Home</Link>
+              </section>
+            }
+          />
+        </Routes>
+      </main>
+      <footer className="site-footer">
+        <Health />
+        <p className="footer-note">Twiggy + Genie · You crave. Genie takes care. · Simulated ordering only</p>
+      </footer>
+    </div>
+  )
 }
 
 createRoot(document.getElementById('root')!).render(

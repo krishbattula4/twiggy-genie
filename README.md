@@ -1,6 +1,6 @@
 # Twiggy + Genie
 
-India AI Open 2026 · Sitanshu · P6
+India AI Open 2026 · Sitanshu · P7
 
 Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. Apply migrations through 0003. AI_ENABLED defaults to false. See the [P6 Genie guide](docs/genie.md) for examples, privacy, setup and verification.
 
@@ -92,4 +92,4 @@ The importer runs verification again before insertion. It compares all stored ca
 
 ## Project records
 
-Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). P7 requires separate owner approval.
+Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). P7 audit and source publication were owner-authorized. See the P7 verification record; later work remains outside this release.
