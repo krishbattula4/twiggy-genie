@@ -36,6 +36,7 @@ INDEX = {
     "पहला": 1,
     "second": 2,
     "dusra": 2,
+    "dusri": 2,
     "doosra": 2,
     "दूसरा": 2,
     "third": 3,
@@ -47,13 +48,20 @@ TRANSLATE = {
     "कार्ट": "cart",
     "दिखाओ": "dikhao",
     "दिखाइए": "dikhao",
+    "दिखा": "dikha",
     "में": "mein",
     "जोड़ो": "add",
     "जोड़": "add",
+    "डालो": "daalo",
+    "डाल": "daal",
     "करो": "karo",
     "कर": "kar",
     "वाला": "wala",
+    "वाली": "wali",
     "हटाओ": "remove",
+    "हटा": "remove",
+    "बदलो": "badlo",
+    "बदल": "badal",
     "कम": "kam",
     "तीखा": "spicy",
     "चाहिए": "chahiye",
@@ -68,20 +76,49 @@ TRANSLATE = {
     "कुछ": "kuch",
     "दिखाना": "dikhao",
     "नहीं": "nahi",
+    "मत": "mat",
+    "पहला": "pehla",
+    "पहली": "pehli",
+    "दूसरा": "dusra",
+    "दूसरी": "dusri",
+    "तीसरा": "teesra",
+    "चौथा": "fourth",
+    "पांचवां": "fifth",
+    "एक": "ek",
+    "दो": "do",
+    "तीन": "teen",
+    "चार": "chaar",
+    "पांच": "five",
+    "मेरा": "mera",
+    "मेरी": "meri",
+    "यह": "yeh",
+    "ये": "ye",
+    "इसको": "isko",
+    "इसका": "iska",
+    "कितना": "kitna",
+    "कितने": "kitne",
+    "प्रीव्यू": "preview",
+    "रिव्यू": "review",
+    "चेकआउट": "checkout",
+    "बिल": "bill",
 }
 # Only this public vocabulary and placeholders can reach the provider.
 VOCAB = (
     set(
-        """a an the in of it my i me us please can you could would like want show find suggest
+        """a an the in of it my i me us please pls can you could would like want show find suggest
 recommend something anything some food options option choices dish dishes lunch dinner breakfast
 meal meals craving get order from at for restaurant restaurants menu cuisine under below within up
-to budget max maximum less than min minutes delivery arrive arrives rating rated stars price spicy
-mild hot spice very more cart basket contents check what whats is are there how much total cost
-add another again make set change quantity remove previous last this that replace swap with
-different
-instead other same first second third fourth fifth two three one checkout preview review ready pay
-kuch ke andar rupaye rs wala wali pehla pehli dusra doosra dikhao karo kar do ek teen mujhe
-chahiye kam thoda aur mein daalo hatao badlo batao hai kya mera kitna khaana khana lao mangao
+to into by on budget max maximum less than min minutes delivery arrive arrives rating rated stars
+price spicy mild hot spice very more cart basket contents check what whats is are there how much
+total cost add another again make set change update increase decrease reduce quantity count unit
+units remove previous last this that replace swap with different instead other same first second
+third fourth fifth two three one checkout preview review ready pay bill view place select item
+items else proceed will going am hi hey hello picked chosen already so far
+line lines portion portions serving servings plate plates
+kuch ke andar rupaye rs wala wali wale pehla pehli dusra doosra dusri teesra dikha dikhao karo kar
+do ek teen chaar mujhe mera meri mere chahiye kam thoda aur mein daal daalo jod hata hatao badal
+badlo replacement batao hai kya mera kitna kitne khaana khana lao mangao yeh ye isko iska uska woh
+wo de rakh bhej
 bring give grab looking look browse list available serve have put take out see go ahead lets
 choose pick any nice best tasty good light around roughly cheap cheapest top highly only now
 veg vegetarian nonveg jain eggetarian""".split()
@@ -146,7 +183,11 @@ def parse(raw, memory):
         raise Ask("privacy")
     words = set(text.split())
     hindi = bool(
-        words.intersection("karo dikhao kar wala chahiye kuch andar mujhe pehla kam".split())
+        words.intersection(
+            "karo dikha dikhao kar wala wali chahiye kuch andar mujhe pehla pehli "
+            "dusra doosra dusri teesra kam badal badlo hata hatao jod daal daalo "
+            "mera meri isko iska yeh kitna kitne rupaye".split()
+        )
     )
     memory["hindi"] = hindi
     uncertain = re.search(
@@ -263,7 +304,13 @@ def parse(raw, memory):
         index = int(n[1])
         rest = rest.replace(n[0], " ")
     rest = re.sub(r"\b(previous|last|first|second|third) one\b", r"\1", rest)
-    rest = rest.replace("kar do", " ").replace("do you", "you")
+    rest = re.sub(
+        r"\b(kar|jod|add|hata|remove|badal|swap|replace|daal|put|dikha|show|de|rakh|set|bhej)"
+        r"\s+do\b(?!\s+(?:units?|portions?|servings?|plates?)\b)",
+        r"\1",
+        rest,
+    )
+    rest = re.sub(r"\bdo\s+(you|i|we)\b", r"\1", rest)
     nums = [
         int(w) if w.isdecimal() else WORDS[w] for w in rest.split() if w.isdecimal() or w in WORDS
     ]
@@ -280,26 +327,37 @@ def parse(raw, memory):
     if len(query) > 80:
         raise Ask("dish")
     op = "search"
-    if words & {"swap", "replace", "badlo", "instead"}:
+    if words & {"swap", "replace", "badlo", "badal", "instead", "replacement"}:
         op = "swap"
-    elif words & {"remove", "hatao"}:
+    elif words & {"remove", "hatao", "hata"} or re.search(r"\btake\s+out\b", text):
         op = "remove"
-    elif words & {"make", "set", "change"} and not mild:
+    elif (words & {"make", "set", "change", "update"} and not mild) or (
+        words & {"increase", "decrease", "reduce"} and "to" in words and qty
+    ):
         op = "set"
-    elif words & {"add", "daalo", "put"} or index and qty:
+    elif (
+        words & {"add", "daalo", "daal", "put", "jod"}
+        or (index and qty)
+        or (index and words & {"select", "choose", "pick", "take", "grab", "order", "go", "want"})
+        or (index and words & {"wala", "wali"} and "kar" in words)
+    ):
         op = "add"
     elif "menu" in words:
         op = "menu"
-    elif words & {"checkout", "preview", "review", "pay"} or text in {
-        "place order",
-        "place my order",
-        "order now",
-        "order karo",
-        "check out",
-    }:
+    elif (
+        words & {"checkout", "preview", "review", "pay", "bill"}
+        or ("ready" in words and bool(words & {"order", "checkout"}))
+        or text in {"place order", "place my order", "order now", "order karo", "check out"}
+    ):
         op = "preview"
     elif words & {"cart", "basket", "total"}:
         op = "view"
+    elif (
+        "kar" in words
+        and qty
+        and not (index or query or filters or caps or diet or blocked or deadline)
+    ):
+        op = "set"
     elif memory.get("pending") == "quantity" and qty:
         op = memory.get("edit", "set")
     elif index and memory.get("pending") in {"dish", "line", "swap"}:
@@ -314,6 +372,7 @@ def parse(raw, memory):
             raise Ask("quantity")
     if op == "search" and not (
         query
+        or (memory.get("cart_ref") and words & {"what", "how"} and words & {"picked", "chosen"})
         or filters
         or caps
         or diet

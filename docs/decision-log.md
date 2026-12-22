@@ -1,6 +1,10 @@
 # Decision log
 
-## P6
+## P6-R
+
+Use one transactional substitution in the shared cart service. A ₹100 to ₹200 swap under a ₹250 limit proved the intermediate-basket check could reject an affordable order. Preserve the original add fingerprint for older retry keys. Keep the 15-second cancellation policy and provide immediate receipt actions.
+
+## P6 · historical decision
 
 Sitanshu authorized P6 engineering and bounded free-tier developer testing. Use one provider selection per turn, reuse all eight MCP contracts and add the replacement before removing the original during swaps. Keep the 15-second cancellation window and display the action immediately after placement. See [agent design and limitations](genie.md).
 

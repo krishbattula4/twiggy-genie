@@ -16,7 +16,7 @@ Call tools/list for complete JSON Schemas. The [bindings](../backend/app/mcp_too
 |---|---|---|---|
 | search_restaurants | none | Filters | Results |
 | get_menu | restaurant_id, R plus three digits | Filters, availability ignored | Results |
-| add_to_cart | dish_id, D plus four digits | quantity integer default 1, operation add by default, set or remove, limits, expected_version, idempotency_key | Basket |
+| add_to_cart | dish_id, D plus four digits | quantity integer default 1, operation add by default, set or remove, optional replace_dish_id for add, limits, expected_version, idempotency_key | Basket |
 | view_cart | none | none | Basket |
 | preview_order | none | address_id UUID, limits, expected_version, idempotency_key | Quote |
 | place_order | confirmation_id, 43 URL-safe characters | second_challenge, idempotency_key | Receipt |
@@ -34,7 +34,7 @@ Call tools/list for complete JSON Schemas. The [bindings](../backend/app/mcp_too
 
 1. Initialize and list the tools. Call search_restaurants with `{}`. If no safe match exists, ask for clarification. Never weaken a constraint.
 2. Call get_menu with `{"restaurant_id":"<matched restaurant.id>"}`. Choose the exact orderable variant with the user.
-3. Call add_to_cart with `{"dish_id":"<selected dish.id>","idempotency_key":"cart-action-1"}`. Add increments 1–99. Set replaces the quantity and set with zero removes. Remove deletes the line. No implicit switch of merchants.
+3. Call add_to_cart with `{"dish_id":"<selected dish.id>","idempotency_key":"cart-action-1"}`. Add increments 1–99. Set replaces the quantity and set with zero removes. Remove deletes the line. For a substitution, supply the old line's dish ID in replace_dish_id, the new dish ID in dish_id, the desired incoming quantity, expected_version and a fresh idempotency_key. Existing units of the new dish are retained. Success increments the version once. Identical retries replay the basket. Changing either ID under the same swap key returns key_conflict. A failed final budget, diet, allergen or availability check rolls back the transaction. Both dishes must belong to the same merchant.
 4. Call view_cart with `{}`. Check blockers, totals, address readiness and limits. Call preview_order with `{}` for the default destination. A new quote replaces the old one. Nothing has been placed.
 5. Display the exact quote including destination, expiry and simulated ETA. Wait for explicit approval. Only then call place_order with `{"confirmation_id":"<quote.confirmation_id>"}`. A deliberate authenticated call attests to host approval. The server cannot independently verify human interaction.
 6. Up to and including ₹2,000, expect a receipt. Above that amount the first call returns isError true, error second_approval_required and a 64-character hex second_challenge without an order. Present the same quote again. After a **separate affirmative action**, send `{"confirmation_id":"<same ID>","second_challenge":"<returned value>","idempotency_key":"final-action-1"}`. The original five-minute expiry still applies. The challenge is a Twiggy extension. Never automate the second action. Bare retries return the same challenge while valid.

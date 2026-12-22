@@ -1,24 +1,40 @@
 # Requirements and evidence
 
-## P6
+## P6-R verification
+
+Local free-tier developer tests used gemini-3.5-flash-lite through the authenticated controller and real MCP transport. Each provider request returned two streamed SDK chunks and one validated native function choice. Final text and checkout cards came from trusted application code.
+
+| Run | Provider requests | Input / output tokens | Sum of provider latency | Result |
+| --- | ---: | ---: | ---: | --- |
+| Prior connectivity and first ordering attempt | 6 | 1,200 / 78 | 17.297 s | Discovery succeeded. Two wrong function choices left the basket empty. |
+| Recovered standard workflow | 5 | 2,245 / 60 | 14.172 s | 11 MCP calls. Selection, two units, cart read and exact ₹200 preview. One local affirmative placed the simulated order and tracking returned the receipt. |
+| Extended workflow | 8 | 3,606 / 94 | 26.578 s | 17 MCP calls. Vegetarian search excluding soy, atomic swap, quantity 11, Hindi cart read and ₹2,200 quote. Two separate affirmative events preceded the receipt. |
+
+The two receipts were 49bd3ed2-d2a9-4d54-a1e0-0b4e1a65efda and 4791821c-47d3-45e2-b06b-71e572484eef in disposable synthetic databases. On the unfamiliar question “What have I picked so far”, Gemini selected view_cart from the available read functions and MCP returned the empty post-placement basket. The vague food request prompted one local question. A swap request prompted a replacement choice. Both previews, the exact ₹2,000 threshold, stale approvals, isolation and replay were checked independently. No observed constraint violation. No official intent evaluation was run.
+
+The permanent ledger records 19 of 40 attempts. All returned HTTP 200. Thinking tokens were unreported. Additional expenditure was ₹0. Provider-wide remaining quota is unknown. The original recovery suite passed 133 tests. Added coverage includes changed replay payloads, old add fingerprints, racing replacements, overflow, cross-user edits, closed merchants, stale references, retained quotes after rollback and mixed-language negation.
+
+Final local verification passed 136 backend tests in 88.21 seconds and six Playwright tests in 22.0 seconds. Both live SDK negotiation modes passed. Alembic was at 0003 with no drift. Compose, dependency integrity, Ruff, TypeScript, ESLint, production build, six original source hashes and four report hashes passed.
+
+## Historical P6 baseline
 
 Hosted profile-save verification timed out twice at 40ff672. Local parallel browser runs reproduced five failures in six attempts. Authenticated history and reset now release the principal lookup connection before starting the conversation transaction. All six repeated profile flows passed after the fix with the same three-worker configuration. A new synchronized three-reader regression and the other 22 controller tests passed.
 
 The final language regressions check that an ambiguous edit keeps both allergen exclusions and its strict total limit. Unsupported vegan, kosher or halal requests suspend ordering for the conversation. The controller still permits a cart read. Twenty-two controller tests passed after this correction. The local index review verified 77 wheel hashes and excluded all six source files, private reports and local secret values.
 
-M4 ordering, quantity edits, swaps, clarification and preview ran through the real MCP transport with PostgreSQL. M5 tests exercised diet, allergens, budget, scope, expiry, replay, exact ₹2,000 and ₹2,100, and individual local reads for all eight flagged descriptions. G1 incremental SSE was verified with a blocked provider and client disconnect. Playwright exercised a regular account through both approvals. English and Hinglish workflows passed scripted checks. Full local regression passed 120 backend and six browser tests. Native SDK parsing was tested with a mocked HTTP stream. Real-model quality and provider quota remain unverified pending the eligible free-tier smoke. See [methodology and limitations](genie.md).
+M4 ordering, quantity edits, swaps, clarification and preview ran through the real MCP transport with PostgreSQL. M5 tests exercised diet, allergens, budget, scope, expiry, replay, exact ₹2,000 and ₹2,100, and individual local reads for all eight flagged descriptions. G1 incremental SSE was verified with a blocked provider and client disconnect. Playwright exercised a regular account through both approvals. English and Hinglish workflows passed scripted checks. Full local regression passed 121 backend and six browser tests. Native SDK parsing was tested with a mocked HTTP stream. Real-model quality and provider quota remain unverified pending the eligible free-tier smoke. See [methodology and limitations](genie.md).
 
 P5 scope as of 2026-12-22. The supplied v1 README and owner-confirmed challenge contract govern this implementation.
 
-## Official requirements identified in the supplied material
+## Requirements recorded at P5
 
 | Requirement | Evidence and status |
 | --- | --- |
 | Preserve v1 IDs and seed from the official files | All six source and four report hashes matched. PostgreSQL seed verified twice with 120 restaurants, 3,000 dishes, 7 labels, 3,133 links and no intent records |
 | Block closed merchants and use preparation plus travel for estimates | [Runtime policy](database-design.md#availability-and-delivery) tested at discovery, cart, preview and placement, including closure after preview and unknown ETA |
-| Treat catalog text as untrusted | All eight flagged descriptions preserved exactly. Deferred ORM field requires explicit loading. No agent path exists |
+| Treat catalog text as untrusted | All eight flagged descriptions preserved exactly. Deferred ORM field requires explicit loading. P5 excluded descriptions from MCP output. P6-R also excludes catalog content from Gemini |
 | POST /api/eval/token and eight required tools | [Issuance](api-contracts.md) verified with exact token envelope and fresh isolated identities. Live SDK discovery, ordering and cancellation passed |
-| Enforce profile, cart, budget and explicit consent including a second approval above ₹2,000 | [External host attestations and internal signed verification](security-design.md) tested separately. Independent Genie controller pending P6 |
+| Enforce profile, cart, budget and explicit consent including a second approval above ₹2,000 | [External host attestations and internal signed verification](security-design.md) tested separately. Genie host consent subsequently verified in P6-R |
 | Evaluate at least 25 supplied intents end to end for M6 | Pending. The 40 offline P1 screens are analysis only |
 | Original challenge-window history and public source | Existing repository had no commits or remotes. Verified [public initial commit](https://github.com/krishbattula4/twiggy-genie/commit/3bc54e67d33ae85869d2b5e1aa0f41a0641f4dc5) on main with matching remote HEAD. No history rewritten |
 

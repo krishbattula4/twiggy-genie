@@ -14,19 +14,87 @@ from . import store
 from .language import VOCAB
 
 MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
-PROMPT = """Select one Twiggy operation for the latest English, Hindi or Hinglish request.
-ITEM represents local food or merchant words. NUMBER is resolved locally.
-Keep all edits, quantities, filters and references with the host.
-Search for suggestions or ambiguous food. A cart question means view_cart.
-Use add_to_cart for quantity changes including removals, only when available.
-Preview only requests a review. Never infer payment or authorization."""
+PROMPT = """Select exactly one Twiggy tool for the latest English, Hindi, or Hinglish request.
+ITEM represents local food or merchant terms. NUMBER is resolved locally.
+Use the Context line (options, cart_lines, pending, last_op, edit) for follow-up replies.
+- search_restaurants: find dishes, cuisines, or restaurants; set focus (cuisine, name, general).
+- get_menu: view the menu of a previously shown restaurant (when available).
+- view_cart: read the current basket, items, or total (e.g., show cart, cart dikhao).
+- add_to_cart: add/select a shown option or dish (add, choose, select, pick, daalo, jod,
+  pehla, dusra), set/update/change/make a quantity, remove a line (hatao), or swap/replace
+  a dish (badlo). Choose add_to_cart directly for cart changes instead of view_cart first.
+- preview_order: create a priced order review/quote (preview, checkout, review, ready to
+  order). Preview never places or authorizes an order.
+For a bare ordinal or number replying to a pending dish/line/quantity/swap ask, match edit.
+Keep constraints, IDs, prices, and approvals with the host. Never infer authorization."""
 DESCRIPTIONS = {
-    "search_restaurants": "Find dishes or restaurants. Choose search focus if evident.",
-    "get_menu": "Find dishes from the selected restaurant.",
-    "view_cart": "Inspect the current basket.",
-    "add_to_cart": "Request a host-validated basket edit.",
-    "preview_order": "Show a quote for review.",
+    "search_restaurants": (
+        "Discover dishes, cuisines, or restaurants matching preferences. "
+        "Set focus to cuisine, name, or general."
+    ),
+    "get_menu": "Browse the menu of a previously shown restaurant.",
+    "view_cart": "Read or check current cart contents, lines, or total.",
+    "add_to_cart": (
+        "Add or select a dish/option, set or change quantity, remove a line, "
+        "or substitute/swap a dish in the cart."
+    ),
+    "preview_order": (
+        "Create a priced order preview/quote for user review. Does not place an order."
+    ),
 }
+CONTEXT_PENDING = frozenset(
+    {
+        "none",
+        "diet",
+        "dish",
+        "line",
+        "quantity",
+        "budget",
+        "city",
+        "swap",
+        "allergen",
+        "destination",
+        "review",
+        "order",
+        "intent",
+        "privacy",
+    }
+)
+CONTEXT_OPS = frozenset(
+    {"none", "search", "menu", "view", "add", "set", "remove", "swap", "preview"}
+)
+CONTEXT_EDITS = frozenset({"none", "add", "set", "remove", "swap"})
+CONTEXT_KEYS = frozenset({"options", "cart_lines", "pending", "last_op", "edit"})
+
+
+def format_context(context: dict | None) -> str:
+    if context is None:
+        return ""
+    if type(context) is not dict or not set(context) <= CONTEXT_KEYS:
+        raise ValueError
+    options = context.get("options", 0)
+    cart_lines = context.get("cart_lines")
+    pending = context.get("pending", "none")
+    last_op = context.get("last_op", "none")
+    edit = context.get("edit", "none")
+    if type(options) is not int or not 0 <= options <= 5:
+        raise ValueError
+    if cart_lines is not None and (type(cart_lines) is not int or not 0 <= cart_lines <= 99):
+        raise ValueError
+    if (
+        type(pending) is not str
+        or pending not in CONTEXT_PENDING
+        or type(last_op) is not str
+        or last_op not in CONTEXT_OPS
+        or type(edit) is not str
+        or edit not in CONTEXT_EDITS
+    ):
+        raise ValueError
+    lines = "unknown" if cart_lines is None else str(cart_lines)
+    return (
+        f"Context: options={options} cart_lines={lines} "
+        f"pending={pending} last_op={last_op} edit={edit}\nRequest: "
+    )
 
 
 @dataclass
@@ -85,8 +153,10 @@ class Gemini:
         if self.model not in MODELS:
             raise ValueError("Unsupported model")
 
-    async def propose(self, tokens: tuple[str, ...], names, request_id, metrics):
-        # Accept only finite grammar symbols, never a raw message or a catalog value.
+    async def propose(
+        self, tokens: tuple[str, ...], names, request_id, metrics, context: dict | None = None
+    ):
+        # Accept only finite grammar symbols and bounded nonpersonal state, never raw messages.
         if (
             type(tokens) is not tuple
             or not 1 <= len(tokens) <= 70
@@ -96,7 +166,7 @@ class Gemini:
             or any(name not in DESCRIPTIONS for name in names)
         ):
             raise ValueError
-        grammar = " ".join(tokens)
+        grammar = format_context(context) + " ".join(tokens)
         from google import genai
         from google.genai import errors, types
 
@@ -142,6 +212,7 @@ class Gemini:
                     )
                     calls, parts, stop = [], [], None
                     async for chunk in stream:
+                        stats.setdefault("first_chunk_ms", round((monotonic()-start)*1000))
                         stats["chunks"] += 1
                         stats["status"] = 200
                         if chunk.model_version:
@@ -171,9 +242,22 @@ class Gemini:
                         names,
                     )
                     stats["outcome"] = "ok"
+                    stats["function"] = proposal.name
                     return proposal
                 except errors.APIError as exc:
                     stats.update(status=exc.code, outcome="provider_error")
+                    # Record only fixed categories. Error messages may include private values.
+                    detail = str(exc).casefold()
+                    for phrase, category in (
+                        ("api key not valid", "invalid_key"), ("api_key_invalid", "invalid_key"),
+                        ("billing", "billing"), ("location", "region"),
+                        ("quota", "quota"), ("not found", "model_unavailable"),
+                        ("permission", "permission"), ("not supported", "unsupported"),
+                        ("invalid argument", "invalid_argument"),
+                    ):
+                        if phrase in detail:
+                            stats["reason"] = category
+                            break
                     retry = retry_at(getattr(exc.response, "headers", {}), exc.code)
                     if exc.code == 429:
                         raise store.Quota from None

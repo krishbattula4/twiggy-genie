@@ -76,11 +76,23 @@ class Controller:
 
     async def cart(self):
         basket = await self.call("view_cart")
+        self.memory["cart_ref"] = [str(basket.cart_id), basket.version]
+        self.memory["cart_lines"] = min(len(basket.lines), 99)
         await self.emit("cart_updated", cart=basket.model_dump(mode="json"))
         return basket
 
+    def provider_context(self, pending):
+        return {
+            "options": min(len(self.memory.get("cards", [])), 5),
+            "cart_lines": self.memory.get("cart_lines"),
+            "pending": pending or "none",
+            "last_op": self.memory.get("last_op", "none"),
+            "edit": self.memory.get("edit", "none"),
+        }
+
     async def run(self, call, previous):
         self.call = call
+        self.prior_cart = self.memory.get("cart_ref")
         self.state("IDLE")
         try:
             await self.dispatch(previous)
@@ -141,35 +153,46 @@ class Controller:
         pending = self.memory.pop("pending", None)
         op = plan.operation
         self.intent = op
-        if op == "search":
-            self.memory.pop("cards", None)
         target = ROUTE[op]
         focus = None
+        basket = None
+        msg_words = plan.message.split()
+        needs_cart = op in {"set", "remove", "swap", "preview"} or (
+            op == "add"
+            and (
+                bool(self.memory.get("cards"))
+                or any(w in msg_words for w in ("another", "aur", "more"))
+            )
+        )
+        if self.provider and needs_cart:
+            basket = await self.cart()
         if self.provider:
             names = list(dict.fromkeys([target, "search_restaurants", "view_cart"]))
             if op == "menu" and not self.memory.get("cards"):
                 names.remove("get_menu")
             proposal = validate(
                 await self.provider.propose(
-                    tuple(plan.message.split() or ["ITEM"]),
+                    tuple(msg_words or ["ITEM"]),
                     names,
                     self.turn.request_id,
                     self.metrics,
+                    context=self.provider_context(pending),
                 ),
                 names,
             )
             focus = proposal.args.get("focus")
             if proposal.name != target:
-                if op == "search" and proposal.name == "view_cart" and not plan.query:
+                if op == "search" and proposal.name == "view_cart":
                     op = "view"
                 elif op == "menu" and proposal.name == "search_restaurants":
                     op = "search"
                 else:
                     raise Ask("intent")
+        self.memory["last_op"] = op
         if op == "preview":
-            return await consent.preview(self)
+            return await consent.preview(self, basket=basket)
         if op == "view":
-            basket = await self.cart()
+            basket = basket if basket is not None else await self.cart()
             return await self.say(
                 f"Cart · ₹{basket.total_paise / 100:g}",
                 f"Cart ka total ₹{basket.total_paise / 100:g}",
@@ -179,7 +202,7 @@ class Controller:
             if op == "menu":
                 rid = pick(self.memory.get("cards", []), plan.index, "dish")["restaurant"]["id"]
             return await self.find(plan, rid, focus=focus)
-        await self.edit(plan, pending)
+        await self.edit(plan, pending, basket=basket)
 
     async def find(self, plan, rid=None, exclude=None, focus=None, spice=None):
         self.memory["cards"] = []
@@ -212,21 +235,26 @@ class Controller:
             "Yeh options mile. Cross-contact ka pata nahi hai.",
         )
 
-    async def edit(self, plan, pending):
-        basket = await self.cart()
+    async def edit(self, plan, pending, basket=None):
+        basket = basket if basket is not None else await self.cart()
         op = plan.operation
         cards = self.memory.get("cards", [])
         index = plan.index
         line = None
-        if op != "add" or "another" in plan.message or "aur" in plan.message:
+        msg_words = plan.message.split()
+        if op != "add" or any(w in msg_words for w in ("another", "aur", "more")):
+            if self.prior_cart and self.prior_cart != [str(basket.cart_id), basket.version]:
+                self.memory.update(line_quantity=plan.quantity, line_version=basket.version)
+                await self.say("Your cart changed since the last turn.")
+                raise Ask("line")
             if not basket.lines:
                 raise Ask("dish")
             lines = basket.lines
-            if "previous" in plan.message or "last" in plan.message:
+            if "previous" in msg_words or "last" in msg_words:
                 lines = [x for x in lines if x.dish.id == self.memory.get("last")]
             if op != "swap" and plan.query:
                 lines = [x for x in lines if x.dish.name.lower() == plan.query]
-            if pending == "swap":
+            if pending == "swap" and op == "swap":
                 lines = [x for x in lines if x.dish.id == self.memory.get("replace")]
                 if basket.version != self.memory.get("version"):
                     raise Ask("line")
@@ -234,7 +262,7 @@ class Controller:
                 self.memory.pop("line_quantity", None)
                 raise Ask("intent")
             self.memory.update(line_quantity=plan.quantity, line_version=basket.version)
-            line = pick(lines, None if pending == "swap" else index, "line")
+            line = pick(lines, None if pending == "swap" and op == "swap" else index, "line")
         if op == "swap" and pending != "swap":
             self.memory.update(replace=line.dish.id, version=basket.version)
             await self.find(plan, basket.restaurant.id, line.dish.id, spice=line.dish.spice_level)
@@ -262,31 +290,23 @@ class Controller:
             quantity = line.quantity - quantity if plan.quantity else 0
             if quantity < 0:
                 raise Ask("quantity")
-        result = await self.call(
-            "add_to_cart",
+        params = dict(
             dish_id=dish,
             quantity=quantity,
             operation="set" if op in {"set", "remove"} else "add",
             limits=self.memory["limits"],
             expected_version=basket.version,
-            idempotency_key=self.key("edit"),
+            idempotency_key=self.key("swap" if op == "swap" else "edit"),
         )
-        await self.emit("cart_updated", cart=result.model_dump(mode="json"))
         if op == "swap":
-            await self.say("Replacement added. Checking removal of the original.")
-            try:
-                result = await self.call(
-                    "add_to_cart",
-                    dish_id=line.dish.id,
-                    operation="remove",
-                    expected_version=result.version,
-                    idempotency_key=self.key("remove"),
-                )
-            except Rejected:
-                await self.say("Swap incomplete. Check both lines before continuing.")
-                await self.cart()
-                return
-            await self.emit("cart_updated", cart=result.model_dump(mode="json"))
+            params["replace_dish_id"] = line.dish.id
+        result = await self.call("add_to_cart", **params)
+        self.memory["cart_ref"] = [str(result.cart_id), result.version]
+        self.memory["cart_lines"] = min(len(result.lines), 99)
+        if op == "swap":
+            self.memory.pop("replace", None)
+            self.memory.pop("version", None)
+        await self.emit("cart_updated", cart=result.model_dump(mode="json"))
         self.memory.update(last=dish, units=1)
         await self.say(
             f"Cart updated · ₹{result.total_paise / 100:g}",

@@ -1,6 +1,10 @@
 # AI assistance and provider limits
 
-## P6
+## P6-R
+
+Sitanshu confirmed the billing-disabled free-tier project and adult developer testing in India. Antigravity supplied the recovery. Codex separately reviewed the transaction, replay records, proposal boundary, references, language handling, tests and wire schema. A real model previously chose search for a selection and view for a quantity edit. Replaying those choices produced an empty basket. The recovered prompt describes edits and receives bounded context. Both live retests produced validated simulated receipts. See the [measured results](requirements-checklist.md#p6-r-verification).
+
+## P6 · historical baseline
 
 Codex implemented the controller and reviewed native SDK streaming. Automatic review identified a raw-message disclosure path in the first provider draft. The adapter now checks its finite vocabulary before creating a client. Tests exposed an ORM type mismatch, ambiguous removal wording and quota errors wrapped by the MCP client. All three were corrected. Codex recorded an overload at 20:07:23 UTC on December 21. The permanent Gemini ledger showed zero attempts on resumption.
 

@@ -14,7 +14,7 @@ Revision 0002 adds six commerce tables. The [REST adapter](backend/app/commerce_
 
 P5 adds [an exact ASGI route](backend/app/mcp_transport.py) at /mcp. FastAPI creates a fresh official SDK StreamableHTTPSessionManager per lifespan and shuts it down before disposing the engine. The transport is stateless with JSON responses. Every request authenticates before dispatch. The [eight bindings](backend/app/mcp_tools.py) validate typed inputs, offload a short synchronous transaction to a worker thread and return typed results. The authentication connection is released before tool execution. No model has database access.
 
-The external placement adapter records host attestations under the same profile and quote locks and calls the shared placement service. The internal signed verifier remains separate. Only tests provision a signer. REST purchases end at preview. The diagrams include future P6 agent work and later hosting. Sessions, messages, memory and usage accounting are also future work.
+The external placement adapter records host attestations under the same profile and quote locks and calls the shared placement service. The internal signed verifier remains separate. Only tests provision a signer. REST purchases end at preview. Revision 0003 persists owner-scoped conversations, request claims and the shared provider ledger. The agent reads the current basket through MCP. For edits, it binds the version read before model dispatch. Reference-based edits also check the cart last displayed to the user.
 
 ## Context
 
@@ -123,9 +123,9 @@ sequenceDiagram
   MCP->>Commerce: Place only with valid approved quote
 ```
 
-Login verifies Argon2id and establishes a secure session. Evaluation issuance creates an isolated principal and a simulated city destination. External clients initialize and call tools at /mcp with their bearer on every request. Genie gets a short-lived MCP audience token server-side and runs the identical SDK protocol. No credential enters model context. Missing information stops the loop for a user turn.
+Login verifies Argon2id and establishes a secure session. Evaluation issuance creates an isolated principal and a simulated city destination. External clients initialize and call tools at /mcp with their bearer on every request. Genie forwards the authenticated request bearer to the pinned Twiggy origin and runs the identical SDK protocol. No credential enters model context. Missing information stops the loop for a user turn.
 
-The [eight implemented tools](docs/mcp-client-guide.md) accept external host attestations. The future [Genie controller](docs/mcp-integration.md) must capture independent, quote-specific user actions before dispatch. The implemented [estimate](docs/database-design.md#availability-and-delivery) uses a city reference for evaluation without storing a personal pin.
+The [eight implemented tools](docs/mcp-client-guide.md) accept external host attestations. The [Genie controller](docs/mcp-integration.md) captures independent, quote-specific user actions before dispatch. The implemented [estimate](docs/database-design.md#availability-and-delivery) uses a city reference for evaluation without storing a personal pin.
 
 ## Lifecycles
 
@@ -147,7 +147,7 @@ stateDiagram-v2
 
 Schedule v1 stores offsets from placement. ACCEPTED occurs at 15 seconds and PREPARING at 30 seconds. OUT_FOR_DELIVERY occurs at the longest prep duration and DELIVERED at prep plus simulated travel. Zero travel allows both last events at the same instant. The service accepts an injected clock and simulation parameters. Cancellation is terminal and available strictly before acceptance. Repetition returns the cancelled receipt. No refund or actual delivery occurs.
 
-## Future streams and failure handling
+## Streaming and failure handling
 
 Use authenticated fetch POST with text/event-stream. Emit sequenced turn events (progress, tool summary, validated answer, quote, error, done), heartbeats and bounded buffering. Never stream unvalidated tool fragments to execution. Cancel generation on disconnect and reconcile committed mutations by request ID. Resume by fetching saved messages and order state. No automatic replay of writes. Disable proxy buffering. Poll order status only while visible until a live stream is justified.
 

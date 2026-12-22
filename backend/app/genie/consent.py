@@ -10,9 +10,10 @@ from .language import Ask
 from .store import public
 
 
-async def preview(ctx):
+async def preview(ctx, basket=None):
     ctx.state("REVIEW_REQUIRED")
-    basket = await ctx.cart()
+    if basket is None:
+        basket = await ctx.cart()
     if not basket.lines:
         raise Rejected("empty_cart")
     quote = await ctx.call(
