@@ -13,7 +13,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import Field
 
 from ..inputs import Input
-from ..security import Owner
+from ..security import DB, Owner
 from . import store
 from .controller import Controller
 from .gateway import connect
@@ -33,15 +33,19 @@ class Turn(Revision):
 
 
 @router.get("")
-def history(request: Request, owner: Owner):
+def history(request: Request, owner: Owner, db: DB):
     state = request.app.state
-    return store.conversation(state.engine, owner.id) | {"ai": state.provider is not None}
+    uid = owner.id
+    db.commit()  # Release authentication's connection before opening the store transaction.
+    return store.conversation(state.engine, uid) | {"ai": state.provider is not None}
 
 
 @router.delete("")
-def reset(payload: Revision, request: Request, owner: Owner):
+def reset(payload: Revision, request: Request, owner: Owner, db: DB):
+    uid = owner.id
+    db.commit()
     try:
-        store.conversation(request.app.state.engine, owner.id, payload, True)
+        store.conversation(request.app.state.engine, uid, payload, True)
     except store.Busy:
         raise HTTPException(409) from None
     return {"deleted": True}

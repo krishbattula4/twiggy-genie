@@ -239,6 +239,22 @@ def test_constraints():
             parse(phrase, {})
 
 
+def test_parallel_histories_release_auth_connections(demo, monkeypatch):
+    from threading import Barrier
+
+    gate = Barrier(3)
+    original = store.conversation
+
+    def synchronized(engine, owner, *args):
+        gate.wait(timeout=3)
+        return original(engine, owner, *args)
+
+    monkeypatch.setattr(store, "conversation", synchronized)
+    with ThreadPoolExecutor(3) as pool:
+        sessions = list(pool.map(lambda _: demo.read()["session"], range(3)))
+    assert len(set(sessions)) == 1
+
+
 def test_quota(engine):
     now = datetime(2026, 12, 21, 7, 59, tzinfo=UTC)
 
