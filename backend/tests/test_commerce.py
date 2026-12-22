@@ -440,3 +440,44 @@ def test_atomic_failure_and_immutable_snapshots(buyer, market):
     for model in (Order, OrderItem, StatusEvent):
         with pytest.raises(DBAPIError), market.begin() as c:
             c.execute(model.__table__.delete().where(model.user_id == buyer.uid))
+
+
+def test_spice_range_and_conflict_summary(client, market):
+    buyer = Customer(client, market, diet="veg", allergens=["peanut", "soy"], budget=500)
+    # min_spice=4 includes spice 4 (and 5 if present), excludes 0..3.
+    ranged = buyer.request("GET", "/restaurants", params={"min_spice": 4}).json()
+    assert ranged["matches"] and all(m["dish"]["spice_level"] >= 4 for m in ranged["matches"])
+    assert ranged["conflict_summary"] is None
+
+    # Invalid spice range rejected.
+    error(
+        buyer.request("GET", "/restaurants", params={"min_spice": 4, "max_spice": 2}),
+        "invalid_request",
+    )
+
+    # Allergen conflict summary populated on empty filtered search (counts only).
+    alg_empty = buyer.request("GET", "/restaurants", params={"query": "Spiced"}).json()
+    assert not alg_empty["matches"]
+    assert alg_empty["conflict_summary"]["allergen_conflicts"] == {"peanut": 2, "soy": 2}
+    assert "Spiced" not in str(alg_empty["conflict_summary"])
+
+    # Diet conflict summary populated cleanly.
+    diet_empty = buyer.request("GET", "/restaurants", params={"query": "Mixed"}).json()
+    assert not diet_empty["matches"]
+    assert diet_empty["conflict_summary"]["diet_conflict"] == 2
+
+    # Genuinely absent item has conflict_summary=None (never fabricates a conflict).
+    absent = buyer.request("GET", "/restaurants", params={"query": "NoSuchDishXYZ"}).json()
+    assert not absent["matches"] and absent["conflict_summary"] is None
+
+    # Unknown allergen metadata is preserved as metadata_unknown, never allergen_conflict.
+    with market.begin() as c:
+        c.execute(update(Dish).where(Dish.id.in_(["D9005", "D9015"])).values(allergens=["mystery"]))
+    try:
+        unk = buyer.request("GET", "/restaurants", params={"query": "Plain"}).json()
+        assert not unk["matches"]
+        assert unk["conflict_summary"]["metadata_unknown"] == 2
+        assert unk["conflict_summary"]["allergen_conflicts"] == {}
+    finally:
+        with market.begin() as c:
+            c.execute(update(Dish).where(Dish.id.in_(["D9005", "D9015"])).values(allergens=[]))

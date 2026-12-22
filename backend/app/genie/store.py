@@ -11,6 +11,12 @@ from sqlalchemy.orm import Session
 from ..models import Attempt, Conversation, GenieRequest
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
+# Untagged historical rows remain P6; neither allowance can borrow from the other.
+BUDGET_CAPS = {"p6": 40, "p8-evaluation-v1": 24}
+
+
+def budget_scope(row):
+    return row.result.get("budget_scope", "p6")
 
 
 class Busy(Exception):
@@ -73,7 +79,9 @@ def finish(engine, owner, turn, memory, review, record):
             row.history = row.history[-19:] + [record]
 
 
-def reserve(engine, request_id, model, tokens, now=None):
+def reserve(engine, request_id, model, tokens, now=None, *, scope="p6", run_id=None):
+    if scope not in BUDGET_CAPS or type(tokens) is not int or not 1 <= tokens <= 200000:
+        raise Quota
     with Session(engine) as db, db.begin():
         db.execute(text("SELECT pg_advisory_xact_lock(6781306)"))
         now = now or datetime.now(UTC)
@@ -81,7 +89,7 @@ def reserve(engine, request_id, model, tokens, now=None):
         rows = db.scalars(select(Attempt)).all()
         recent = [x for x in rows if x.created_at > now - timedelta(minutes=1)]
         if (
-            len(rows) >= 40
+            sum(budget_scope(x) == scope for x in rows) >= BUDGET_CAPS[scope]
             or len(recent) >= 12
             or sum(x.created_at >= midnight for x in rows) >= 400
             or sum(max(x.reserved, x.result.get("input") or 0) for x in recent) + tokens > 200000
@@ -89,11 +97,28 @@ def reserve(engine, request_id, model, tokens, now=None):
         ):
             raise Quota
         key = uuid4()
-        db.add(Attempt(id=key, created_at=now, request_id=request_id, model=model, reserved=tokens))
+        db.add(
+            Attempt(
+                id=key,
+                created_at=now,
+                request_id=request_id,
+                model=model,
+                reserved=tokens,
+                result={"budget_scope": scope, **({"budget_run": run_id} if run_id else {})},
+            )
+        )
         return key
 
 
 def settle(engine, key, result, retry_at):
     with Session(engine) as db, db.begin():
         row = db.get(Attempt, key)
-        row.result, row.retry_at = result, retry_at
+        preserved = {k: row.result[k] for k in ("budget_scope", "budget_run") if k in row.result}
+        row.result, row.retry_at = (
+            dict(
+                result,
+                budget_scope=budget_scope(row),
+                **{k: v for k, v in preserved.items() if k != "budget_scope"},
+            ),
+            retry_at,
+        )

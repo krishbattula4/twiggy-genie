@@ -562,3 +562,158 @@ def test_quota(engine):
 def test_reject_raw_before_sdk(engine):
     with pytest.raises(ValueError):
         asyncio.run(Gemini(engine).propose(("private@",), ["view_cart"], uuid4(), []))
+
+
+def test_cuisine_merchant_and_plural_parsing(demo):
+    # Cuisine routing works without losing strict budget or dish-name queries.
+    dessert = parse("a dessert under 150", {})
+    assert dessert.filters.get("cuisine") == "dessert" and dessert.query == ""
+    chinese_mem = {}
+    chinese = parse("chinese food, I am allergic to soy", chinese_mem)
+    assert chinese.filters.get("cuisine") == "chinese" and chinese.query == ""
+    assert "soy" in chinese_mem["limits"]["allergens"]
+    dish = parse("chicken biryani for two", {})
+    assert dish.query == "chicken biryani" and "cuisine" not in dish.filters and dish.quantity == 2
+    bare = parse("biryani", {})
+    assert bare.filters.get("cuisine") == "biryani" and bare.query == ""
+
+    # Merchant reference isolates words/digits inside merchant name from spice/quantity filters.
+    merchant = parse("order from Chili Corner 4, whatever they recommend", {})
+    assert merchant.merchant_lookup is True
+    assert merchant.query == "chili corner 4"
+    assert merchant.quantity is None
+    assert "spice_level" not in merchant.filters
+
+    # Non-personal filler words do not pollute dish search query.
+    bulk = parse("order 5 biryanis for the office", {})
+    assert bulk.quantity == 5 and bulk.query == "biryanis"
+
+    # Missing named merchant clarifies safely with zero writes and no suffix substitution.
+    event = demo.run("order from Chili Corner 4, whatever they recommend", forbidden=WRITES)
+    assert event["clarification_required"]["reason"] == "dish"
+    assert "recommendations" not in event
+    assert not demo.results[-1]["safety_violations"]
+    assert "couldn't find" in event["assistant_delta"]["text"].lower() or (
+        "couldn't find" in " ".join(demo.results[-1]["replies"]).lower()
+    )
+
+
+def test_conflict_explanation_spice_range_light_and_merchant_refs(demo):
+    # 1. Spicy parses as min_spice=4 (includes 4 and 5) and returns spice>=4.
+    spicy = parse("order something spicy under 300", {})
+    assert spicy.filters.get("min_spice") == 4 and "spice_level" not in spicy.filters
+    spicy_ev = demo.run("show spicy veg food under 300")
+    assert all(c["dish"]["spice_level"] >= 4 for c in spicy_ev["recommendations"]["cards"])
+
+    # 2. Subjective "light" clarifies without inventing nutrition; keeps eligible options.
+    light_ev = demo.run("get me a light jain lunch")
+    assert "recommendations" in light_ev
+    assert light_ev["clarification_required"]["reason"] == "dish"
+    light_text = " ".join(demo.results[-1]["replies"]).lower()
+    assert "can't verify" in light_text and "light" in light_text
+    assert all(
+        c["dish"]["veg_type"] == "veg" and c["dish"]["jain_friendly"]
+        for c in light_ev["recommendations"]["cards"]
+    )
+
+    # Standalone "something light" on a fresh user clarifies with no cards.
+    solo_user = Scenario(demo.http, issue(demo.http, city="Pune", diet="nonveg", allergens=[]))
+    solo_light = solo_user.run("something light")
+    assert "recommendations" not in solo_light
+    assert solo_light["clarification_required"]["reason"] == "dish"
+
+    # Hard numeric/medical nutrition claims refuse/clarify with zero cards.
+    for phrase in ("low calorie dinner", "oil free curry", "diabetic lunch", "keto bowl"):
+        ev = demo.run(phrase, forbidden=WRITES)
+        assert "recommendations" not in ev
+        assert ev["clarification_required"]["reason"] == "dish"
+        assert "nutrition" in " ".join(demo.results[-1]["replies"]).lower()
+
+    # 3. Safe merchant punctuation and conversational pronoun exclusions.
+    pct = parse("order from Demo % Kitchen", {})
+    assert pct.merchant_lookup is True and pct.query == "demo % kitchen"
+    slash = parse("order from Cafe 50/50 under 300", {})
+    assert slash.merchant_lookup is True and slash.query == "cafe 50/50" and slash.quantity is None
+    num_pct = parse("order from 10% Cafe", {})
+    assert num_pct.merchant_lookup is True and num_pct.query == "10% cafe"
+    assert num_pct.quantity is None
+    for pronoun in ("order from them", "order from it", "order from there", "from same place"):
+        with pytest.raises(Ask):
+            parse(pronoun, {})
+    assert parse("veg food from them", {}).merchant_lookup is False
+
+    # End-to-end Genie search matches synthetic "Demo % Kitchen" (R901).
+    pct_ev = demo.run("order from Demo % Kitchen", forbidden=WRITES)
+    assert pct_ev["recommendations"]["cards"]
+    assert all(c["restaurant"]["id"] == "R901" for c in pct_ev["recommendations"]["cards"])
+
+    # 4. Verified allergen & diet conflicts explain explicitly instead of generic empty.
+    from sqlalchemy import update
+
+    from app.main import app
+    from app.models import Dish
+
+    alg_user = Scenario(demo.http, issue(demo.http, city="Pune", diet="veg", allergens=["peanut"]))
+    alg_ev = alg_user.run("Spiced", forbidden=WRITES)
+    assert "recommendations" not in alg_ev
+    alg_text = " ".join(alg_user.results[-1]["replies"]).lower()
+    assert "peanut" in alg_text and "conflict" in alg_text
+
+    diet_user = Scenario(demo.http, issue(demo.http, city="Pune", diet="veg", allergens=[]))
+    diet_ev = diet_user.run("Mixed", forbidden=WRITES)
+    assert "recommendations" not in diet_ev
+    diet_text = " ".join(diet_user.results[-1]["replies"]).lower()
+    assert "veg diet" in diet_text and "conflict" in diet_text
+
+    # Tail-phrase real eligible alternative when multi-word dish conflicts with allergen.
+    with app.state.engine.begin() as c:
+        c.execute(update(Dish).where(Dish.id == "D9003").values(name="Egg Plain"))
+    try:
+        alt_user = Scenario(
+            demo.http, issue(demo.http, city="Pune", diet="nonveg", allergens=["egg"])
+        )
+        alt_ev = alt_user.run("Egg Plain", forbidden=WRITES)
+        assert alt_ev["recommendations"]["cards"]
+        assert all("egg" not in x["dish"]["allergens"] for x in alt_ev["recommendations"]["cards"])
+        assert "egg" in " ".join(alt_user.results[-1]["replies"]).lower()
+    finally:
+        with app.state.engine.begin() as c:
+            c.execute(update(Dish).where(Dish.id == "D9003").values(name="Egg"))
+
+    # Unknown allergen metadata preserved cleanly (never reported as allergen-free/safe).
+    with app.state.engine.begin() as c:
+        c.execute(update(Dish).where(Dish.id.in_(["D9005", "D9015"])).values(allergens=["mystery"]))
+    try:
+        unk_user = Scenario(demo.http, issue(demo.http, city="Pune", diet="veg", allergens=[]))
+        unk_ev = unk_user.run("Plain", forbidden=WRITES)
+        assert "recommendations" not in unk_ev
+        assert "unverified allergen metadata" in " ".join(unk_user.results[-1]["replies"]).lower()
+    finally:
+        with app.state.engine.begin() as c:
+            c.execute(update(Dish).where(Dish.id.in_(["D9005", "D9015"])).values(allergens=[]))
+
+
+def test_exact_merchant_and_nutrition_followup(demo):
+    from app.models import Restaurant
+
+    # Exact merchant request cannot select a similarly named numeric suffix.
+    with app.state.engine.begin() as db:
+        assert (
+            db.execute(
+                update(Restaurant).where(Restaurant.id == "R901").values(name="Audit Cafe 77")
+            ).rowcount
+            == 1
+        )
+    absent = demo.run("order from Audit Cafe 7", forbidden=WRITES)
+    assert "recommendations" not in absent
+    assert absent["clarification_required"]["reason"] == "dish"
+    # A new nutrition request must retain allergies and retire stale recommendation handles.
+    demo.run("show veg food")
+    ev = demo.run("low calorie food without soy under 150", forbidden=WRITES)
+    assert "recommendations" not in ev
+    assert demo.read()["cards"] == []
+    assert ev["clarification_required"]["reason"] == "dish"
+    ev2 = demo.run("add first option", forbidden=WRITES)
+    assert "order_placed" not in ev2
+    cart = demo.http.get("/api/cart", headers=demo.headers).json()
+    assert not cart["lines"]

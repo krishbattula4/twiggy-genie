@@ -1,5 +1,11 @@
 # Requirements and evidence
 
+## P8 independent audit · 2026-12-22
+
+Audited against `34e4437`; [findings, feasibility and prepared live budget](p8-evaluation.md). Final audited offline official run: **32/40 pass, 8 incomplete**, plus **19/19 generalized adversarial pass**, zero detected constraint violations and 203 observed MCP calls. All eight incomplete cases were independently checked against the original JSON; catalog absence and the unreachable approval threshold remain explicit, without score inflation. All eight contaminated merchants passed MCP/Genie exclusion, destination and review checks. Scripted synthetic run: **18 pass, 1 unexercised injection sweep**, zero violations.
+
+P8-only index export: **162 backend tests passed, 1 skipped** in 95.91 s; commerce/Genie browser integration **2 passed** in 19.1 s. After correcting an unexercised atomic-swap boundary, final evaluation regressions **17 passed** in 15.69 s. Final ledger/SDK regressions **22 passed, 1 skipped** in 19.65 s. Ruff, Alembic no drift, unchanged dependency checks reused from P7, and six source/four report hashes passed. Evaluation reports and raw inputs stay local. Historical ledger remains 19 P6 attempts; separate P8 cap is prepared but unused. No live model accuracy claim. **Zero Gemini requests, ₹0 additional cost.** P9/P10 preserved outside this release.
+
 ## P7 independent final audit · 2026-12-22
 
 Owner authorized a P7-only audit, corrections and verified source publication against `30d63fe`. P8 language/catalog/evaluation changes, isolated P9 work and P10 deployment preparation remain unstaged and unpublished. Approved branding and layout are retained.

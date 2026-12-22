@@ -119,6 +119,7 @@ kuch ke andar rupaye rs wala wali wale pehla pehli dusra doosra dusri teesra dik
 do ek teen chaar mujhe mera meri mere chahiye kam thoda aur mein daal daalo jod hata hatao badal
 badlo replacement batao hai kya mera kitna kitne khaana khana lao mangao yeh ye isko iska uska woh
 wo de rakh bhej
+office team party group everyone whatever they
 bring give grab looking look browse list available serve have put take out see go ahead lets
 choose pick any nice best tasty good light around roughly cheap cheapest top highly only now
 veg vegetarian nonveg jain eggetarian""".split()
@@ -165,6 +166,64 @@ def minimize(message):
     return " ".join(parts[:70])
 
 
+CUISINE_TERMS = {
+    "dessert": "dessert",
+    "desserts": "dessert",
+    "chinese": "chinese",
+    "seafood": "seafood",
+    "healthy": "healthy",
+    "north indian": "north indian",
+    "south indian": "south indian",
+    "street food": "street food",
+    "biryani": "biryani",
+}
+SUBJECTIVE_QUALIFIERS = frozenset({"light", "lighter", "heavy", "filling"})
+UNVERIFIED_NUTRITION_RE = re.compile(
+    r"\b(?:low[\s-]*(?:cal(?:orie)?s?|fat|carb(?:s|ohydrate)?s?|sodium|sugar)|"
+    r"oil[\s-]*free|less\s+oil|sugar[\s-]*free|high[\s-]*protein|"
+    r"keto|diabetic|calories?|kcal)\b"
+)
+MERCHANT_SKIP_FIRST = frozenset(
+    {
+        "cart",
+        "basket",
+        "menu",
+        "my",
+        "the",
+        "option",
+        "first",
+        "second",
+        "third",
+        "fourth",
+        "fifth",
+        "this",
+        "that",
+        "here",
+        "there",
+        "them",
+        "they",
+        "it",
+        "its",
+        "their",
+        "him",
+        "her",
+        "someone",
+        "somebody",
+        "anyone",
+        "anybody",
+        "same",
+        "other",
+        "another",
+        "previous",
+        "last",
+    }
+)
+MERCHANT_REF = re.compile(
+    r"\bfrom\s+([a-z0-9][a-z0-9 '&./%:+()-]{0,60}?)"
+    r"(?=\s*(?:,|please\b|pls\b|whatever\b|anything\b|something\b|and\b|under\b|below\b|within\b|[?!.]*$))"
+)
+
+
 @dataclass
 class Plan:
     operation: str
@@ -175,6 +234,9 @@ class Plan:
     hindi: bool
     mild: bool
     message: str
+    merchant_lookup: bool = False
+    clarify_terms: tuple[str, ...] = ()
+    unverified_nutrition: bool = False
 
 
 def parse(raw, memory):
@@ -197,6 +259,8 @@ def parse(raw, memory):
         memory["unsupported_diet"] = True
     if memory.get("unsupported_diet"):
         raise Ask("diet")
+    unverified_nutrition = bool(UNVERIFIED_NUTRITION_RE.search(raw.casefold()))
+    clarify_terms = tuple(sorted(w for w in SUBJECTIVE_QUALIFIERS if w in words))
     diet = (
         "jain"
         if "jain" in words
@@ -207,7 +271,7 @@ def parse(raw, memory):
         else None
     )
     blocked = []
-    rest = text
+    rest = UNVERIFIED_NUTRITION_RE.sub(" ", text) if unverified_nutrition else text
     # Consume entire exclusion lists locally, including comma-separated terms.
     # An unknown item leaves a sticky clarification before a subsequent edit.
     for match in re.finditer(
@@ -220,7 +284,7 @@ def parse(raw, memory):
                 blocked.append(label(term))
             elif term and term not in VOCAB:
                 memory["unknown"] = True
-    for match in EXCLUSION.finditer(text):
+    for match in EXCLUSION.finditer(rest):
         term = label(match[1] or match[2])
         if not term:
             memory["unknown"] = True
@@ -273,6 +337,10 @@ def parse(raw, memory):
         raise Ask("allergen")
     if memory.get("need_budget"):
         raise Ask("budget")
+    if unverified_nutrition:
+        return Plan(
+            "search", None, None, {}, "", hindi, False, minimize(text), unverified_nutrition=True
+        )
     if uncertain:
         raise Ask("intent")
     filters = {}
@@ -282,6 +350,26 @@ def parse(raw, memory):
     if cities:
         filters["city"] = cities[0]
         rest = rest.replace(cities[0].lower(), " ")
+    # Extract an explicit restaurant name after "from ..." before spice/number parsing
+    # so words/digits in a merchant name (e.g., "Spice House 7") are not treated as filters.
+    merchant_name = ""
+    if not re.search(r"\b(?:remove|hatao|hata|take\s+out|delete)\b", text):
+        m_ref = MERCHANT_REF.search(re.sub(r"\s+", " ", raw.casefold()).strip())
+        if m_ref:
+            candidate = re.sub(r"\s+", " ", m_ref[1]).strip(" .'-?!")
+            first_word = candidate.split()[0] if candidate else ""
+            if (
+                candidate
+                and 2 <= len(candidate) <= 60
+                and first_word not in MERCHANT_SKIP_FIRST
+                and not set(candidate.split()) & {"cart", "basket", "menu"}
+            ):
+                merchant_name = candidate
+                norm_candidate = normalize(candidate)
+                if norm_candidate:
+                    rest = re.sub(
+                        r"\bfrom\s+" + re.escape(norm_candidate) + r"\b", " ", rest, count=1
+                    )
     rating = re.search(
         r"(?:rated?|rating|stars?)\s*(?:above|over|at least)?\s*(\d(?:\s*\.\s*\d)?)"
         r"|(\d(?:\s*\.\s*\d)?)\s*(?:stars?|\+ rated)",
@@ -290,10 +378,26 @@ def parse(raw, memory):
     if rating:
         filters["min_rating"] = float((rating[1] or rating[2]).replace(" ", ""))
         rest = rest.replace(rating[0], " ")
-    mild = bool(words & {"mild", "kam", "less"}) and "than" not in words
-    if words & {"spice", "spicy", "hot", "mild"}:
+    numeric_spice = re.search(r"\bspice(?: level)?\s+(?:(\d)\s+(?:to|and)\s+(\d)|(\d))\b", rest)
+    if numeric_spice:
+        low, high, exact = numeric_spice.groups()
+        if exact is not None:
+            filters["spice_level"] = int(exact)
+        else:
+            filters.update(min_spice=int(low), max_spice=int(high))
+        if any(v > 5 for v in filters.values() if type(v) is int):
+            raise Ask("dish")
+        if low is not None and int(low) > int(high):
+            raise Ask("dish")
+        rest = rest.replace(numeric_spice[0], " ")
+    mild = bool(set(rest.split()) & {"mild", "kam", "less"}) and "than" not in words
+    if not numeric_spice and not merchant_name and words & {"spice", "spicy", "hot", "mild"}:
         if not mild:
-            filters["spice_level"] = 4
+            filters["min_spice"] = 4
+        rest = re.sub(r"\b(?:spice|spicy|hot|mild)\b", " ", rest)
+    elif not numeric_spice and merchant_name and re.search(r"\b(?:spice|spicy|hot|mild)\b", rest):
+        if not mild:
+            filters["min_spice"] = 4
         rest = re.sub(r"\b(?:spice|spicy|hot|mild)\b", " ", rest)
     ordinal = [INDEX[w] for w in rest.split() if w in INDEX]
     if len(ordinal) > 1:
@@ -317,15 +421,27 @@ def parse(raw, memory):
     if len(nums) > 1 or any(not 1 <= v <= 99 for v in nums) or words & {"several", "few", "couple"}:
         raise Ask("quantity")
     qty = nums[0] if nums else None
-    query = " ".join(
-        w
-        for w in rest.split()
-        if w not in VOCAB
-        and w.isalpha()
-        and w not in {"am", "non", "ke", "bhi", "and", "but", "rupees", "all", "some", "rs"}
+    query = (
+        merchant_name
+        if merchant_name
+        else " ".join(
+            w
+            for w in rest.split()
+            if w not in VOCAB
+            and w not in SUBJECTIVE_QUALIFIERS
+            and w not in MERCHANT_SKIP_FIRST
+            and w.isalpha()
+            and w not in {"am", "non", "ke", "bhi", "and", "but", "rupees", "all", "some", "rs"}
+        )
     )
     if len(query) > 80:
         raise Ask("dish")
+    merchant_lookup = False
+    if merchant_name:
+        merchant_lookup = True
+    elif query in CUISINE_TERMS:
+        filters["cuisine"] = CUISINE_TERMS[query]
+        query = ""
     op = "search"
     if words & {"swap", "replace", "badlo", "badal", "instead", "replacement"}:
         op = "swap"
@@ -379,6 +495,7 @@ def parse(raw, memory):
         or mild
         or blocked
         or deadline
+        or clarify_terms
         or words
         & {
             "food",
@@ -393,4 +510,15 @@ def parse(raw, memory):
         }
     ):
         raise Ask("dish")
-    return Plan(op, index, qty, filters, query, hindi, mild, minimize(text))
+    return Plan(
+        op,
+        index,
+        qty,
+        filters,
+        query,
+        hindi,
+        mild,
+        minimize(text),
+        merchant_lookup=merchant_lookup if op == "search" else False,
+        clarify_terms=clarify_terms if op == "search" else (),
+    )

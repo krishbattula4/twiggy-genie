@@ -90,6 +90,8 @@ class Filters(Limits):
     min_rating: float = Field(default=0, ge=0, le=5)
     price_band: int | None = Field(default=None, ge=1, le=4)
     spice_level: int | None = Field(default=None, ge=0, le=5)
+    min_spice: int | None = Field(default=None, ge=0, le=5)
+    max_spice: int | None = Field(default=None, ge=0, le=5)
     jain_friendly: bool | None = None
     availability: Literal["open", "closed", "all"] = "open"
     offset: int = Field(default=0, ge=0, le=3000)
@@ -101,6 +103,19 @@ class Filters(Limits):
             raise ValueError("Unsupported city")
         if self.max_price is not None and self.min_price > self.max_price:
             raise ValueError("Invalid price range")
+        if (
+            self.min_spice is not None
+            and self.max_spice is not None
+            and self.min_spice > self.max_spice
+        ):
+            raise ValueError("Invalid spice range")
+        if self.spice_level is not None and (
+            self.min_spice is not None
+            and self.spice_level < self.min_spice
+            or self.max_spice is not None
+            and self.spice_level > self.max_spice
+        ):
+            raise ValueError("Exact spice level is outside the requested range")
         clean(self.query or "-")
         clean(self.cuisine or "-")
         return self
@@ -178,11 +193,20 @@ class Match(BaseModel):
     orderable: bool
 
 
+class ConflictSummary(BaseModel):
+    diet_conflict: int = 0
+    allergen_conflicts: dict[str, int] = Field(default_factory=dict)
+    metadata_unknown: int = 0
+    over_budget: int = 0
+    too_late: int = 0
+
+
 class Results(BaseModel):
     restaurant: Merchant | None = None
     matches: list[Match]
     next_offset: int | None
     constraints: Effective
+    conflict_summary: ConflictSummary | None = None
     limitation: str = "Listed allergens only. Ingredients and cross-contact are unverified."
 
 

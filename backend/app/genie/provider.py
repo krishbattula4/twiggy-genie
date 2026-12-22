@@ -147,7 +147,11 @@ def retry_at(headers, status):
 
 
 class Gemini:
-    def __init__(self, engine):
+    def __init__(self, engine, *, budget_scope="p6", budget_run=None):
+        if budget_scope not in store.BUDGET_CAPS:
+            raise ValueError("Unknown provider budget")
+        self.budget_run = budget_run
+        self.budget_scope = budget_scope
         self.engine = engine
         self.model = os.getenv("GEMINI_MODEL", MODELS[0])
         if self.model not in MODELS:
@@ -200,7 +204,8 @@ class Gemini:
         with genai.Client(api_key=key, vertexai=False, http_options=http) as sdk:
             async with sdk.aio as client:
                 ticket = await asyncio.to_thread(
-                    store.reserve, self.engine, request_id, self.model, 8192
+                    store.reserve, self.engine, request_id, self.model, 8192,
+                    scope=self.budget_scope, run_id=self.budget_run
                 )
                 stats = {"model": self.model, "chunks": 0, "status": None, "outcome": "interrupted"}
                 metrics.append(stats)
