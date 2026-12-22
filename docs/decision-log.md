@@ -55,3 +55,7 @@ Owner explicitly authorized P7 audit and verified source publication; later phas
 ## P8 audit · 2026-12-22
 
 Keep impossible or unexercised official cases incomplete, even when safely handled. Require catalog-grounded refusal and source-fact checks, an exercised preview for confirmation credit, and an actual overflow for rejection probes. Preserve the exact spice filter and all eight MCP names while adding inclusive ranges. Explicit merchant requests require exact names; nutrition clarification retains exclusions and retires stale cards. Prepare a separate 24-attempt P8 lifetime allowance with at most eight future calls per invocation; retain P6's 40-attempt allowance and all records, global throttles and cooldowns. Immutable scope/run tags distinguish accounting. This preparation authorizes no live requests. P9/P10 remain untouched.
+
+## Hosted frontend recovery · 2026-12-22
+
+Keep signed-out pages at a minimum viewport height with natural document scrolling as registration grows. Restrict fixed-height clipping to the existing signed-in workspace. Footer content remains interactive and in normal flow; no pointer-event workaround or branding change.

@@ -33,3 +33,33 @@ test('mobile recovery from API failure', async ({ page }) => {
   await expect(page.getByRole('status')).toHaveText('API online')
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(360)
 })
+
+test('signed-out registration scrolls above the footer at the CI viewport', async ({ page }) => {
+  // Playwright's CI default is 1280x720; also cover a shorter desktop window.
+  for (const height of [720, 600]) {
+    await page.setViewportSize({ width: 1280, height })
+    await page.goto('/')
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
+    const submit = page.getByRole('button', { name: 'Create account', exact: true })
+    const form = page.locator('.welcome-auth')
+    const footer = page.locator('.site-footer')
+    await expect.poll(async () => {
+      const [formBox, footerBox] = await Promise.all([form.boundingBox(), footer.boundingBox()])
+      return !!formBox && !!footerBox && footerBox.y >= formBox.y + formBox.height
+    }).toBe(true)
+    await footer.scrollIntoViewIfNeeded()
+    await expect(footer).toBeInViewport()
+    await page.getByLabel('Email').fill(crypto.randomUUID() + '@example.org')
+    await page.getByLabel('Password').fill(crypto.randomUUID())
+    await page.getByLabel('City').selectOption('Pune')
+    await page.getByLabel('Diet').selectOption('veg')
+    await submit.scrollIntoViewIfNeeded()
+    await expect(submit).toBeInViewport()
+    expect(await submit.evaluate(button => {
+      const box = button.getBoundingClientRect()
+      return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    })).toBe(true)
+    await submit.click()
+    await expect(page.getByRole('alert')).toContainText('Account created')
+  }
+})

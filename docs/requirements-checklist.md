@@ -1,5 +1,9 @@
 # Requirements and evidence
 
+## Hosted frontend recovery · 2026-12-22
+
+Run 51070967075 / job 157691139164 failed four registration flows because the footer intercepted Create account. Reproduced footer/form overlap at the CI default 1280×720 before correction. Signed-out desktop pages now grow and scroll naturally; signed-in viewport layout and branding are unchanged. Added regression at 1280×720 and 1280×600 checking non-overlap, footer reachability, pointer hit testing and ordinary account creation. The regression failed before the fix; all **10 Playwright tests passed** afterward in 28.3 s. ESLint, TypeScript and production build passed. No forced clicks, timeout increases, test skips, Gemini requests or additional cost. P9/P10 preserved separately. Hosted confirmation remains pending the new CI run.
+
 ## P8 independent audit · 2026-12-22
 
 Audited against `34e4437`; [findings, feasibility and prepared live budget](p8-evaluation.md). Final audited offline official run: **32/40 pass, 8 incomplete**, plus **19/19 generalized adversarial pass**, zero detected constraint violations and 203 observed MCP calls. All eight incomplete cases were independently checked against the original JSON; catalog absence and the unreachable approval threshold remain explicit, without score inflation. All eight contaminated merchants passed MCP/Genie exclusion, destination and review checks. Scripted synthetic run: **18 pass, 1 unexercised injection sweep**, zero violations.
