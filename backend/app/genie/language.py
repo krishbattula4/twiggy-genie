@@ -149,8 +149,13 @@ def parse(raw, memory):
         words.intersection("karo dikhao kar wala chahiye kuch andar mujhe pehla kam".split())
     )
     memory["hindi"] = hindi
-    if re.search(r"\b(not|never|dont|don t|nahi|mat|except|unless|if|or|ya|maybe|might)\b", text):
-        raise Ask("intent")
+    uncertain = re.search(
+        r"\b(not|never|dont|don t|nahi|mat|except|unless|if|or|ya|maybe|might)\b", text
+    )
+    if words & {"vegan", "kosher", "halal"}:
+        memory["unsupported_diet"] = True
+    if memory.get("unsupported_diet"):
+        raise Ask("diet")
     diet = (
         "jain"
         if "jain" in words
@@ -166,10 +171,10 @@ def parse(raw, memory):
     # An unknown item leaves a sticky clarification before a subsequent edit.
     for match in re.finditer(
         r"\b(?:allergic to|without|avoid|excluding|no)\s+(?:tree nuts?|\w+)"
-        r"((?:\s*(?:,|&|\band\b)\s*(?:tree nuts?|\w+))+)",
+        r"((?:\s*(?:,|&|\band\b|\bor\b)\s*(?:tree nuts?|\w+))+)",
         raw.casefold(),
     ):
-        for term in re.split(r"\s*(?:,|&|\band\b)\s*", match[1]):
+        for term in re.split(r"\s*(?:,|&|\band\b|\bor\b)\s*", match[1]):
             if term and label(term):
                 blocked.append(label(term))
             elif term and term not in VOCAB:
@@ -227,6 +232,8 @@ def parse(raw, memory):
         raise Ask("allergen")
     if memory.get("need_budget"):
         raise Ask("budget")
+    if uncertain:
+        raise Ask("intent")
     filters = {}
     cities = [c for c in CITIES if c.lower() in words]
     if len(cities) > 1:

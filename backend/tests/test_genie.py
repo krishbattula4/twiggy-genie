@@ -223,6 +223,15 @@ def test_malicious_output():
 
 
 def test_constraints():
+    memory = {}
+    with pytest.raises(Ask, match="intent"):
+        parse("Maybe add the first without peanuts or soy under 600", memory)
+    assert set(memory["limits"]["allergens"]) == {"peanut", "soy"}
+    assert memory["limits"]["max_total_paise"] == 59999
+    with pytest.raises(Ask, match="diet"):
+        parse("vegan lunch", memory)
+    with pytest.raises(Ask, match="diet"):
+        parse("add first", memory)
     plan = parse("Find Jain food in Pune within 25 minutes rated 4.5 under ₹500", {})
     assert plan.filters["city"] == "Pune" and plan.filters["min_rating"] == 4.5
     for phrase in ["add a few", "food around 300", "anything nice", "make it"]:

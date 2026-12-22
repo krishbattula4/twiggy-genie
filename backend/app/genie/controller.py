@@ -10,6 +10,10 @@ from .language import Ask, affirmative, parse
 from .provider import validate
 
 QUESTIONS = {
+    "diet": (
+        "I cannot verify that diet with these catalog labels. Would you like to view your cart?",
+        "Is diet ki pushti nahi ho sakti. Cart dekhna hai?",
+    ),
     "dish": ("Which dish or cuisine would you like?", "Kaunsi dish ya cuisine chahiye?"),
     "line": ("Which cart line number?", "Cart ki kaunsi line?"),
     "quantity": ("How many units?", "Kitne chahiye?"),
@@ -123,6 +127,16 @@ class Controller:
             return await self.say(f"Simulated order {receipt.order_id} · {receipt.status}")
         if re.search(r"\b(cancel|track)\b", raw.lower()):
             raise Ask("order")
+        if self.memory.get("unsupported_diet") and raw.casefold() in {
+            "view cart",
+            "show cart",
+            "cart",
+            "cart dikhao",
+            "कार्ट दिखाओ",
+        }:
+            self.intent = "view"
+            await self.cart()
+            return
         plan = parse(raw, self.memory)
         pending = self.memory.pop("pending", None)
         op = plan.operation

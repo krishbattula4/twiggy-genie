@@ -2,6 +2,8 @@
 
 ## P6
 
+The final language regressions check that an ambiguous edit keeps both allergen exclusions and its strict total limit. Unsupported vegan, kosher or halal requests suspend ordering for the conversation. The controller still permits a cart read. Twenty-two controller tests passed after this correction. The local index review verified 77 wheel hashes and excluded all six source files, private reports and local secret values.
+
 M4 ordering, quantity edits, swaps, clarification and preview ran through the real MCP transport with PostgreSQL. M5 tests exercised diet, allergens, budget, scope, expiry, replay, exact ₹2,000 and ₹2,100, and individual local reads for all eight flagged descriptions. G1 incremental SSE was verified with a blocked provider and client disconnect. Playwright exercised a regular account through both approvals. English and Hinglish workflows passed scripted checks. Full local regression passed 120 backend and six browser tests. Native SDK parsing was tested with a mocked HTTP stream. Real-model quality and provider quota remain unverified pending the eligible free-tier smoke. See [methodology and limitations](genie.md).
 
 P5 scope as of 2026-12-22. The supplied v1 README and owner-confirmed challenge contract govern this implementation.
