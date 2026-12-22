@@ -1,5 +1,9 @@
 # Twiggy + Genie
 
+## P6
+
+P6 implements authenticated conversation revisions, SSE, a replaceable provider and an official MCP SDK client. The client forwards the request's validated bearer only to the pinned Twiggy origin. See [the implemented architecture](docs/genie.md) for the current behavior. Earlier sections below record the phased design.
+
 P4 runs React through Vite and FastAPI against PostgreSQL 17. The API validates bearer identity, loads current account state and scopes every resource query to its owner. SQLAlchemy sessions span one request. Writes commit before the response, and failures roll back. The application creates the engine on startup and disposes it on shutdown. GET /api/health checks liveness and GET /api/ready queries the schema revision.
 
 Alembic revision 0001 creates nine tables. A separate offline importer verifies P1 and seeds the catalog. No application path imports the evaluator or P1 audit. The browser stores its short-lived token in memory. See [implemented routes](docs/api-contracts.md) and the [schema](docs/database-design.md).

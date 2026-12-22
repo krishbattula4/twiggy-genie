@@ -1,6 +1,6 @@
 # Genie integration contract for P6
 
-P5 provides the commerce protocol. This is the proposed controller contract for a later, separately approved phase. No model or agent runs here.
+P5 provides the commerce protocol. P6 implements the host in backend/app/genie. See [implemented behavior and limitations](genie.md).
 
 ## Connect and discover
 

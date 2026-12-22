@@ -1,5 +1,9 @@
 # Requirements and evidence
 
+## P6
+
+M4 ordering, quantity edits, swaps, clarification and preview ran through the real MCP transport with PostgreSQL. M5 tests exercised diet, allergens, budget, scope, expiry, replay, exact ₹2,000 and ₹2,100, and individual local reads for all eight flagged descriptions. G1 incremental SSE was verified with a blocked provider and client disconnect. Playwright exercised a regular account through both approvals. English and Hinglish workflows passed scripted checks. Full local regression passed 120 backend and six browser tests. Native SDK parsing was tested with a mocked HTTP stream. Real-model quality and provider quota remain unverified pending the eligible free-tier smoke. See [methodology and limitations](genie.md).
+
 P5 scope as of 2026-12-22. The supplied v1 README and owner-confirmed challenge contract govern this implementation.
 
 ## Official requirements identified in the supplied material

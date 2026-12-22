@@ -1,8 +1,8 @@
 # Twiggy + Genie
 
-India AI Open 2026 · Sitanshu · P5
+India AI Open 2026 · Sitanshu · P6
 
-Sign in to browse the catalog, edit a persistent single-restaurant cart and preview a simulated order. The browser and REST API stop at preview for purchases. Authenticated MCP hosts can also authorize simulated placement, track and cancel through the same FastAPI services and PostgreSQL 17. No real fulfillment, payments or Genie agent.
+Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. Apply migrations through 0003. AI_ENABLED defaults to false. See the [P6 Genie guide](docs/genie.md) for examples, privacy, setup and verification.
 
 ## Test MCP
 
@@ -17,7 +17,7 @@ $headers = @{Authorization = ('Bearer ' + $issued.token)}
 
 Use the private header value on every Streamable HTTP request to `http://127.0.0.1:8000/mcp`. Each issuance creates a separate one-hour evaluation identity. A regular login bearer also works. Never paste credentials into chat or a command line. Revoke with `Invoke-RestMethod -Method Post -Uri "$base/api/auth/logout" -Headers $headers`.
 
-Discover search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order. Present the actual preview before placing. A deliberate authenticated placement with the valid confirmation_id attests to host approval. Above ₹2,000 ask again before sending second_challenge. The server cannot observe the human interaction. See the [client guide and schemas](docs/mcp-client-guide.md), [verification](docs/requirements-checklist.md#p5-verification) and [future Genie contract](docs/mcp-integration.md).
+Discover search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order. Present the actual preview before placing. A deliberate authenticated placement with the valid confirmation_id attests to host approval. Above ₹2,000 ask again before sending second_challenge. The server cannot observe the human interaction. See the [client guide and schemas](docs/mcp-client-guide.md), [verification](docs/requirements-checklist.md#p5-verification) and [Genie host contract](docs/mcp-integration.md).
 
 ## Local checks
 
@@ -62,7 +62,7 @@ The container binds to loopback only. GET /api/health is process liveness. GET /
 
 ## Try the local commerce flow
 
-Upgrade through revision 0002 and follow [catalog acquisition](#reproduce-p1-locally) before browsing. Sign up, sign in and choose a menu. Add an item and adjust the quantity. If the cart has no destination, supply your own label and pin for the selected city. Coordinates are unverified. Preview shows the simulated total, estimate, approval count and expiry. A changed profile may block the cart. Remove affected items or clear the cart to recover.
+Upgrade through revision 0003 and follow [catalog acquisition](#reproduce-p1-locally) before browsing. Sign up, sign in and choose a menu. Add an item and adjust the quantity. If the cart has no destination, supply your own label and pin for the selected city. Coordinates are unverified. Preview shows the simulated total, estimate, approval count and expiry. A changed profile may block the cart. Remove affected items or clear the cart to recover.
 
 The [evaluation API](docs/api-contracts.md) uses an isolated simulated city destination. Leave the internal approval key unset. Run the private catalog exercise with `& $python -m pytest backend/tests/test_official_commerce.py -q -s` after acquiring the data. It exercises the complete simulated lifecycle through cancellation in a disposable database. See [local evidence and timings](docs/requirements-checklist.md#p4-verification).
 
@@ -90,4 +90,4 @@ The importer runs verification again before insertion. It compares all stored ca
 
 ## Project records
 
-Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). P6 requires separate owner approval.
+Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). P7 requires separate owner approval.

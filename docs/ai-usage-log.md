@@ -1,5 +1,9 @@
 # AI assistance and provider limits
 
+## P6
+
+Codex implemented the controller and reviewed native SDK streaming. Automatic review identified a raw-message disclosure path in the first provider draft. The adapter now checks its finite vocabulary before creating a client. Tests exposed an ORM type mismatch, ambiguous removal wording and quota errors wrapped by the MCP client. All three were corrected. Codex recorded an overload at 20:07:23 UTC on December 21. The permanent Gemini ledger showed zero attempts on resumption.
+
 | Date | Assistance and evidence | Human direction |
 | --- | --- | --- |
 | 2026-12-21 | Prior Codex work produced the local P1 audit and P2 foundation. Earlier npm log records access errors. Environment recovery was incomplete | Sitanshu accepted P1 and reported P2 partial |

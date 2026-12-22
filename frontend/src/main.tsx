@@ -76,7 +76,7 @@ function Home() {
     <section key="account" className="welcome">
       <Sparkles aria-hidden size={44} />
       <h1>Meet Genie</h1>
-      <p>Sign in to browse menus and preview a simulated order. Genie is in development.</p>
+      <p>Sign in to browse menus and review a simulated order with Genie.</p>
       <Account key="form" setSession={setSession} />
     </section>
     <aside aria-label="Order details">

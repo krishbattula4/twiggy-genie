@@ -1,5 +1,9 @@
 # API contracts
 
+## P6
+
+Authenticated GET and DELETE /api/genie read and clear a conversation. POST /api/genie/turn streams request-scoped events. See [payloads, revisions and reconnection](genie.md#persistence-and-streaming).
+
 ## Implemented HTTP API
 
 Send JSON to the same origin. Protected requests use `Authorization: Bearer <token>`. The server derives ownership. Extra JSON fields are rejected. Responses use no-store caching. The request body limit is 16 KiB.

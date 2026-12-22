@@ -1,5 +1,9 @@
 # Publication and deployment plan
 
+## P6
+
+P6 permits source publication and bounded local developer testing. Before public deployment, verify supported regions, age restrictions including applications likely to be accessed by minors, paid-service requirements for EEA/UK/Swiss users, data rights and one shared usage ledger for every environment. [Gemini API terms](https://ai.google.dev/gemini-api/terms)
+
 ## Public source gate
 
 Sitanshu authorized a fresh public krishbattula4/twiggy-genie repository for P2-R. Keep work local until these checks pass.

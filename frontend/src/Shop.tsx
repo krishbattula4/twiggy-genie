@@ -2,16 +2,18 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ShoppingBag } from 'lucide-react'
 import { account, AccountError } from './api'
 import type { Session } from './Account'
+import { Genie } from './Genie'
 
 type Dish = { id: string; name: string; price: number; allergens: string[] | null;
-  veg_type: string; jain_friendly: boolean }
+  veg_type: string; jain_friendly: boolean; spice_level: number }
 type Restaurant = { id: string; name: string; cuisine: string; rating: number }
 type Estimate = { total_minutes: number | null }
-type Page = { matches: { restaurant: Restaurant; dish: Dish; eta: Estimate; orderable: boolean }[];
+export type Page = { matches: { restaurant: Restaurant; dish: Dish; eta: Estimate; orderable: boolean }[];
   next_offset: number | null; restaurant: Restaurant | null }
-type Cart = { version: number; total_paise: number; blockers: string[]; eta: Estimate | null;
-  lines: { dish: Dish; quantity: number; subtotal_paise: number; blockers: string[] }[] }
-type Preview = { cart: Cart; expires_at: string; approvals_required: number;
+export type Cart = { version: number; cart_id: string; restaurant: Restaurant | null;
+  total_paise: number; blockers: string[]; eta: Estimate | null;
+  lines: { dish: Dish; quantity: number; unit_paise: number; subtotal_paise: number; blockers: string[] }[] }
+export type Preview = { cart: Cart; expires_at: string; approvals_required: number;
   destination: { city: string; source: string; address_text: string | null } }
 
 const price = (paise: number) => '₹' + (paise / 100).toLocaleString('en-IN')
@@ -99,6 +101,7 @@ export function Shop({ session }: { session: Session }) {
 
   const menu = page?.restaurant
   return <>
+    <Genie token={token} cart={cart} onCart={value => { setCart(value); setQuote(undefined) }} />
     <section className="shop">
       <h1>{menu?.name ?? 'Restaurants'}</h1>
       <p>{profile.city} · {profile.diet} · {profile.budget ? 'Budget ₹'+profile.budget : 'No saved budget'}</p>

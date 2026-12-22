@@ -1,5 +1,9 @@
 # Decision log
 
+## P6
+
+Sitanshu authorized P6 engineering and bounded free-tier developer testing. Use one provider selection per turn, reuse all eight MCP contracts and add the replacement before removing the original during swaps. Keep the 15-second cancellation window and display the action immediately after placement. See [agent design and limitations](genie.md).
+
 ## 2026-12-21 · Owner decisions
 
 Sitanshu accepted P1 and requested recovery of the interrupted P2 foundation. Preserve existing work, leave the dataset local, use the normal Python launcher and spend ₹0. Proceed with a public source repository after review. No billing, deployment, automatic model calls or P3 work. The owner supplied the Gemini dashboard quotas recorded in the [AI log](ai-usage-log.md).

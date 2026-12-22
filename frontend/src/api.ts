@@ -1,6 +1,6 @@
 const base = (import.meta.env.VITE_API_BASE || '/api').replace(/\/$/, '')
 
-function endpoint(path: string) {
+export function endpoint(path: string) {
   if (!/^\/[a-z0-9/_-]+$/i.test(base) || base.startsWith('//')) {
     throw new Error('Expected a same-origin API path')
   }
@@ -21,6 +21,7 @@ export class AccountError extends Error {
 }
 
 export function account(path: '/auth/logout', method: 'POST', token: string): Promise<void>
+export function account<T>(path: '/genie', method: 'GET' | 'DELETE', token: string, body?: object): Promise<T>
 export function account<T>(path: '/auth/register' | '/auth/login' | '/profile' | '/addresses' | `/cart${string}` | `/restaurants${string}` | '/orders/preview', method: 'GET' | 'PUT' | 'POST' | 'DELETE', token?: string, body?: object): Promise<T>
 export async function account(path: string, method: string, token?: string, body?: object): Promise<unknown> {
   const response = await fetch(endpoint(path), {

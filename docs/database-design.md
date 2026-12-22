@@ -1,5 +1,9 @@
 # PostgreSQL schema and roadmap
 
+## P6
+
+Revision 0003 adds genie_sessions, genie_requests and provider_attempts. A session row lock serializes revision claims. The composite request key prevents replay after history trimming. The persistent project ledger accounts for attempts independently of conversation deletion. See [retention and recovery](genie.md#persistence-and-streaming).
+
 Alembic revision 0001 implements the first nine tables using SQLAlchemy 2. Resources use UUIDs and timezone-aware creation timestamps. Profiles share the user's primary key. Arrow targets denote foreign keys. See the [migration](../backend/migrations/versions/0001_foundation.py) and [commands](../README.md).
 
 | Table | Key, fields and relationships | Constraints and query paths |

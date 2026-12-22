@@ -1,5 +1,9 @@
 # Security design
 
+## P6
+
+The implemented host consumes a session- and stage-specific user action before dispatch. Gemini sees only allowlisted ordering words and placeholders. The host verifies MCP schemas, typed responses and quote totals. See [Genie security and failure handling](genie.md).
+
 ## P3 controls
 
 Registration validates an ASCII mailbox with an IDNA domain, trims whitespace and lowercases the normalized address. No DNS or delivery check occurs. A unique constraint and conflict-safe insertion handle concurrent registrations. A 409 can reveal a duplicate email. Login returns the same 401 for missing, disabled and incorrect credentials, with a dummy hash check for unknown accounts.
