@@ -5,17 +5,23 @@ import json
 from contextlib import suppress
 from datetime import UTC, datetime
 from time import monotonic
+from typing import Literal
 from uuid import UUID
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import Field
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 
 from ..inputs import Input
+from ..models import CloudflareConsent, User
 from ..security import DB, Owner
 from . import store
+from .cloudflare import WorkersAI
 from .controller import Controller
+from .eligibility import CF_NOTICE, cf_configured, cf_consent_schema, cf_consented
 from .gateway import connect
 
 router = APIRouter(prefix="/api/genie")
@@ -32,16 +38,86 @@ class Turn(Revision):
     action: UUID | None = Field(default=None, strict=False)
 
 
+class Consent(Input):
+    notice: Literal["workers-ai-v1"]
+    accepted: bool
+
+
+@router.put("/cloudflare-consent")
+def opt_in(payload: Consent, request: Request, owner: Owner, db: DB):
+    state = request.app.state
+    if not payload.accepted or not isinstance(state.provider, WorkersAI) or not cf_configured(db):
+        raise HTTPException(403)
+    if not state.limiter.allow(("cf-consent", owner.id), 12):
+        raise HTTPException(429, headers={"Retry-After": "60"})
+    now = db.scalar(select(func.clock_timestamp()))
+    if (
+        request.state.token_expiry <= now
+        or db.scalar(
+            select(User.id)
+            .where(
+                User.id == owner.id,
+                User.auth_version == owner.auth_version,
+                ~User.disabled,
+                (User.expires_at.is_(None) | (User.expires_at > now)),
+            )
+            .with_for_update(read=True)
+        )
+        is None
+    ):
+        raise HTTPException(401)
+    # Expired records for this owner no longer serve an authorization purpose.
+    db.execute(
+        delete(CloudflareConsent).where(
+            CloudflareConsent.user_id == owner.id,
+            CloudflareConsent.expires_at <= now,
+        )
+    )
+    db.execute(
+        insert(CloudflareConsent)
+        .values(
+            user_id=owner.id,
+            token_id=request.state.token_id,
+            auth_version=owner.auth_version,
+            notice=CF_NOTICE,
+            accepted_at=now,
+            expires_at=request.state.token_expiry,
+        )
+        .on_conflict_do_nothing()
+    )
+    db.commit()
+    return {"consented": True}
+
+
+@router.delete("/cloudflare-consent")
+def withdraw(request: Request, owner: Owner, db: DB):
+    if cf_consent_schema(db):
+        db.execute(
+            delete(CloudflareConsent).where(
+                CloudflareConsent.user_id == owner.id,
+                CloudflareConsent.token_id == request.state.token_id,
+            )
+        )
+        db.commit()
+    return {"consented": False}
+
+
 @router.get("")
 def history(request: Request, owner: Owner, db: DB):
     state = request.app.state
     uid = owner.id
+    consented = cf_consent_schema(db) and cf_consented(db, uid, request.state.token_id)
+    cf_offer = isinstance(state.provider, WorkersAI) and cf_configured(db)
     db.commit()  # Release authentication's connection before opening the store transaction.
     provider = state.provider
     ai = provider is not None
     if ai and hasattr(provider, "for_user"):
         ai = provider.for_user(uid, request.state.token_id).available()
-    return store.conversation(state.engine, uid) | {"ai": ai}
+    return store.conversation(state.engine, uid) | {
+        "ai": ai,
+        "cloudflare_offer": cf_offer,
+        "cloudflare_consented": consented,
+    }
 
 
 @router.delete("")

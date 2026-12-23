@@ -23,6 +23,14 @@ services:
         value: "3.11.8"
       - key: AI_ENABLED
         value: "false"
+      - key: AI_PROVIDER
+        value: cloudflare
+      - key: CF_QUOTA_MODE
+        value: production
+      - key: CF_FREE_ACCOUNT_REVIEWED
+        value: "false"
+      # Supply CF_ACCOUNT_ID, CF_API_TOKEN, CF_REVIEW_ACCOUNT_ID, CF_REVIEW_FROM,
+      # CF_REVIEW_UNTIL and PROVIDER_LEDGER_ID privately on approved activation.
       - key: GEMINI_MODEL
         value: gemini-3.5-flash-lite
       # Set PGSSLMODE=verify-full so psycopg 3 enforces TLS against Neon PostgreSQL.
@@ -45,4 +53,4 @@ services:
       # https://twiggy-genie-api.onrender.com
       - key: MCP_ORIGIN
         sync: false
-      # Leave GEMINI_API_KEY unset unless free-tier terms & shared ledger are verified.
+      # Leave GEMINI_API_KEY unset; public AI evaluation is prepared for Workers AI.

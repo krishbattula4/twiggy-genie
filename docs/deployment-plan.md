@@ -1,9 +1,11 @@
 # Publication and deployment plan
 
 P11-A local readiness preparation adds a mandatory [ledger cutover and unpaid
-eligibility gate](p11-a-readiness.md). It supersedes P10's `0004` schema expectation
-with `0005` and its future AI-enablement guidance. Keep AI disabled until the
-separate manual sequence and owner approvals there are satisfied. P10 hosting,
+eligibility gate](p11-a-readiness.md). P11-C.2 advances the expected schema to
+`0006` and prepares Cloudflare session self-service and production quotas.
+The Render and deployment templates select Cloudflare production with AI disabled.
+Follow the [Workers AI activation requirements](p11-c-workers-ai.md) and ledger
+runbook before separately approved traffic. P10 hosting,
 data-rights, proxy, TLS and SSE gates still apply.
 
 ## P6
@@ -54,7 +56,7 @@ backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini current
 backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini check
 ```
 
-Expected revision for this working tree is 0005. Follow the P11-A runbook before any permanent migration. Do not downgrade the existing development database or blindly downgrade live data. Stop on migration errors. Grant the runtime role only required schema/table/sequence privileges after migration; it must not create databases or migrate schemas.
+Expected revision for this working tree is 0006. Follow P11-A and P11-C.2 before any permanent migration. Do not downgrade the existing development database or blindly downgrade live data. Stop on migration errors. Grant the runtime role only required schema/table/sequence privileges after migration; it must not create databases or migrate schemas. For the Cloudflare consent service, grant SELECT, INSERT and DELETE on the new session-consent table; Gemini eligibility and permanent ledger history retain their restricted permissions.
 
 4. Catalog provisioning is a separate rights gate. Only after written transfer approval, with those same direct-host variables, run:
 

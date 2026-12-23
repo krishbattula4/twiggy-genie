@@ -13,7 +13,7 @@ Send JSON to the same origin. Protected requests use `Authorization: Bearer <tok
 | Method and path | Input | Success |
 | --- | --- | --- |
 | GET /api/health | Public | 200 `{"status":"ok"}` without I/O |
-| GET /api/ready | Public | 200 `{"status":"ready"}` when PostgreSQL is reachable at revision 0002, otherwise 503 |
+| GET /api/ready | Public | 200 `{"status":"ready"}` when PostgreSQL is reachable at revision 0006, otherwise 503 |
 | POST /api/auth/register | Email, password and preferences | 201 with id, normalized email and kind |
 | POST /api/auth/login | Email and password | 200 with token, valid for 15 minutes |
 | GET /api/auth/me | Either bearer | 200 with id, email (null for evaluation) and kind |

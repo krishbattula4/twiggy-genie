@@ -1,5 +1,130 @@
 # Requirements and evidence
 
+## P11-C.3 source publication review, 2026-12-23
+
+The owner authorized publication of the completed P11-C.1/C.2 source changes on
+`main` with AI disabled. The owner independently verified the hosted P11-B
+catalog import and remote MCP smoke and supplied the following results.
+
+| Hosted check | Owner-verified result |
+| --- | --- |
+| Neon schema | 0004 |
+| Catalog | 120 restaurants, 3,000 dishes, 7 allergens, 3,133 links |
+| Provider attempts | 0 |
+| Remote MCP auto (2026-07-28) and legacy (2025-11-25) | Both passed, eight tools and 19 search matches each, missing confirmation rejected |
+| Health / readiness | 297 ms / 266 ms |
+
+These are the owner's reported hosted observations. Codex did not repeat the
+remote smoke or query Neon in this source-publication phase. The post-import
+results supersede the earlier empty-catalog remote discovery evidence below.
+Hosted readiness at 0004 applies to the previously deployed version; this source
+expects 0006. The empty hosted provider ledger still requires the authorized
+transfer of retained historical usage and the new consent migration before
+provider activation. No migration, ledger transfer, live inference, deployment
+or paid action is authorized by this publication.
+
+Publication preflight reconfirmed GitHub identity `krishbattula4`, public
+repository `krishbattula4/twiggy-genie`, default branch `main`, and remote HEAD
+`9563876f9e418a9bff1a7b8193d613fef93e40a9` matching the local parent. Ruff, the
+deployment validator and all six dataset/four report digest checks passed again.
+Render's blueprint disables auto-deploy, Vercel's source configuration disables
+Git deployment and the push workflow uses disposable CI databases. The completed
+P11-C.1/C.2 test runs below are reused rather than rerunning all suites.
+
+## P11-C.2 local release-blocker fixes, 2026-12-23
+
+The official dataset README was rechecked against the local six-file manifest.
+It requires stable catalog IDs, preparation-plus-travel ETA, rejection of closed
+merchants, inert catalog descriptions and at least 25 end-to-end evaluation
+intents. The private handover corroborates the owner-confirmed evaluation token,
+eight tool names and human approval requirements. The complete original dashboard
+rubric is unavailable in that handover. The new consent operation is additive to
+the Genie HTTP API; the signed evaluation-token contract and MCP schemas/transport
+are unchanged. Reviewed the official 2025-11-25 and 2026-07-28 MCP transport/tool
+specifications, including typed arguments/results and human control of tool
+operations. [Legacy transport](https://modelcontextprotocol.io/specification/2025-11-25/basic/transports) · [Current transport](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) · [Tools](https://modelcontextprotocol.io/specification/2026-07-28/server/tools)
+
+| Requirement | Local implementation and evidence |
+| --- | --- |
+| Authenticated Cloudflare self-service | Versioned notice, explicit opt-in for either bearer type, server-derived owner and signed JTI, expiry and auth revision. Two logins and foreign evaluation identity isolated. Withdrawal, repeat opt-in, expiry, logout, invalid selection, disabled configuration and wrong ledger pin tested. |
+| Provider restrictions | Cloudflare terms, model policy and pricing reviewed on 2026-12-23. Separate consent table and DB insert fence; Gemini operator-managed grants and P6/P8 limits retained. Revision 0006 upgrades the existing ledger without rewriting stored attempt rows. |
+| Free allowance | Atomic admission against one account ledger across modes. 200-neuron reservation, conservative byte/token bounds, 9,000 neurons per rolling day plus one-minute margin in production, 1,000 in pilot. Pilot retains 24 lifetime attempts. Production retains global/per-account minute and per-account daily limits and three recent unsettled slots. Concurrent admission at the last available slot, day rollover, mode switch, interrupted requests, usage over-bound and cooldowns verified. Exhaustion continues deterministically. |
+| Permanent protections | Disposable populated cutover and restricted role tests, including direct SQL insertion with absent or wrong-session consent, withdrawal, denied Gemini insertion, denied history/ledger/quota mutation. Historical charges are preserved; no consent rows are transferred. |
+| Final integration | 36 targeted backend cases passed in 35.67 s (two upstream websockets deprecation warnings), including both real loopback MCP negotiation modes, schemas, signed-session mocked dispatch, migration/drift and distinct approvals. After the final consent transaction and older-schema compatibility changes, five targeted regressions passed in 10.27 s, including the parallel history connection check. Eight final usage and signed-session cases passed in 3.35 s, covering consistent reasoning counts, contradictory totals, charge retention and cross-mode cooldown. The earlier 39-case run passed with 34 subtests; unchanged P11-C.1 full-suite evidence below is reused. |
+| Browser and static | Four targeted Playwright cases passed in 31.6 s, including opt-in/withdrawal UI, two-stage simulated checkout and config YAML. Production build/typecheck, ESLint, Ruff and config validation passed. All six source hashes and four private report digests matched on Python 3.11.8. |
+
+See the [Workers AI contract, quota choices and activation gates](p11-c-workers-ai.md).
+The application code and templates remain local and disabled by default. No live
+model calls, permanent database writes, deployments, provider account changes,
+billing actions, source commits or publication were performed in P11-C.2. P11-B
+evidence was subsequently supplied by the owner and is recorded above.
+
+## P11-C.1 local implementation and recovery, 2026-12-23
+
+The local Workers AI adapter and its tests are in the working tree. Both test
+processes had finished when the owner requested recovery. Codex collected their
+exit status and reused the results.
+
+| Check | Observed result |
+| --- | --- |
+| Backend on disposable loopback PostgreSQL | 217 tests and 34 subtests passed in 221.25 s. Two upstream websockets deprecation warnings. |
+| Cloudflare coverage within that run | 23 cases, including signed-session MCP dispatch, malformed calls, split SSE, scoped consent and revocation, HTTP failures, cancellation, cooldowns, usage accounting, concurrent reservations and startup selection. All Cloudflare responses were mocked. |
+| Frontend | 13 Playwright tests passed in 59.2 s. TypeScript and ESLint passed. |
+| Static checks | Ruff passed after import ordering was corrected. |
+| Local permanent ledger | A read-only snapshot returned revision 0004, no 0005 control table, 26 retained attempts (19 P6, seven P8, zero Cloudflare). Local AI was disabled. |
+| Publication and hosting | Local HEAD and live GitHub main were 9563876. The latest GitHub deployment record for the backend reported success at 3a6a63b. Render health returned 200/ok and the Vercel homepage returned 200 to HEAD. These observations do not attest the running binary SHA or hosted database revision. |
+
+This phase made zero live model calls, permanent writes, cloud mutations,
+deployments or publications. No paid action was taken. Cloud account invoices
+and hosted ledger contents were not inspected. The direct Neon config was
+incomplete. Live model quality, interoperability, account headroom, operator
+review and permanent-ledger cutover remain activation gates.
+[Contract and operator requirements](p11-c-workers-ai.md)
+
+## P11-B catalog import preflight, 2026-12-23
+
+The owner authorized seeding the official catalog into the existing private Neon
+database at revision `0004`. The existing Python 3.11 environment ran the local
+dataset verifier successfully. All six original hashes and four reproduced report
+digests matched. Independent local counts were 120 restaurants, 3,000 dishes,
+seven allergen labels and 3,133 allergen links, with 25 dishes per restaurant.
+The existing importer locks the catalog tables, compares complete rows and
+commits in one transaction. Its guarded operator invocation was inspected and
+local imports verified. The approved target still requires explicit private
+direct connection settings and confirmation of the intended database; the local
+development settings are insufficient. The ignored `.env.neon` template is
+available for those settings. No Neon connection, import, migration, provider
+request or hosted discovery check has been performed yet.
+
+On resumption, the owner instructed Codex to use temporary `POSTGRES_*` settings.
+The ordinary and narrowly elevated tool processes, and the Windows user and
+machine environment scopes, had none of the six required connection fields.
+The private file remained incomplete. No connection was attempted, and no
+credential values were printed.
+
+### P11-C.2 reconciliation of existing P11-B evidence
+
+The private complete handover's `MASTER_HANDOFF.md` matched its bundled SHA-256
+manifest. It contains the earlier successful actual remote smoke JSON from the
+owner, after correcting the Render MCP origin and before catalog import. The report
+has `ok=true`, `dry_run=false`, target `https://twiggy-genie-api-3bm4.onrender.com`,
+health 297 ms and readiness 937 ms. The auto (2026-07-28) and legacy (2025-11-25)
+modes listed all eight tool schemas, had empty carts, and rejected missing
+confirmation (969 ms and 1,266 ms). Both searches returned zero matches and both
+order checks were null. This is historical successful hosted MCP discovery and
+refusal evidence; it predates the claimed P11-B catalog import. The raw report
+remains in the private handover.
+
+At P11-C.2 the owner requested recording the later successful import and remote smoke.
+The accessible earlier task record ends at missing direct credentials and the
+local handover precedes import. The checked-in preflight counts are verified local
+counts. Neither the later import receipt (target, revision, full row comparison
+and counts) nor the post-import smoke output with nonempty matches was located.
+The direct connection template remained incomplete. No new hosted evaluation
+token or order was created, and no new Neon connection or write was attempted in
+P11-C.2. The owner supplied the verified post-import counts and smoke results
+at P11-C.3, recorded at the top of this document.
+
 ## P11-A independent local audit, 2026-12-23
 
 **Source publication approved in P11-A.2. Hosted activation remains gated.**

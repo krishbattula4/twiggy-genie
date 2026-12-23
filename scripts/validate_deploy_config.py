@@ -19,6 +19,10 @@ REQUIRED_GITIGNORE_TOKENS = (
     ".cache/",
 )
 SECRET_ENV_KEYS = (
+    "CF_API_TOKEN",
+    "CF_ACCOUNT_ID",
+    "CF_REVIEW_ACCOUNT_ID",
+    "PROVIDER_LEDGER_ID",
     "POSTGRES_PASSWORD",
     "JWT_SECRET",
     "GEMINI_API_KEY",
@@ -53,6 +57,13 @@ def _check_render(errors: list[str], warnings: list[str]) -> None:
             errors.append(f"render.yaml: {message}")
     if re.search(r"key:\s*AI_ENABLED\s*\n\s*value:\s*[\"']?true", text, re.IGNORECASE):
         errors.append("render.yaml: AI_ENABLED must default to false")
+    for key, value in (
+        ("AI_PROVIDER", "cloudflare"),
+        ("CF_QUOTA_MODE", "production"),
+        ("CF_FREE_ACCOUNT_REVIEWED", "false"),
+    ):
+        if not re.search(rf"key:\s*{key}\s*\n\s*value:\s*[\"']?{value}[\"']?\s*$", text, re.M):
+            errors.append(f"render.yaml: expected {key}={value}")
     if re.search(r"key:\s*GEMINI_API_KEY\s*\n\s*value:\s*\S+", text):
         errors.append("render.yaml: GEMINI_API_KEY must never have a literal value")
     for key in SECRET_ENV_KEYS:
@@ -142,6 +153,8 @@ def _check_env_template(errors: list[str]) -> None:
             errors.append(f".env.deploy.example:{lineno}: {key} must be blank in template")
         if key == "AI_ENABLED" and val.lower() != "false":
             errors.append(f".env.deploy.example:{lineno}: AI_ENABLED must default to false")
+        if key == "CF_FREE_ACCOUNT_REVIEWED" and val.lower() != "false":
+            errors.append(f".env.deploy.example:{lineno}: account review must default to false")
 
 
 def _check_gitignore(errors: list[str]) -> None:

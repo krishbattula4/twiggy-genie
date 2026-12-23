@@ -181,6 +181,11 @@ class Controller:
                     ),
                     names,
                 )
+            except store.CloudflareExhausted:
+                await self.emit(
+                    "assistant_delta", text="Cloudflare limit reached. Continuing in local mode."
+                )
+                proposal = None
             except store.LocalOnly:
                 # No provider attempt was made; retain the parsed deterministic operation.
                 proposal = None

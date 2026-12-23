@@ -4,15 +4,40 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4, uuid5
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from ..models import Attempt, Conversation, GenieRequest, ProviderLedger
+from .eligibility import (
+    CF_INPUT_TOKEN_BOUND,
+    CF_MODEL,
+    CF_OUTPUT_TOKEN_BOUND,
+    CF_PRODUCTION_SCOPE,
+    CF_SCOPE,
+    cf_scope,
+    permitted,
+)
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 # Untagged historical rows remain P6; neither allowance can borrow from the other.
 BUDGET_CAPS = {"p6": 40, "p8-evaluation-v1": 24}
+CF_INPUT_RATE = 18182
+CF_OUTPUT_RATE = 27273
+
+
+def neurons(input_tokens, output_tokens):
+    return (input_tokens * CF_INPUT_RATE + output_tokens * CF_OUTPUT_RATE + 999999) // 1000000
+
+
+# Retain the original pilot's 200-neuron floor, including after mode switches.
+CF_RESERVATION = max(200, neurons(CF_INPUT_TOKEN_BOUND, CF_OUTPUT_TOKEN_BOUND))
+
+
+def cf_neurons(row):
+    # Published neuron prices per million tokens. Round up; never refund the reservation.
+    measured = neurons(row.result.get("input", 0), row.result.get("output", 0))
+    return max(CF_RESERVATION, measured)
 
 
 def budget_scope(row):
@@ -25,6 +50,46 @@ class Busy(Exception):
 
 class Quota(Exception):
     pass
+
+
+class CloudflareExhausted(Quota):
+    """The local MCP controller may continue without a provider proposal."""
+
+
+def cf_budget(db, scope, owner, now):
+    model_rows = select(Attempt).where(Attempt.model == CF_MODEL)
+    pilot = scope == CF_SCOPE
+    # Keep recent pilot and production charges together across mode switches.
+    # Include a minute of dispatch slack at the day boundary (15s transport timeout).
+    start = now - timedelta(days=1, minutes=1)
+    daily = db.scalars(model_rows.where(Attempt.created_at > start)).all()
+    recent = [r for r in daily if r.created_at > now - timedelta(minutes=1)]
+    if db.scalar(model_rows.with_only_columns(Attempt.id).where(Attempt.retry_at > now).limit(1)):
+        raise CloudflareExhausted
+    if pilot:
+        pilot_count = db.scalar(
+            model_rows.with_only_columns(func.count(Attempt.id)).where(
+                Attempt.result["budget_scope"].astext == CF_SCOPE
+            )
+        )
+        if pilot_count >= 24:
+            raise CloudflareExhausted
+    minute_limit, daily_neurons = (2, 1000) if pilot else (6, 9000)
+    charged = sum(cf_neurons(r) for r in daily)
+    if len(recent) >= minute_limit or charged + CF_RESERVATION > daily_neurons:
+        raise CloudflareExhausted
+    if sum("outcome" not in r.result for r in recent) >= 3:
+        raise CloudflareExhausted
+    # Opaque daily account buckets prevent a fresh login from resetting its limits.
+    # Include every UTC date intersecting the rolling window.
+    today = now.astimezone(UTC).date()
+    buckets = [str(uuid5(owner, f"cf:{today - timedelta(days=i)}")) for i in range(3)]
+    if not pilot and (
+        sum(r.result.get("budget_run") in buckets for r in recent) >= 2
+        or sum(r.result.get("budget_run") in buckets for r in daily) >= 12
+    ):
+        raise CloudflareExhausted
+    return buckets[0]
 
 
 class LocalOnly(Exception):
@@ -96,18 +161,27 @@ def reserve(
     owner=None,
     token_id=None,
 ):
-    if scope not in BUDGET_CAPS or type(tokens) is not int or not 1 <= tokens <= 200000:
+    cloudflare = scope in (CF_SCOPE, CF_PRODUCTION_SCOPE)
+    if cloudflare != (model == CF_MODEL) or (
+        cloudflare and (tokens != CF_INPUT_TOKEN_BOUND or scope != cf_scope())
+    ):
+        raise Quota
+    if (not cloudflare and scope not in BUDGET_CAPS) or type(tokens) is not int:
+        raise Quota
+    if not 1 <= tokens <= 200000:
         raise Quota
     with Session(engine) as db, db.begin():
+        if cloudflare:
+            db.execute(text("SET LOCAL lock_timeout = '5s'"))
+            db.execute(text("SET LOCAL statement_timeout = '10s'"))
         db.execute(text("SELECT pg_advisory_xact_lock(6781306)"))
-        now = now or datetime.now(UTC)
+        now = now or db.scalar(select(func.clock_timestamp()))
         ledger = db.get(ProviderLedger, 1)
-        from .eligibility import permitted
 
         if (
             not ledger
             or not ledger.accepts_provider(ledger_id)
-            or not permitted(db, owner, token_id)
+            or not permitted(db, owner, token_id, cloudflare=cloudflare)
         ):
             raise LocalOnly
         db.execute(
@@ -119,18 +193,23 @@ def reserve(
         )
         # Client request IDs are unique within a conversation, not globally.
         request_id = uuid5(owner, str(request_id))
-        midnight = now.astimezone(PACIFIC).replace(hour=0, minute=0, second=0, microsecond=0)
-        rows = db.scalars(select(Attempt)).all()
-        recent = [x for x in rows if x.created_at > now - timedelta(minutes=1)]
-        if (
-            any(x.request_id == request_id for x in rows)
-            or sum(budget_scope(x) == scope for x in rows) >= BUDGET_CAPS[scope]
-            or len(recent) >= 12
-            or sum(x.created_at >= midnight for x in rows) >= 400
-            or sum(max(x.reserved, x.result.get("input") or 0) for x in recent) + tokens > 200000
-            or any(x.retry_at and x.retry_at > now for x in rows)
-        ):
+        if db.scalar(select(Attempt.id).where(Attempt.request_id == request_id).limit(1)):
             raise Quota
+        if cloudflare:
+            run_id = cf_budget(db, scope, owner, now)
+        else:
+            midnight = now.astimezone(PACIFIC).replace(hour=0, minute=0, second=0, microsecond=0)
+            rows = db.scalars(select(Attempt).where(Attempt.model != CF_MODEL)).all()
+            recent = [x for x in rows if x.created_at > now - timedelta(minutes=1)]
+            if (
+                any(x.retry_at and x.retry_at > now for x in rows)
+                or sum(budget_scope(x) == scope for x in rows) >= BUDGET_CAPS[scope]
+                or len(recent) >= 12
+                or sum(x.created_at >= midnight for x in rows) >= 400
+                or sum(max(x.reserved, x.result.get("input") or 0) for x in recent) + tokens
+                > 200000
+            ):
+                raise Quota
         key = uuid4()
         db.add(
             Attempt(

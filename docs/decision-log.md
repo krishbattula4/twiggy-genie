@@ -1,5 +1,23 @@
 # Decision log
 
+## P11-C.2 - 2026-12-23
+
+Human direction: resolve individual Cloudflare operator grants and pilot quotas
+locally before publication. Keep provider restrictions, signed identity,
+revocation, privacy and the permanent ledger intact. Record actual prior import
+and smoke evidence. No hosted changes or model requests were authorized.
+Engineering decisions: a separate versioned, expiring signed-session consent
+table with a database admission fence avoids changing the operator-managed Gemini
+grant semantics. The existing account-wide lock, bounded request projection,
+permanent reservation and receipt remain authoritative. Production reserves
+200 neurons per attempt within 9,000 neurons per rolling day plus dispatch
+margin, allows six account-wide attempts per minute with at most three recent
+unsettled reservations, and limits each authenticated owner to two/minute and
+twelve/day across logins. Pilot remains at its 1,000-neuron daily and 24-attempt
+lifetime caps; modes share daily accounting. Exhaustion falls back to the existing
+deterministic commerce controller. [Terms and activation](p11-c-workers-ai.md) ·
+[Observed results and evidence gaps](requirements-checklist.md#p11-c2-local-release-blocker-fixes-2026-12-23).
+
 ## P11-A - 2026-12-22
 
 Human direction: explicitly authorize hosted Gemini readiness preparation locally;

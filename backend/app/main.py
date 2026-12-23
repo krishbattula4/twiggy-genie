@@ -18,6 +18,7 @@ from .commerce_api import commerce, conflict_response
 from .config import DatabaseSettings, load_local, signing_key
 from .db import build_engine
 from .genie.api import router as genie
+from .genie.cloudflare import WorkersAI
 from .genie.provider import Gemini
 from .mcp_transport import Endpoint, check_body, manager
 from .p9.api import router as groups
@@ -36,9 +37,13 @@ async def lifespan(app: FastAPI):
         app.state.mcp = manager()
         app.state.origin = os.getenv("MCP_ORIGIN", "http://127.0.0.1:8000").lower()
         app.state.slots = asyncio.Semaphore(3)
-        app.state.provider = (
-            Gemini(app.state.engine) if os.getenv("AI_ENABLED", "false").lower() == "true" else None
-        )
+        app.state.provider = None
+        if os.getenv("AI_ENABLED", "false").lower() == "true":
+            provider = {"gemini": Gemini, "cloudflare": WorkersAI}.get(
+                os.getenv("AI_PROVIDER", "gemini")
+            )
+            if provider:
+                app.state.provider = provider(app.state.engine)
         async with app.state.mcp.run():
             yield
     finally:
@@ -144,7 +149,7 @@ async def database_error(_: Request, __: SQLAlchemyError):
 
 @app.get("/api/ready")
 def ready(db: DB):
-    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0005":
+    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0006":
         raise HTTPException(503)
     return {"status": "ready"}
 

@@ -1,5 +1,76 @@
 # AI assistance and provider limits
 
+## P11-C.3, 2026-12-23
+
+The owner verified the hosted Neon revision 0004, 120 restaurants, 3,000 dishes,
+7 allergens, 3,133 links and zero provider attempts. The owner also verified
+both remote MCP protocols, eight tools, 19 search matches each, missing
+confirmation refusal and health/readiness timings of 297/266 ms. Codex used these
+as owner-verified observations without repeating the hosted database or smoke
+operations. The owner authorized a source commit and push of the completed
+P11-C.1/C.2 work after review, with AI disabled and all migrations, ledger
+transfers, live inference, deployments and paid actions deferred.
+
+## P11-C.2, 2026-12-23
+
+The owner authorized local completion of Cloudflare consent and production quota
+release fixes, requested conservative atomic accounting and targeted regressions,
+and prohibited live inference, permanent writes, cloud actions and publication.
+Codex reviewed official terms, pricing, endpoint and MCP documentation and the
+verified dataset brief, implemented server- and database-enforced session consent,
+updated migration 0006 and the disabled deployment templates, and selected a
+200-neuron permanent reservation floor with a shared rolling production allowance
+of 9,000 neurons, existing pilot caps and per-account/rate/concurrency constraints.
+The browser opt-in notice and withdrawal use only authenticated HTTP requests.
+The first targeted run passed 39 tests and 34 subtests after fixing Ruff import
+ordering and line length issues. A later targeted run passed 36 cases including
+usage anomalies, populated cutover, runtime role denials, transport negotiation
+and approval boundaries. Four targeted browser cases passed. The final five-case
+run passed after rechecking identity at opt-in and keeping deterministic mode
+available for databases awaiting revision 0006. Eight additional targeted mock
+cases passed after validating optional total and reasoning token metadata and
+conservatively retaining conflicting counts. The sandbox could
+not launch the venv interpreter directly; narrowly authorized executions used the
+existing Python 3.11.8 runtime and disposable loopback PostgreSQL only.
+
+The private handover supplied historical successful remote discovery and
+missing-confirmation refusal with empty search results. Its manifest matched.
+Codex could not verify the claimed subsequent P11-B Neon import or the later
+remote smoke from the available receipts. The evidence record distinguishes this
+from verified local source and catalog counts. No new inference, permanent writes,
+cloud mutations, billing changes, deployment, commit or push occurred.
+
+## P11-C.1, 2026-12-23
+
+The owner authorized local implementation with mocked inference and later
+requested read-only deployment and ledger inspection. Codex reviewed Cloudflare
+and model-publisher documentation, implemented the server adapter, and reused
+the MCP controller, bounded input projection and revision 0005 admission fence.
+Engineering selected a session-specific provider grant and a conservative pilot
+allowance of 200 reserved Neurons per attempt, 1,000 per rolling day, two
+attempts per minute and 24 lifetime. No dependencies were added. Ruff flagged
+import ordering, which was corrected. The first 17-case focused suite passed;
+additional tests brought Cloudflare coverage to 23 cases in the full run.
+On recovery Codex collected the completed test results and checked aggregate
+local ledger counts and public deployment metadata. The initial GitHub homepage
+query had a quoting error; the corrected read-only query located the frontend.
+No provider inference or activation was authorized or performed. See the
+[verification record](requirements-checklist.md).
+
+## P11-B catalog import preflight, 2026-12-23
+
+The owner explicitly authorized import of the official catalog into the existing
+private Neon database, preserving revision `0004`, with no deployment or model
+activity. Codex verified the six source hashes and four reproduced report digests,
+reviewed the transactional seed function and prepared a guarded invocation without
+changing the importer. An initial local import-path check failed before connection;
+the module path was corrected and the imports passed. The required direct Neon
+credentials were absent from the operator environment, so no database was contacted.
+An ignored blank credential template was created for private owner input.
+On resumption, the owner directed use of temporary environment variables. The
+tool process and scoped owner process could not see them, so the connection
+gate remains blocked pending a private handoff.
+
 ## P11-A local readiness - 2026-12-22
 
 Human direction: prepare hosted Gemini readiness locally, keep AI disabled, make

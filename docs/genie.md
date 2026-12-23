@@ -16,6 +16,11 @@ PLACING calls the MCP placement tool. Above ₹2,000 its challenge moves the tur
 
 ## Provider, privacy and usage
 
+The local P11-C.2 build also supports server selection of Cloudflare Workers AI.
+It uses the same controller, authenticated session opt-in and shared pilot/production
+quota accounting, with deterministic continuation at Cloudflare exhaustion. See the
+[Workers AI contract, migration and activation requirements](p11-c-workers-ai.md).
+
 P11-A supersedes the activation instructions below: see [hosted readiness](p11-a-readiness.md).
 The real adapter projects ordered request words and coarse prior-turn references onto a finite grammar and requires expiring operator eligibility
 plus one pinned, transferred permanent ledger. Unknown/ineligible requests use

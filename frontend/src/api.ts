@@ -140,6 +140,7 @@ export const formatEta = (value?: Estimate | null) =>
 
 export function account(path: '/auth/logout', method: 'POST', token: string): Promise<void>
 export function account<T>(path: '/genie', method: 'GET' | 'DELETE', token: string, body?: object): Promise<T>
+export function account<T>(path: '/genie/cloudflare-consent', method: 'PUT' | 'DELETE', token: string, body?: object): Promise<T>
 export function account<T>(
   path:
     | '/auth/register'

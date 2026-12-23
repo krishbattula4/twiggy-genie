@@ -2,7 +2,7 @@
 
 India AI Open 2026 · Sitanshu · P8
 
-Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. This tree expects schema revision 0005. AI_ENABLED defaults to false. See the [P6 Genie guide](docs/genie.md) for examples, privacy, setup and verification, and [P11-A readiness](docs/p11-a-readiness.md) for the manual permanent-ledger cutover and eligibility gates. No model traffic or deployment is enabled by these migrations.
+Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. This tree expects schema revision 0006. AI_ENABLED defaults to false. See the [Genie guide](docs/genie.md), [P11-A ledger readiness](docs/p11-a-readiness.md) and [P11-C.2 Workers AI consent and limits](docs/p11-c-workers-ai.md) for configuration, optional assistance and verification. No model traffic or deployment is enabled by these migrations.
 
 The [P6-R verification record](docs/requirements-checklist.md#p6-r-verification) covers live Gemini function calls, atomic substitutions and both approval paths. Developer smoke runs use a disposable synthetic catalog and the persistent project quota ledger.
 

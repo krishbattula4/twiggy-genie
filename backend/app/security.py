@@ -121,6 +121,7 @@ def principal(request: Request, db: DB) -> User:
     ):
         raise unauthorized()
     request.state.token_id = token_id
+    request.state.token_expiry = datetime.fromtimestamp(claims["exp"], UTC)
     return user
 
 

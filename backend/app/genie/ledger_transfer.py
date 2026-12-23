@@ -11,7 +11,7 @@ from uuid import UUID
 
 from sqlalchemy import Text, cast, select, text, update
 
-from ..models import Attempt, ProviderEligibility, ProviderLedger
+from ..models import Attempt, CloudflareConsent, ProviderEligibility, ProviderLedger
 
 LOCK = 6781306
 RECEIPT = ("transfer_id", "snapshot_digest", "snapshot_count", "frozen_at")
@@ -26,6 +26,13 @@ def lock(conn):
     conn.execute(text("SET LOCAL statement_timeout = '30s'"))
     conn.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": LOCK})
     conn.execute(text("LOCK TABLE provider_attempts IN ACCESS EXCLUSIVE MODE"))
+
+
+def require_empty_grants(conn):
+    conn.execute(text("LOCK TABLE provider_eligibility, cloudflare_session_consents IN SHARE MODE"))
+    for grants in (ProviderEligibility, CloudflareConsent):
+        if conn.scalar(select(grants.user_id).limit(1)):
+            raise TransferBlocked
 
 
 def control(conn):
@@ -145,12 +152,14 @@ def copy(source, destination, transfer_id: UUID):
                 return target
             if target["state"] != "unconfigured" or snapshot(dst)[0]:
                 raise TransferBlocked
-            dst.execute(text("LOCK TABLE provider_eligibility IN SHARE MODE"))
-            if dst.scalar(select(ProviderEligibility.user_id).limit(1)):
-                raise TransferBlocked
+            require_empty_grants(dst)
             # Transient active state is invisible outside this transaction. The DB trigger
             # permits this operator insert without a session-level bypass available to clients.
-            dst.execute(update(ProviderLedger).where(ProviderLedger.id == 1).values(state="active"))
+            dst.execute(
+                update(ProviderLedger)
+                .where(ProviderLedger.id == 1)
+                .values(state="active", transfer_id=transfer_id)
+            )
             if rows:
                 dst.execute(
                     text("""
@@ -196,8 +205,6 @@ def activate(source, destination, transfer_id: UUID):
                 return target
             if actual != rows or digest != original["snapshot_digest"]:
                 raise TransferBlocked
-            dst.execute(text("LOCK TABLE provider_eligibility IN SHARE MODE"))
-            if dst.scalar(select(ProviderEligibility.user_id).limit(1)):
-                raise TransferBlocked
+            require_empty_grants(dst)
             dst.execute(update(ProviderLedger).where(ProviderLedger.id == 1).values(state="active"))
             return control(dst)

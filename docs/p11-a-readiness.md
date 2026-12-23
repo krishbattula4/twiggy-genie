@@ -137,8 +137,9 @@ Do not run these steps during P11-A preparation. Do not activate with pending te
 3. With AI disabled everywhere and all old writers drained/revoked as above, back
    up the permanent source privately. Obtain separate authorization for transferring
    usage metadata to Neon; this procedure transfers **no catalog or user grants**.
-   Use an operator role distinct from runtime. Apply Alembic through `0005` to the
-   source and approved empty target (target via direct host, `PGSSLMODE=verify-full`).
+   Use an operator role distinct from runtime. Apply Alembic through `0006` for
+   P11-C.2, including revision `0005`, to the source and approved empty target
+   (target via direct host, `PGSSLMODE=verify-full`).
    Run `current` and `check` on each. The P10 `0004` expectation is superseded.
 4. In an operator shell set `AI_ENABLED=false`. Supply **all** of these variables
    privately (no credentials on command lines or in chat):
@@ -182,7 +183,9 @@ Do not run these steps during P11-A preparation. Do not activate with pending te
    In addition to reviewed commerce grants, it needs SELECT on `provider_ledger`
    and `provider_eligibility`. Grant SELECT and INSERT on `provider_attempts` and
    UPDATE only on its `result` and `retry_at` columns. Give the runtime no privileges
-   on `provider_retained_attempts`. Check for broader inherited and PUBLIC grants
+   on `provider_retained_attempts`. P11-C.2 needs SELECT, INSERT and DELETE on
+   `cloudflare_session_consents` for the separately scoped authenticated
+   Cloudflare service. See [Cloudflare activation](p11-c-workers-ai.md). Check for broader inherited and PUBLIC grants
    using the actual runtime credentials.
    Revoke ledger metadata/eligibility writes, attempt DELETE/TRUNCATE, schema CREATE,
    migration and database-creation privileges. Test actual role denials, including

@@ -40,6 +40,8 @@ type State = {
   session: string
   revision: number
   ai: boolean
+  cloudflare_offer?: boolean
+  cloudflare_consented?: boolean
   busy: boolean
   history: HistoryRecord[]
   cards: Page['matches']
@@ -126,6 +128,24 @@ export function Genie({
   historyCallbackRef.current = onHistoryChange
 
   const load = () => account<State>('/genie', 'GET', token)
+
+  async function changeConsent() {
+    if (!data || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      if (data.cloudflare_consented) {
+        await account('/genie/cloudflare-consent', 'DELETE', token)
+      } else {
+        await account('/genie/cloudflare-consent', 'PUT', token, { accepted: true, notice: 'workers-ai-v1' })
+      }
+      setData(await load())
+    } catch {
+      setError('Could not verify your AI preference. Refresh to check its status.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   useEffect(() => {
     let active = true
@@ -349,7 +369,7 @@ export function Genie({
               <h1 className="genie-heading">Genie</h1>
               <span className={`mode-dot-label ${data?.ai ? 'is-ai' : ''}`}>
                 <i aria-hidden="true" />
-                <span>{data?.ai ? 'Gemini' : 'Local'}</span>
+                <span>{data?.ai ? 'AI-assisted' : 'Local'}</span>
               </span>
             </div>
           </div>
@@ -391,6 +411,15 @@ export function Genie({
 
       <div className="conversation" ref={transcript} aria-live="polite">
         <div className="conversation-inner">
+          {(data?.cloudflare_offer || data?.cloudflare_consented) && (
+            <section aria-label="Optional Cloudflare AI" className="review-card">
+              <p>For this login, Genie can send selected ordering words and tool choices to Cloudflare Workers AI for a suggestion. Your full message, cart, account details and approvals stay here. You can withdraw consent for future turns at any time.</p>
+              <p>Cloudflare may screen requests for abuse and retain operational metrics. By enabling AI, you agree to use it for lawful simulated ordering and follow Cloudflare’s <a href="https://www.cloudflare.com/service-specific-terms-other-terms/#cloudflare-ai-services-acceptable-use-policy">AI acceptable-use and transparency requirements</a>. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/">Data handling</a></p>
+              <button type="button" className="btn-soft" disabled={busy} onClick={() => void changeConsent()}>
+                {data.cloudflare_consented ? 'Withdraw Cloudflare consent' : 'Allow Cloudflare AI for this login'}
+              </button>
+            </section>
+          )}
           {!data?.history.length && !events.length && (
             <div className="chat-welcome">
               <GenieMascot size={68} mood="happy" framed />

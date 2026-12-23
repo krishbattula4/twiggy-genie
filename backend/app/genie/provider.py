@@ -165,6 +165,29 @@ def retry_at(headers, status):
         return datetime.now(UTC) + timedelta(minutes=1)
 
 
+def provider_input(tokens, names, context):
+    # Accept only finite grammar symbols and bounded nonpersonal state, never raw messages.
+    if (
+        type(tokens) is not tuple
+        or not 1 <= len(tokens) <= 70
+        or any(
+            type(word) is not str or word not in VOCAB | {"NUMBER", "ITEM"} for word in tokens
+        )
+        or not names
+        or any(name not in DESCRIPTIONS for name in names)
+    ):
+        raise ValueError
+    prefix = format_context(context)
+    words = [word for word in tokens if word in REQUEST_WORDS]
+    if not words and context and context.get("pending") in {"dish", "line", "swap", "quantity"}:
+        if len(tokens) == 1 and tokens[0] in {"NUMBER", "one", "two", "three", "ek", "do"}:
+            words = ["number"]
+    if not words:
+        raise store.LocalOnly
+    grammar = prefix + "Request: " + " ".join(words)
+    return grammar, sorted(set(names))
+
+
 class Gemini:
     def __init__(self, engine, *, budget_scope="p6", budget_run=None, owner=None, token_id=None):
         if budget_scope not in store.BUDGET_CAPS:
@@ -203,26 +226,7 @@ class Gemini:
     async def propose(
         self, tokens: tuple[str, ...], names, request_id, metrics, context: dict | None = None
     ):
-        # Accept only finite grammar symbols and bounded nonpersonal state, never raw messages.
-        if (
-            type(tokens) is not tuple
-            or not 1 <= len(tokens) <= 70
-            or any(
-                type(word) is not str or word not in VOCAB | {"NUMBER", "ITEM"} for word in tokens
-            )
-            or not names
-            or any(name not in DESCRIPTIONS for name in names)
-        ):
-            raise ValueError
-        prefix = format_context(context)
-        words = [word for word in tokens if word in REQUEST_WORDS]
-        if not words and context and context.get("pending") in {"dish", "line", "swap", "quantity"}:
-            if len(tokens) == 1 and tokens[0] in {"NUMBER", "one", "two", "three", "ek", "do"}:
-                words = ["number"]
-        if not words:
-            raise store.LocalOnly
-        grammar = prefix + "Request: " + " ".join(words)
-        names = sorted(set(names))
+        grammar, names = provider_input(tokens, names, context)
         try:
             ledger_id = UUID(os.getenv("PROVIDER_LEDGER_ID", ""))
         except ValueError:

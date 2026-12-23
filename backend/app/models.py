@@ -66,6 +66,10 @@ class GenieRequest(Base):
 
 class Attempt(Resource, Base):
     __tablename__ = "provider_attempts"
+    __table_args__ = (
+        sa.Index("provider_attempt_model_time", "model", "created_at"),
+        sa.Index("provider_attempt_request", "request_id"),
+    )
     request_id: Mapped[UUID]
     model: Mapped[str] = mapped_column(sa.Text)
     reserved: Mapped[int]
@@ -106,6 +110,18 @@ class ProviderLedger(Base):
             and self.snapshot_count > 0
             and self.snapshot_digest
         )
+
+
+class CloudflareConsent(Base):
+    __tablename__ = "cloudflare_session_consents"
+    user_id: Mapped[UUID] = mapped_column(
+        sa.ForeignKey("users.id", ondelete="CASCADE"), primary_key=True
+    )
+    token_id: Mapped[UUID] = mapped_column(primary_key=True)
+    auth_version: Mapped[int]
+    notice: Mapped[str] = mapped_column(sa.Text)
+    accepted_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
 
 
 class ProviderEligibility(Base):

@@ -159,7 +159,7 @@ function SidebarNav({
               <History aria-hidden size={13} />
               <span>Recent turns</span>
             </h2>
-            <span className="sidebar-mode-note">{ai ? 'Gemini' : 'Local'}</span>
+            <span className="sidebar-mode-note">{ai ? 'AI-assisted' : 'Local'}</span>
           </div>
           <ul className="history-list">
             {[...history].reverse().slice(0, 6).map(item => (
@@ -697,6 +697,7 @@ export function Shop({
 
         <div className="center-column">
           <Genie
+            key={token}
             token={token}
             cart={cart}
             contextVersion={`${profile.version}:${addressRefresh}`}
