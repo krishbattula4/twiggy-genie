@@ -1,5 +1,21 @@
 # Decision log
 
+## P11-A - 2026-12-22
+
+Human direction: explicitly authorize hosted Gemini readiness preparation locally;
+keep AI disabled, preserve MCP/safety, make no model calls or cloud writes, upgrade
+no dependencies, commit/push nothing and stop for approval. This is preparation,
+not release approval. Engineering decisions: use monotonic freeze/copy/stage/activate
+instead of pretending two independent databases share an atomic commit; bind the
+irreversible source fence to one destination identity; retain every original attempt
+column and compare receipts on retry; leave failures unavailable rather than thaw
+or merge. Require externally verified restricted adult India users, expiring private
+operator grants and server review; uncertain eligibility remains deterministic.
+Remove all conversation-derived provider content in favor of fixed operation phrases.
+The new prompt needs separate quality validation. Runtime tables/roles, audience
+controls, provider account checks and cloud execution remain manual approval gates.
+See [P11-A runbook and limits](p11-a-readiness.md).
+
 ## P6-R
 
 Use one transactional substitution in the shared cart service. A ₹100 to ₹200 swap under a ₹250 limit proved the intermediate-basket check could reject an affordable order. Preserve the original add fingerprint for older retry keys. Keep the 15-second cancellation policy and provide immediate receipt actions.
@@ -59,3 +75,15 @@ Keep impossible or unexercised official cases incomplete, even when safely handl
 ## Hosted frontend recovery · 2026-12-22
 
 Keep signed-out pages at a minimum viewport height with natural document scrolling as registration grows. Restrict fixed-height clipping to the existing signed-in workspace. Footer content remains interactive and in normal flow; no pointer-event workaround or branding change.
+
+## Independent P11-A audit, 2026-12-23
+
+The owner authorized local audit, repairs and scoped execution of the existing
+Python runtime with disposable databases. Codex selected session-bound grants,
+immutable imported attempts, column-level settlement permissions and a bounded
+ordering vocabulary with coarse conversational references. These choices await
+owner review at the close of that audit.
+
+For P11-A.2 the owner approved publishing the audited source to `main` and
+reusing its completed regressions. Permanent migration, ledger transfer,
+provider traffic and deployment remain separate decisions.

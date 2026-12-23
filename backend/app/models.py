@@ -73,6 +73,55 @@ class Attempt(Resource, Base):
     retry_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
 
 
+class RetainedAttempt(Base):
+    __tablename__ = "provider_retained_attempts"
+    id: Mapped[UUID] = mapped_column(sa.ForeignKey("provider_attempts.id"), primary_key=True)
+
+
+class ProviderLedger(Base):
+    __tablename__ = "provider_ledger"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    instance_id: Mapped[UUID]
+    lineage_id: Mapped[UUID]
+    state: Mapped[str] = mapped_column(sa.Text)
+    transfer_id: Mapped[UUID | None]
+    destination_id: Mapped[UUID | None]
+    source_id: Mapped[UUID | None]
+    snapshot_digest: Mapped[str | None] = mapped_column(sa.Text)
+    snapshot_count: Mapped[int | None]
+    frozen_at: Mapped[datetime | None] = mapped_column(sa.DateTime(timezone=True))
+    __table_args__ = (
+        sa.CheckConstraint("id = 1"),
+        sa.CheckConstraint("state IN ('unconfigured','active','frozen','staged')"),
+    )
+
+    def accepts_provider(self, pin):
+        return bool(
+            self.state == "active"
+            and self.instance_id == pin
+            and self.source_id
+            and self.transfer_id
+            and self.frozen_at
+            and self.snapshot_count
+            and self.snapshot_count > 0
+            and self.snapshot_digest
+        )
+
+
+class ProviderEligibility(Base):
+    # Operator-managed in the permanent ledger, never supplied by a chat/MCP client.
+    __tablename__ = "provider_eligibility"
+    user_id: Mapped[UUID] = mapped_column(primary_key=True)
+    token_id: Mapped[UUID]
+    adult_verified: Mapped[bool]
+    country: Mapped[str] = mapped_column(sa.Text)
+    unpaid_consent: Mapped[bool]
+    verified_at: Mapped[datetime] = mapped_column(
+        sa.DateTime(timezone=True), server_default=sa.text("CURRENT_TIMESTAMP")
+    )
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+
+
 class Profile(Base):
     __tablename__ = "user_profiles"
     user_id: Mapped[UUID] = mapped_column(sa.ForeignKey("users.id"), primary_key=True)

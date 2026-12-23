@@ -46,6 +46,8 @@ def smoke(suite):
         with running() as http:
             app.state.provider = Gemini(ledger)
             demo = Scenario(http, issue(http, budget=2500 if suite == "extended" else 1500))
+            if not demo.read()["ai"]:
+                raise SystemExit("Smoke identity is in local mode; no provider test performed.")
             steps = (
                 ["show vegetarian food"]
                 if suite == "connect"

@@ -10,7 +10,9 @@ from __future__ import annotations
 import argparse
 import json
 import os
+from functools import partial
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
@@ -90,10 +92,17 @@ class BoundedProvider:
         self.delegate, self.maximum, self.calls = delegate, maximum, 0
 
     async def propose(self, *args, **kwargs):
+        return await self._call(self.delegate, *args, **kwargs)
+
+    def for_user(self, owner, token_id):
+        bound = self.delegate.for_user(owner, token_id)
+        return SimpleNamespace(available=bound.available, propose=partial(self._call, bound))
+
+    async def _call(self, delegate, *args, **kwargs):
         if self.calls >= self.maximum:
             raise Quota
         self.calls += 1
-        return await self.delegate.propose(*args, **kwargs)
+        return await delegate.propose(*args, **kwargs)
 
 
 def run_evaluation(
@@ -196,6 +205,13 @@ def run_evaluation(
                             )
                         )
                         observation.apply(results[-1])
+                        if mode == "live_gemini" and results[-1].provider_attempts == 0:
+                            if results[-1].status == "pass":
+                                results[-1].status = "incomplete"
+                                results[-1].task_success = None
+                                results[-1].reason = "no_provider_attempt"
+                            notes.append("Stopped live evaluation without a provider attempt.")
+                            break
                         if mode == "live_gemini" and (
                             results[-1].status == "error"
                             or results[-1].reason.startswith("turn_error:")

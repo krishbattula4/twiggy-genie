@@ -5,7 +5,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, text
 from sqlalchemy.orm import Session
 
 from app.genie import store
@@ -39,11 +39,22 @@ def test_numeric_spice_is_never_quantity():
     assert named.quantity is None and not named.filters
 
 
-def test_p8_budget_separate_atomic_and_preserves_p6(engine):
+def test_p8_budget_separate_atomic_and_preserves_p6(engine, authorize):
+    authorized = authorize(engine)
     now = datetime(2026, 12, 22, 10, tzinfo=UTC)
     historical = [uuid4() for _ in range(40)]
     added = []
     with engine.begin() as c:
+        c.execute(
+            text(
+                "SELECT set_config('twiggy.provider_ledger',:pin,true), "
+                "set_config('twiggy.provider_owner',:uid,true)"
+            ),
+            {
+                "pin": str(authorized.keywords["ledger_id"]),
+                "uid": f"{authorized.keywords['owner']}:{authorized.keywords['token_id']}",
+            },
+        )
         c.execute(
             Attempt.__table__.insert(),
             [
@@ -60,11 +71,10 @@ def test_p8_budget_separate_atomic_and_preserves_p6(engine):
         )
     try:
         with pytest.raises(store.Quota):
-            store.reserve(engine, uuid4(), "fake", 8192, now)
+            authorized(uuid4(), "fake", 8192, now)
         for i in range(24):
             added.append(
-                store.reserve(
-                    engine,
+                authorized(
                     uuid4(),
                     "fake",
                     8192,
@@ -73,9 +83,7 @@ def test_p8_budget_separate_atomic_and_preserves_p6(engine):
                 )
             )
         with pytest.raises(store.Quota):
-            store.reserve(
-                engine, uuid4(), "fake", 8192, now + timedelta(hours=2), scope="p8-evaluation-v1"
-            )
+            authorized(uuid4(), "fake", 8192, now + timedelta(hours=2), scope="p8-evaluation-v1")
         store.settle(engine, added[0], {"outcome": "ok", "budget_scope": "p6"}, None)
         with Session(engine) as db:
             assert db.get(Attempt, added[0]).result["budget_scope"] == "p8-evaluation-v1"
@@ -86,18 +94,17 @@ def test_p8_budget_separate_atomic_and_preserves_p6(engine):
             c.execute(delete(Attempt).where(Attempt.id.in_(historical + added)))
 
 
-def test_global_rate_limit_shared_between_budgets(engine):
+def test_global_rate_limit_shared_between_budgets(engine, authorize):
+    authorized = authorize(engine)
     now = datetime(2026, 12, 23, 10, tzinfo=UTC)
     added = []
     try:
         for i in range(12):
             added.append(
-                store.reserve(
-                    engine, uuid4(), "fake", 8192, now, scope="p6" if i % 2 else "p8-evaluation-v1"
-                )
+                authorized(uuid4(), "fake", 8192, now, scope="p6" if i % 2 else "p8-evaluation-v1")
             )
         with pytest.raises(store.Quota):
-            store.reserve(engine, uuid4(), "fake", 8192, now, scope="p8-evaluation-v1")
+            authorized(uuid4(), "fake", 8192, now, scope="p8-evaluation-v1")
     finally:
         with engine.begin() as c:
             c.execute(delete(Attempt).where(Attempt.id.in_(added)))
@@ -202,8 +209,9 @@ def test_atomic_swap_overflow_is_actually_exercised():
         assert evidence["low_price"] * evidence["overflow_quantity"] > evidence["budget"]
 
 
-def test_run_accounting_tag_survives_settlement(engine):
-    key = store.reserve(engine, uuid4(), "fake", 8192, scope="p8-evaluation-v1", run_id="audit-run")
+def test_run_accounting_tag_survives_settlement(engine, authorize):
+    authorized = authorize(engine)
+    key = authorized(uuid4(), "fake", 8192, scope="p8-evaluation-v1", run_id="audit-run")
     try:
         store.settle(engine, key, {"outcome": "interrupted", "budget_run": "forged"}, None)
         with Session(engine) as db:

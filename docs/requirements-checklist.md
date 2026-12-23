@@ -1,5 +1,79 @@
 # Requirements and evidence
 
+## P11-A independent local audit, 2026-12-23
+
+**Source publication approved in P11-A.2. Hosted activation remains gated.**
+Codex audited the uncommitted tree against
+AGENTS.md, the recorded competition contracts and the P5 through P10 safety requirements.
+The signed evaluation token endpoint and eight MCP schemas remain stable.
+Organizer client acceptance, submission timing and hidden scoring remain unverified.
+
+| Severity | Verified defect in the incoming changes | Correction and local evidence |
+| --- | --- | --- |
+| High | After activation the runtime could edit imported history. A pre-cutover writer could insert on the active destination without a pinned ledger or grant. JSONB copied through Python could round high-precision decimals before comparison. | Revision 0005 retains migrated/imported IDs. The trigger protects imported rows, validates a transaction-local pin and locks the current grant. PostgreSQL serializes JSONB for transfer. Tests start at populated 0004 with a long fractional JSONB number, then compare complete snapshots across concurrent freeze/copy/activate operations. |
+| High | The reservation service allowed an omitted ledger ID to skip eligibility. Grant expiry measured only time remaining, and a grant for one account applied to its other logins. A target could already contain grants. | Require an active transfer receipt, matching pin, authenticated user and signed token ID. Bound validity from verification/review time. Grant deletion or revocation denies subsequent admission. Copy and staged activation reject preexisting grants. |
+| High | The SDK request was derived from the first allowed tool, regardless of what the user said. Context was discarded. | Preserve ordered, allowlisted ordering words and a coarse prior-turn reference. Sort candidates independently. The installed SDK tests exercise two distinct requests, a synthetic selection and incomplete-call rejection. Sensitive preferences, values, raw catalog strings, IDs and approval handles stay local. Model quality remains unmeasured. |
+| Medium | Downgrade checked for historical rows before locking. Runtime guidance granted UPDATE on every attempt column. Operator host validation accepted more than a single direct hostname. | Downgrade locks before checking and refuses configured or populated ledgers. Routine README checks now migrate only disposable databases. A temporary non-owner role could insert and settle, but could not alter history, quota columns, grants, control metadata or triggers. The CLI validates one hostname and rejects connection overrides. |
+| Medium | Global duplicate detection compared client request UUIDs across accounts. Live-only harnesses could accept local fallback as scenario success. | Scope new reservation IDs to the authenticated owner and conversation. Preserve original historical IDs. Missing provider evidence stops live validation; offline evaluation remains available. |
+
+The transfer tests also exercise failure after data insertion but before the receipt
+commit, retries after additional destination traffic, a second destination, frozen
+old writers, cooldowns, and shared minute/day/token/lifetime limits. Application
+and browser tests cover identity isolation, catalog text, cart constraints, both
+approval stages and authenticated SSE. The ledger role test uses local PostgreSQL;
+the actual hosted grants and managed pooler still require acceptance.
+
+### Executed checks
+
+| Check | Observed result |
+| --- | --- |
+| Existing runtime | Scoped invocation of `backend/.venv/Scripts/python.exe` reported CPython 3.11.8. `pip check` found no broken requirements. |
+| Full backend, final tree | `python -m pytest backend -q --tb=line` with loopback PostgreSQL: **194 passed, 34 subtests passed, 2 warnings in 99.10 s**. Both warnings were upstream websockets deprecations. |
+| Final focused provider/stream/policy suite | **26 passed, 34 subtests passed, 2 warnings in 17.37 s**. This includes the end-to-end signed session, SDK-selected alternative MCP read, grant deletion and deterministic follow-up, with exactly one synthetic SDK response. |
+| SDK and MCP | Installed `google-genai 3.12.0` serialized requests and parsed synthetic streamed responses. Installed `mcp 2.4.0` used real loopback transport. Auto and legacy negotiation, all eight contracts, official-catalog tests and evaluation provisioning passed within the full suite. |
+| Web | **13 Playwright tests passed in 28.5 s** on the final application code. Frontend dependency listing, TypeScript, ESLint and Vite production build passed. |
+| Local checks | Ruff, Compose configuration, deployment config validation and disposable Alembic upgrade/downgrade/drift checks passed. Deployment validator retained three advisories on same-origin rewrite and verified TLS. |
+| Dataset and index | Six source hashes and four report comparisons passed on 3.11.8 before the catalog suites. Zero staged paths. The index (135 files) and 29 changed/new files had no matches for the credential patterns scanned. |
+
+No dependency reinstall, live provider request, permanent-ledger mutation, cloud write,
+dataset transfer, deployment, commit or push was part of the audit. No fresh
+permanent ledger count or hosted model-quality result is claimed.
+
+### P11-A.2 publication checks, 2026-12-23
+
+The owner authorized source publication of these 29 paths to `main`. Codex
+matched the working inventory against the audit and reviewed the application,
+migration, operator, tests and documentation. The prior full backend and web
+regression results were reused. Ruff and the unstaged whitespace check passed
+again; all six original source hashes and four existing report hashes matched.
+The candidate path and credential scan found only synthetic example identities
+and a deliberate invalid URL fixture. The local AI flag and committed defaults
+are disabled; operator review flags are false and example keys/pins are empty.
+The authenticated repository owner, public visibility, default branch and
+pre-publication remote HEAD were verified. Render and Vercel source settings
+disable automatic deployments; the push workflow runs disposable CI checks.
+
+### Changed working-tree files
+
+| Area | Files (relative to repository root) |
+| --- | --- |
+| Ledger and eligibility | `backend/migrations/versions/0005_provider_cutover.py`, `backend/provider_ledger.py`, `backend/app/models.py`, `backend/app/genie/ledger_transfer.py`, `backend/app/genie/eligibility.py`, `backend/app/genie/store.py` |
+| Application and evaluation | `backend/app/security.py`, `backend/app/main.py`, `backend/app/genie/api.py`, `backend/app/genie/controller.py`, `backend/app/genie/provider.py`, `backend/evaluation/runner.py`, `backend/genie_live.py` |
+| Regression coverage | `backend/tests/conftest.py`, `backend/tests/test_database.py`, `backend/tests/test_genie.py`, `backend/tests/test_genie_stream.py`, `backend/tests/test_p8_audit.py`, `backend/tests/test_provider_policy.py`, `backend/tests/test_provider_readiness.py` |
+| Configuration and documentation | `.env.example`, `.env.deploy.example`, `README.md`, `docs/p11-a-readiness.md`, `docs/deployment-plan.md`, `docs/genie.md`, `docs/requirements-checklist.md`, `docs/decision-log.md`, `docs/ai-usage-log.md` |
+
+### Release gates
+
+Keep AI disabled. The owner must establish the restricted audience, verify adult
+status/current presence/consent for each granted session, and reconcile pricing,
+billing and project-wide usage. Metadata transfer needs separate approval. A
+production cutover also requires a verified backup/restore drill, all prior writers
+drained and revoked, actual runtime-role denials, Neon direct/pooler TLS checks,
+proxy/SSE acceptance and catalog publication rights. A frozen permanent source
+requires forward recovery on the bound target. Clones retain the instance ID and
+must remain isolated and unkeyed. A grant revocation cannot recall an already
+admitted request. See the [operator runbook](p11-a-readiness.md).
+
 ## P9 integration - 2026-12-22
 
 Integrated against e64d855: migration 0004 persists serialized group aggregates; authenticated shared links, hashed/revocable expiring invites, self-only item edits, current strictest diet/allergen union, server catalog prices and conservative shared/personal budgets. Owner-only priced preview and fresh action capabilities reuse shared checkout and the two-stage threshold; race tests verify one receipt. An additive Account panel preserves navigation/branding and offers group/time-aware recommendations. Eight MCP names are unchanged. See [contract, tests and limits](p9-integration.md).

@@ -526,12 +526,13 @@ def test_parallel_histories_release_auth_connections(demo, monkeypatch):
     assert len(set(sessions)) == 1
 
 
-def test_quota(engine):
+def test_quota(engine, authorize):
+    authorized = authorize(engine)
     now = datetime(2026, 12, 21, 7, 59, tzinfo=UTC)
 
     def reserve(i):
         try:
-            return store.reserve(engine, uuid4(), "test", 8192, now)
+            return authorized(uuid4(), "test", 8192, now)
         except store.Quota:
             return None
 
@@ -539,9 +540,9 @@ def test_quota(engine):
         with ThreadPoolExecutor(4) as pool:
             assert len(list(filter(None, pool.map(reserve, range(20))))) == 12
         with pytest.raises(store.Quota):
-            store.reserve(engine, uuid4(), "other", 8192, now + timedelta(seconds=30))
+            authorized(uuid4(), "other", 8192, now + timedelta(seconds=30))
         now += timedelta(minutes=1)
-        key = store.reserve(engine, uuid4(), "other", 200000, now)
+        key = authorized(uuid4(), "other", 200000, now)
         assert reserve(0) is None
         store.settle(engine, key, {"status": 429}, now + timedelta(minutes=2))
         now += timedelta(minutes=1)

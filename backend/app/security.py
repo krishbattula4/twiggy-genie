@@ -107,6 +107,7 @@ def principal(request: Request, db: DB) -> User:
         ):
             raise unauthorized()
         uid = UUID(claims["sub"])
+        token_id = UUID(claims["jti"])
     except (jwt.InvalidTokenError, TypeError, ValueError, AttributeError, OverflowError):
         raise unauthorized() from None
     user = db.get(User, uid)
@@ -119,6 +120,7 @@ def principal(request: Request, db: DB) -> User:
         or (user.expires_at and user.expires_at <= datetime.now(UTC))
     ):
         raise unauthorized()
+    request.state.token_id = token_id
     return user
 
 

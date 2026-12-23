@@ -1,10 +1,10 @@
 """Transport-independent turn execution. Only the gateway can access commerce."""
 
 import re
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from ..commerce.contracts import MESSAGES
-from . import consent
+from . import consent, store
 from .gateway import Rejected
 from .language import Ask, affirmative, parse
 from .provider import validate
@@ -170,24 +170,29 @@ class Controller:
             names = list(dict.fromkeys([target, "search_restaurants", "view_cart"]))
             if op == "menu" and not self.memory.get("cards"):
                 names.remove("get_menu")
-            proposal = validate(
-                await self.provider.propose(
-                    tuple(msg_words or ["ITEM"]),
+            try:
+                proposal = validate(
+                    await self.provider.propose(
+                        tuple(msg_words or ["ITEM"]),
+                        names,
+                        uuid5(self.turn.session, str(self.turn.request_id)),
+                        self.metrics,
+                        context=self.provider_context(pending),
+                    ),
                     names,
-                    self.turn.request_id,
-                    self.metrics,
-                    context=self.provider_context(pending),
-                ),
-                names,
-            )
-            focus = proposal.args.get("focus")
-            if proposal.name != target:
-                if op == "search" and proposal.name == "view_cart":
-                    op = "view"
-                elif op == "menu" and proposal.name == "search_restaurants":
-                    op = "search"
-                else:
-                    raise Ask("intent")
+                )
+            except store.LocalOnly:
+                # No provider attempt was made; retain the parsed deterministic operation.
+                proposal = None
+            if proposal:
+                focus = proposal.args.get("focus")
+                if proposal.name != target:
+                    if op == "search" and proposal.name == "view_cart":
+                        op = "view"
+                    elif op == "menu" and proposal.name == "search_restaurants":
+                        op = "search"
+                    else:
+                        raise Ask("intent")
         self.memory["last_op"] = op
         if op == "preview":
             return await consent.preview(self, basket=basket)

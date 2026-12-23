@@ -37,7 +37,11 @@ def history(request: Request, owner: Owner, db: DB):
     state = request.app.state
     uid = owner.id
     db.commit()  # Release authentication's connection before opening the store transaction.
-    return store.conversation(state.engine, uid) | {"ai": state.provider is not None}
+    provider = state.provider
+    ai = provider is not None
+    if ai and hasattr(provider, "for_user"):
+        ai = provider.for_user(uid, request.state.token_id).available()
+    return store.conversation(state.engine, uid) | {"ai": ai}
 
 
 @router.delete("")
@@ -59,15 +63,15 @@ async def turn(payload: Turn, request: Request, owner: Owner):
     uid = owner.id
     auth = request.headers["authorization"]
     return StreamingResponse(
-        stream(state, uid, auth, payload),
+        stream(state, uid, auth, payload, request.state.token_id),
         media_type="text/event-stream",
         headers={"X-Accel-Buffering": "no"},
     )
 
 
-async def stream(state, uid, auth, payload):
+async def stream(state, uid, auth, payload, token_id):
     queue = asyncio.Queue(maxsize=64)
-    producer = asyncio.create_task(produce(state, uid, auth, payload, queue))
+    producer = asyncio.create_task(produce(state, uid, auth, payload, queue, token_id))
     try:
         while event := await queue.get():
             yield f"id: {event['seq']}\nevent: {event['type']}\ndata: {json.dumps(event)}\n\n"
@@ -78,7 +82,7 @@ async def stream(state, uid, auth, payload):
                 await producer
 
 
-async def produce(state, uid, auth, payload, queue):
+async def produce(state, uid, auth, payload, queue, token_id):
     rid = str(payload.request_id)
     start = monotonic()
     record = dict(
@@ -119,7 +123,12 @@ async def produce(state, uid, auth, payload, queue):
             memory, previous = await asyncio.to_thread(
                 store.conversation, state.engine, uid, payload
             )
-            ctx = Controller(payload, memory, emit, state.provider, record["attempts"])
+            provider = state.provider
+            if provider is not None and hasattr(provider, "for_user"):
+                provider = provider.for_user(uid, token_id)
+                if not await asyncio.to_thread(provider.available):
+                    provider = None
+            ctx = Controller(payload, memory, emit, provider, record["attempts"])
             try:
                 await emit("turn_started", revision=payload.revision + 1)
                 await emit("assistant_delta", text="Checking your request…")

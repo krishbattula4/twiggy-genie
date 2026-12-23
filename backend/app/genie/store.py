@@ -1,14 +1,14 @@
 """Short transactions only. Never hold a pool connection across an external call."""
 
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from uuid import uuid4, uuid5
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from ..models import Attempt, Conversation, GenieRequest
+from ..models import Attempt, Conversation, GenieRequest, ProviderLedger
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
 # Untagged historical rows remain P6; neither allowance can borrow from the other.
@@ -24,6 +24,10 @@ class Busy(Exception):
 
 
 class Quota(Exception):
+    pass
+
+
+class LocalOnly(Exception):
     pass
 
 
@@ -79,17 +83,48 @@ def finish(engine, owner, turn, memory, review, record):
             row.history = row.history[-19:] + [record]
 
 
-def reserve(engine, request_id, model, tokens, now=None, *, scope="p6", run_id=None):
+def reserve(
+    engine,
+    request_id,
+    model,
+    tokens,
+    now=None,
+    *,
+    scope="p6",
+    run_id=None,
+    ledger_id=None,
+    owner=None,
+    token_id=None,
+):
     if scope not in BUDGET_CAPS or type(tokens) is not int or not 1 <= tokens <= 200000:
         raise Quota
     with Session(engine) as db, db.begin():
         db.execute(text("SELECT pg_advisory_xact_lock(6781306)"))
         now = now or datetime.now(UTC)
+        ledger = db.get(ProviderLedger, 1)
+        from .eligibility import permitted
+
+        if (
+            not ledger
+            or not ledger.accepts_provider(ledger_id)
+            or not permitted(db, owner, token_id)
+        ):
+            raise LocalOnly
+        db.execute(
+            text(
+                "SELECT set_config('twiggy.provider_ledger', :ledger, true), "
+                "set_config('twiggy.provider_owner', :owner, true)"
+            ),
+            {"ledger": str(ledger_id), "owner": f"{owner}:{token_id}"},
+        )
+        # Client request IDs are unique within a conversation, not globally.
+        request_id = uuid5(owner, str(request_id))
         midnight = now.astimezone(PACIFIC).replace(hour=0, minute=0, second=0, microsecond=0)
         rows = db.scalars(select(Attempt)).all()
         recent = [x for x in rows if x.created_at > now - timedelta(minutes=1)]
         if (
-            sum(budget_scope(x) == scope for x in rows) >= BUDGET_CAPS[scope]
+            any(x.request_id == request_id for x in rows)
+            or sum(budget_scope(x) == scope for x in rows) >= BUDGET_CAPS[scope]
             or len(recent) >= 12
             or sum(x.created_at >= midnight for x in rows) >= 400
             or sum(max(x.reserved, x.result.get("input") or 0) for x in recent) + tokens > 200000
@@ -112,6 +147,7 @@ def reserve(engine, request_id, model, tokens, now=None, *, scope="p6", run_id=N
 
 def settle(engine, key, result, retry_at):
     with Session(engine) as db, db.begin():
+        db.execute(text("SELECT pg_advisory_xact_lock(6781306)"))
         row = db.get(Attempt, key)
         preserved = {k: row.result[k] for k in ("budget_scope", "budget_run") if k in row.result}
         row.result, row.retry_at = (

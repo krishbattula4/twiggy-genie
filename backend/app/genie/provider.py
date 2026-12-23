@@ -7,16 +7,20 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from email.utils import parsedate_to_datetime
 from time import monotonic
+from uuid import UUID
 
 import anyio
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
 
+from ..models import ProviderLedger
 from . import store
+from .eligibility import permitted
 from .language import VOCAB
 
 MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
-PROMPT = """Select exactly one Twiggy tool for the latest English, Hindi, or Hinglish request.
-ITEM represents local food or merchant terms. NUMBER is resolved locally.
-Use the Context line (options, cart_lines, pending, last_op, edit) for follow-up replies.
+PROMPT = """Select one Twiggy tool from the ordered request words and prior operation.
+Private details have been omitted. Use the preceding turn to interpret short replies.
 - search_restaurants: find dishes, cuisines, or restaurants; set focus (cuisine, name, general).
 - get_menu: view the menu of a previously shown restaurant (when available).
 - view_cart: read the current basket, items, or total (e.g., show cart, cart dikhao).
@@ -66,6 +70,19 @@ CONTEXT_OPS = frozenset(
 CONTEXT_EDITS = frozenset({"none", "add", "set", "remove", "swap"})
 CONTEXT_KEYS = frozenset({"options", "cart_lines", "pending", "last_op", "edit"})
 
+# Only ordering language crosses the unpaid provider boundary. Omit preferences,
+# entities, free text, prices and quantities even when the local parser knows them.
+REQUEST_WORDS = frozenset(
+    """
+show find suggest recommend browse list food options option dish dishes restaurant restaurants
+menu cuisine cart basket contents check total add another again make set change update increase
+decrease reduce quantity count remove previous last this that replace swap with different
+instead other same first second third fourth fifth checkout preview review view select item
+items picked chosen already so far line lines choose pick dikha dikhao karo kar daal daalo jod
+hata hatao badal badlo pehla pehli dusra doosra dusri teesra isko iska wala wali aur
+""".split()
+)
+
 
 def format_context(context: dict | None) -> str:
     if context is None:
@@ -90,10 +107,12 @@ def format_context(context: dict | None) -> str:
         or edit not in CONTEXT_EDITS
     ):
         raise ValueError
-    lines = "unknown" if cart_lines is None else str(cart_lines)
+    # Only the conversational referent matters. Counts and dietary/privacy
+    # clarification categories stay local.
+    referent = pending if pending in {"dish", "line", "quantity", "swap"} else "none"
     return (
-        f"Context: options={options} cart_lines={lines} "
-        f"pending={pending} last_op={last_op} edit={edit}\nRequest: "
+        f"Prior operation={last_op}; pending reference={referent}; edit={edit}; "
+        f"options shown={'yes' if options else 'no'}\n"
     )
 
 
@@ -147,15 +166,39 @@ def retry_at(headers, status):
 
 
 class Gemini:
-    def __init__(self, engine, *, budget_scope="p6", budget_run=None):
+    def __init__(self, engine, *, budget_scope="p6", budget_run=None, owner=None, token_id=None):
         if budget_scope not in store.BUDGET_CAPS:
             raise ValueError("Unknown provider budget")
         self.budget_run = budget_run
         self.budget_scope = budget_scope
         self.engine = engine
+        self.owner = owner
+        self.token_id = token_id
         self.model = os.getenv("GEMINI_MODEL", MODELS[0])
         if self.model not in MODELS:
             raise ValueError("Unsupported model")
+
+    def for_user(self, owner, token_id):
+        return Gemini(
+            self.engine,
+            budget_scope=self.budget_scope,
+            budget_run=self.budget_run,
+            owner=owner,
+            token_id=token_id,
+        )
+
+    def available(self):
+        try:
+            if not os.getenv("GEMINI_API_KEY", "").strip():
+                return False
+            ledger_id = UUID(os.getenv("PROVIDER_LEDGER_ID", ""))
+            with Session(self.engine) as db:
+                if not permitted(db, self.owner, self.token_id):
+                    return False
+                ledger = db.get(ProviderLedger, 1)
+                return bool(ledger and ledger.accepts_provider(ledger_id))
+        except (ValueError, SQLAlchemyError):
+            return False
 
     async def propose(
         self, tokens: tuple[str, ...], names, request_id, metrics, context: dict | None = None
@@ -167,16 +210,31 @@ class Gemini:
             or any(
                 type(word) is not str or word not in VOCAB | {"NUMBER", "ITEM"} for word in tokens
             )
+            or not names
             or any(name not in DESCRIPTIONS for name in names)
         ):
             raise ValueError
-        grammar = format_context(context) + " ".join(tokens)
+        prefix = format_context(context)
+        words = [word for word in tokens if word in REQUEST_WORDS]
+        if not words and context and context.get("pending") in {"dish", "line", "swap", "quantity"}:
+            if len(tokens) == 1 and tokens[0] in {"NUMBER", "one", "two", "three", "ek", "do"}:
+                words = ["number"]
+        if not words:
+            raise store.LocalOnly
+        grammar = prefix + "Request: " + " ".join(words)
+        names = sorted(set(names))
+        try:
+            ledger_id = UUID(os.getenv("PROVIDER_LEDGER_ID", ""))
+        except ValueError:
+            raise store.LocalOnly from None
+        if not await asyncio.to_thread(self.available):
+            raise store.LocalOnly
         from google import genai
         from google.genai import errors, types
 
         key = os.getenv("GEMINI_API_KEY", "").strip()
         if not key:
-            raise RuntimeError("No key")
+            raise store.LocalOnly
         tools = declarations(names)
         if len((PROMPT + grammar + json.dumps(tools)).encode()) > 6000:
             raise ValueError
@@ -203,10 +261,21 @@ class Gemini:
         )
         with genai.Client(api_key=key, vertexai=False, http_options=http) as sdk:
             async with sdk.aio as client:
-                ticket = await asyncio.to_thread(
-                    store.reserve, self.engine, request_id, self.model, 8192,
-                    scope=self.budget_scope, run_id=self.budget_run
-                )
+                try:
+                    ticket = await asyncio.to_thread(
+                        store.reserve,
+                        self.engine,
+                        request_id,
+                        self.model,
+                        8192,
+                        scope=self.budget_scope,
+                        run_id=self.budget_run,
+                        ledger_id=ledger_id,
+                        owner=self.owner,
+                        token_id=self.token_id,
+                    )
+                except SQLAlchemyError:
+                    raise store.LocalOnly from None
                 stats = {"model": self.model, "chunks": 0, "status": None, "outcome": "interrupted"}
                 metrics.append(stats)
                 start = monotonic()
@@ -217,10 +286,10 @@ class Gemini:
                     )
                     calls, parts, stop = [], [], None
                     async for chunk in stream:
-                        stats.setdefault("first_chunk_ms", round((monotonic()-start)*1000))
+                        stats.setdefault("first_chunk_ms", round((monotonic() - start) * 1000))
                         stats["chunks"] += 1
                         stats["status"] = 200
-                        if chunk.model_version:
+                        if chunk.model_version in MODELS:
                             stats["version"] = chunk.model_version
                         if usage := chunk.usage_metadata:
                             stats.update(
@@ -254,10 +323,14 @@ class Gemini:
                     # Record only fixed categories. Error messages may include private values.
                     detail = str(exc).casefold()
                     for phrase, category in (
-                        ("api key not valid", "invalid_key"), ("api_key_invalid", "invalid_key"),
-                        ("billing", "billing"), ("location", "region"),
-                        ("quota", "quota"), ("not found", "model_unavailable"),
-                        ("permission", "permission"), ("not supported", "unsupported"),
+                        ("api key not valid", "invalid_key"),
+                        ("api_key_invalid", "invalid_key"),
+                        ("billing", "billing"),
+                        ("location", "region"),
+                        ("quota", "quota"),
+                        ("not found", "model_unavailable"),
+                        ("permission", "permission"),
+                        ("not supported", "unsupported"),
                         ("invalid argument", "invalid_argument"),
                     ):
                         if phrase in detail:

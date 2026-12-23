@@ -2,7 +2,7 @@
 
 India AI Open 2026 · Sitanshu · P8
 
-Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. Apply migrations through 0004. AI_ENABLED defaults to false. See the [P6 Genie guide](docs/genie.md) for examples, privacy, setup and verification.
+Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. This tree expects schema revision 0005. AI_ENABLED defaults to false. See the [P6 Genie guide](docs/genie.md) for examples, privacy, setup and verification, and [P11-A readiness](docs/p11-a-readiness.md) for the manual permanent-ledger cutover and eligibility gates. No model traffic or deployment is enabled by these migrations.
 
 The [P6-R verification record](docs/requirements-checklist.md#p6-r-verification) covers live Gemini function calls, atomic substitutions and both approval paths. Developer smoke runs use a disposable synthetic catalog and the persistent project quota ledger.
 
@@ -37,9 +37,7 @@ docker compose config --quiet
 docker compose up -d --wait --no-deps db
 docker compose ps db
 & $python -m alembic -c backend/alembic.ini history
-& $python -m alembic -c backend/alembic.ini upgrade head
-& $python -m alembic -c backend/alembic.ini current
-& $python -m alembic -c backend/alembic.ini check
+# The backend suite upgrades, downgrades and checks schema drift on disposable databases.
 & $python -m ruff check backend scripts/verify_dataset.py
 & $python -m pytest backend -q
 ```
@@ -64,7 +62,7 @@ The container binds to loopback only. GET /api/health is process liveness. GET /
 
 ## Try the local commerce flow
 
-Upgrade through revision 0003 and follow [catalog acquisition](#reproduce-p1-locally) before browsing. Sign up, sign in and choose a menu. Add an item and adjust the quantity. If the cart has no destination, supply your own label and pin for the selected city. Coordinates are unverified. Preview shows the simulated total, estimate, approval count and expiry. A changed profile may block the cart. Remove affected items or clear the cart to recover.
+For a new, isolated development database, set POSTGRES_DB explicitly and run `& $python -m alembic -c backend/alembic.ini upgrade head`. An existing permanent ledger requires the separately approved [cutover procedure](docs/p11-a-readiness.md). Follow [catalog acquisition](#reproduce-p1-locally) before browsing. Sign up, sign in and choose a menu. Add an item and adjust the quantity. If the cart has no destination, supply your own label and pin for the selected city. Coordinates are unverified. Preview shows the simulated total, estimate, approval count and expiry. A changed profile may block the cart. Remove affected items or clear the cart to recover.
 
 The [evaluation API](docs/api-contracts.md) uses an isolated simulated city destination. Leave the internal approval key unset. Run the private catalog exercise with `& $python -m pytest backend/tests/test_official_commerce.py -q -s` after acquiring the data. It exercises the complete simulated lifecycle through cancellation in a disposable database. See [local evidence and timings](docs/requirements-checklist.md#p4-verification).
 

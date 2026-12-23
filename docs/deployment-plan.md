@@ -1,5 +1,11 @@
 # Publication and deployment plan
 
+P11-A local readiness preparation adds a mandatory [ledger cutover and unpaid
+eligibility gate](p11-a-readiness.md). It supersedes P10's `0004` schema expectation
+with `0005` and its future AI-enablement guidance. Keep AI disabled until the
+separate manual sequence and owner approvals there are satisfied. P10 hosting,
+data-rights, proxy, TLS and SSE gates still apply.
+
 ## P6
 
 P6 permits source publication and bounded local developer testing. Before public deployment, verify supported regions, age restrictions including applications likely to be accessed by minors, paid-service requirements for EEA/UK/Swiss users, data rights and one shared usage ledger for every environment. [Gemini API terms](https://ai.google.dev/gemini-api/terms)
@@ -48,7 +54,7 @@ backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini current
 backend/.venv/Scripts/python.exe -m alembic -c backend/alembic.ini check
 ```
 
-Expected revision is 0004 after P9 integration. Do not downgrade the existing development database or blindly downgrade live data. Stop on migration errors. Grant the runtime role only required schema/table/sequence privileges after migration; it must not create databases or migrate schemas.
+Expected revision for this working tree is 0005. Follow the P11-A runbook before any permanent migration. Do not downgrade the existing development database or blindly downgrade live data. Stop on migration errors. Grant the runtime role only required schema/table/sequence privileges after migration; it must not create databases or migrate schemas.
 
 4. Catalog provisioning is a separate rights gate. Only after written transfer approval, with those same direct-host variables, run:
 

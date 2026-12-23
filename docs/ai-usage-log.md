@@ -1,5 +1,32 @@
 # AI assistance and provider limits
 
+## P11-A local readiness - 2026-12-22
+
+Human direction: prepare hosted Gemini readiness locally, keep AI disabled, make
+no provider calls/cloud writes/dataset transfers/deployments/upgrades/purchases,
+commit/push nothing and stop for approval. Codex read AGENTS.md and existing
+P6/P8/P10 evidence, reused shared services, reviewed current public Google terms
+and implemented the local migration operator, irreversible destination-bound
+source fence, staged transactional import, instance pinning, expiring eligibility
+and fixed provider-content boundary. Added targeted offline regressions and an
+exact manual runbook. No subagents or Antigravity delegation.
+
+Failures/limitations: rg was unavailable, so native file reads/searches were used.
+The project venv targets a missing Python 3.11; its registered alternative returned
+access denied. Python 3.13 has no backend dependencies. Targeted pytest stopped
+before collection; no permission changes or escalation attempts were made. Initial
+patch/lint review caught a duplicated keyword line and long formatting; corrected.
+Existing Ruff passed, two stdlib policy tests passed under 3.13, all backend files
+parsed with 3.11 grammar, and the existing dataset verifier matched six sources and
+four local reports. PostgreSQL/SDK/MCP regression execution remains a blocker, not
+a success claim. No fresh permanent-ledger read/write, cloud account inspection,
+model request, deployment, additional cost, commit or push occurred. Previous
+P6/P8 history remains historical evidence. On resumption, Codex inspected existing
+changes, fixed the remaining one-character test-line lint issue and completed local
+review. The pattern/path scan covered 135 index files and 24 working changes with
+no matches, no staged paths and disabled/default-false AI. No completed provider or
+database work was repeated. See requirements-checklist.md.
+
 ## P6-R
 
 Sitanshu confirmed the billing-disabled free-tier project and adult developer testing in India. Antigravity supplied the recovery. Codex separately reviewed the transaction, replay records, proposal boundary, references, language handling, tests and wire schema. A real model previously chose search for a selection and view for a quantity edit. Replaying those choices produced an empty basket. The recovered prompt describes edits and receives bounded context. Both live retests produced validated simulated receipts. See the [measured results](requirements-checklist.md#p6-r-verification).
@@ -79,3 +106,32 @@ Owner authorized final P8 evidence, independent P10 fixes and verified commit/pu
 ## P9 integrated implementation - 2026-12-22
 
 Owner explicitly authorized integration of the isolated Antigravity P9 work against e64d855, correction of failed uptime run 51099098846, meaningful tests and verified commit/push, while prohibiting new model calls, spending, deployment and monitoring activation. Codex read the handoff, implemented a bounded JSONB aggregate instead of the draft six-table schema, reused shared commerce services and added an Account panel. Initial adversarial runs found missing group conflict-message mappings; corrected without weakening checks. A profile-change fixture incorrectly attempted to edit an immutable evaluation profile; corrected to simulate a persisted update in its disposable test database. New imports/formatting were fixed by Ruff. Public run annotations revealed invalid inline YAML on line 26; both workflow and Render build commands now use block scalars and parser tests. Monitoring stays manual-only/default off. Full and final focused evidence is recorded in requirements-checklist.md. No delegated agents, purchases, secrets, new provider requests or deployment; the historical P6/P8 ledger was independently reread and unchanged.
+
+## Independent P11-A audit, 2026-12-23
+
+The owner requested local audit and repair using narrowly scoped execution.
+Codex reproduced the sandbox venv failure, then ran the same venv outside the
+sandbox with individual reviewed commands. It reported Python 3.11.8. All
+database writes used the test harness and disposable loopback databases, with a
+temporary role created inside a rolled-back test transaction. No environment
+was recreated. The incoming implementation passed its original 190 tests
+before inspection found gaps in history retention, runtime authority and provider
+selection. Codex implemented the repairs and added regressions; see the
+requirements checklist for final results and the complete changed-file inventory.
+
+An intermediate backend run loaded old ORM definitions while the token-binding
+migration was being edited (185 passed, six failed). A clean run on consistent
+files passed. A subsequent stream test run (12 passed, two failed) exposed a
+fixture with inconsistent grant timestamps and a loopback server fixture that
+intentionally resets AI to false. Codex aligned the synthetic timestamp pair
+and set the test flag inside the fixture after replacing the SDK transport.
+The final focused run passed all 26 tests and 34 subtests. Ruff formatting and
+line-length issues were corrected. The default shell lacked the Docker CLI;
+the read-only Compose check passed in the scoped owner environment.
+The original six files and four reports verified. Provider traffic, persistent
+ledger changes, publication and deployment remain outside this authorization.
+
+For P11-A.2 the owner authorized a source commit and push to main. Codex reused
+the completed regression evidence and checked the Git target, AI configuration,
+source inventory and publication exclusions. This gate requires no database
+operation or provider request.

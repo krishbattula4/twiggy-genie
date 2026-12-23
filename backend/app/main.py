@@ -144,7 +144,7 @@ async def database_error(_: Request, __: SQLAlchemyError):
 
 @app.get("/api/ready")
 def ready(db: DB):
-    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0004":
+    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0005":
         raise HTTPException(503)
     return {"status": "ready"}
 
