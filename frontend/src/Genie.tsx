@@ -16,6 +16,7 @@ import {
 import {
   account,
   endpoint,
+  formatEta,
   formatRupees,
   type Cart,
   type Page,
@@ -79,9 +80,7 @@ function Summary({ cart }: { cart: Cart }) {
         ))}
       </ul>
       <p className="muted-copy">
-        {cart.eta?.total_minutes != null
-          ? `Simulated ETA ${cart.eta.total_minutes} min`
-          : 'Simulated ETA unavailable'}
+        {formatEta(cart.eta)}
       </p>
     </div>
   )
@@ -502,6 +501,7 @@ export function Genie({
           {!!data?.cards.length && (
             <div className="choices-block">
               <h2 className="sub-heading">Recommended options</h2>
+              <p className="muted-copy">Generated representative images may differ from the actual dish or serving.</p>
               <div className="choices">
                 {data.cards.map(({ restaurant, dish, orderable, eta }, i) => (
                   <FoodCard

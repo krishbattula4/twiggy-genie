@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { AlertTriangle, Clock, Egg, Flame, Leaf, Star, UtensilsCrossed } from 'lucide-react'
 import { formatEta, type Dish, type Estimate, type Restaurant } from '../api'
-import { FoodIllustration } from './FoodIllustration'
+import { FoodPhoto } from './FoodPhoto'
 
 function DietBadge({ vegType, jain }: { vegType: string; jain: boolean }) {
   const kind = vegType === 'veg' ? 'veg' : vegType === 'egg' ? 'egg' : 'nonveg'
@@ -71,7 +71,7 @@ export function FoodCard({
       <article className="food-card food-card-compact">
         <div className="food-compact-row">
           <div className="food-compact-visual">
-            <FoodIllustration dishName={dish.name} cuisine={restaurant.cuisine} compact />
+            <FoodPhoto dishName={dish.name} compact />
             {index != null && (
               <span className="choice-badge tabular" aria-hidden="true">#{index}</span>
             )}
@@ -122,7 +122,7 @@ export function FoodCard({
   return (
     <article className="food-card">
       <div className="food-card-visual">
-        <FoodIllustration dishName={dish.name} cuisine={restaurant.cuisine} />
+        <FoodPhoto dishName={dish.name} />
         <div className="food-visual-top">
           <DietBadge vegType={dish.veg_type} jain={dish.jain_friendly} />
           <span className="rating-pill" aria-label={ratingLabel}>

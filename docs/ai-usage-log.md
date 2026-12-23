@@ -1,5 +1,17 @@
 # AI assistance and provider limits
 
+## Local production UI reliability fixes, 2026-12-24
+
+The owner requested P0 authentication recovery, ETA coverage validation and original dish-specific imagery, with AI providers disabled and publication prohibited. Codex authored the fixes and regression tests. The built-in ImageGen tool produced three original photographic contact sheets using this prompt set: a 4×4 grid of separate centered, close-up, naturally lit realistic dishes on neutral dark stone/ceramic backgrounds, no captions, borders or logos. The row-major subjects were:
+
+- Crab masala, fish fry, prawn curry, grilled chicken bowl; coastal veg thali, millet khichdi, sprouts chaat, paneer tikka salad; Hyderabadi chicken biryani, quinoa salad, veg dum biryani, gulab jamun; egg biryani, paneer biryani, mutton biryani, rasmalai.
+- Mysore masala dosa, rava upma, masala dosa, veg manchurian; pav bhaji, bhel puri, medu vada, lemon rice; chilli paneer, veg Hakka noodles, fruit custard, chocolate brownie; Chettinad chicken, idli sambar, Schezwan fried rice, vada pav.
+- Dabeli, chicken kathi roll, kung pao chicken, egg fried rice; pani puri, peanut chikki, jeera rice, dal makhani; paneer butter masala, kadai paneer, chole bhature, aloo paratha; butter chicken, rogan josh, veg thali, empty plate. The final two tiles were unused.
+
+One image request hit the included usage limit (429); it succeeded on a later authorized asset-generation attempt after reset. Codex visually matched and cropped the sheets into 46 local 300×300 WebP files under `frontend/public/food/`, preserving original source data. No runtime inference, provider activation, paid action or hosting mutation was authorized or performed. The existing local database credentials failed following the earlier rotation; testing moved to an independent disposable PostgreSQL container without changing the permanent database or its credentials.
+
+The owner subsequently approved GitHub source publication of these UI fixes only.
+
 ## P11-C.3, 2026-12-23
 
 The owner verified the hosted Neon revision 0004, 120 restaurants, 3,000 dishes,

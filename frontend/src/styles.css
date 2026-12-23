@@ -29,24 +29,6 @@
   --mascot-glow: #f59e0b;
   --mascot-highlight: #fff6e6;
   --mascot-eye: #2b180e;
-  --ill-amber-a: #fef3dc;
-  --ill-amber-b: #f7dfc0;
-  --ill-saffron-a: #ffedd5;
-  --ill-saffron-b: #fed7aa;
-  --ill-gold-a: #fef9c3;
-  --ill-gold-b: #fde68a;
-  --ill-coral-a: #fee2e2;
-  --ill-coral-b: #fed7aa;
-  --ill-tomato-a: #ffe4e6;
-  --ill-tomato-b: #ffedd5;
-  --ill-toast-a: #fef3c7;
-  --ill-toast-b: #e7e5e4;
-  --ill-berry-a: #fce7f3;
-  --ill-berry-b: #fde68a;
-  --ill-tea-a: #ccfbf1;
-  --ill-tea-b: #fef3c7;
-  --ill-herb-a: #dcfce7;
-  --ill-herb-b: #ecfccb;
   --font-display: "Iowan Old Style", "Palatino Linotype", "Book Antiqua", Georgia, serif;
   --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --radius-xl: 1.25rem;
@@ -100,24 +82,6 @@
     --mascot-glow: light-dark(#f59e0b, #fb923c);
     --mascot-highlight: light-dark(#fff6e6, #fff6e6);
     --mascot-eye: light-dark(#2b180e, #1a130e);
-    --ill-amber-a: light-dark(#fef3dc, #2d251b);
-    --ill-amber-b: light-dark(#f7dfc0, #3a2b1c);
-    --ill-saffron-a: light-dark(#ffedd5, #312319);
-    --ill-saffron-b: light-dark(#fed7aa, #3f2818);
-    --ill-gold-a: light-dark(#fef9c3, #2e2918);
-    --ill-gold-b: light-dark(#fde68a, #3c3217);
-    --ill-coral-a: light-dark(#fee2e2, #32201e);
-    --ill-coral-b: light-dark(#fed7aa, #3c261b);
-    --ill-tomato-a: light-dark(#ffe4e6, #321f22);
-    --ill-tomato-b: light-dark(#ffedd5, #3b261b);
-    --ill-toast-a: light-dark(#fef3c7, #2f271b);
-    --ill-toast-b: light-dark(#e7e5e4, #282522);
-    --ill-berry-a: light-dark(#fce7f3, #312029);
-    --ill-berry-b: light-dark(#fde68a, #3a2f1a);
-    --ill-tea-a: light-dark(#ccfbf1, #192b28);
-    --ill-tea-b: light-dark(#fef3c7, #2e281b);
-    --ill-herb-a: light-dark(#dcfce7, #1a2c22);
-    --ill-herb-b: light-dark(#ecfccb, #262e1a);
   }
 }
 
@@ -1599,7 +1563,7 @@ button:disabled {
   color: var(--accent);
 }
 
-/* Food Card & Original Decorative Illustrations */
+/* Food cards and representative dish photography */
 .catalog-fieldset {
   display: flex;
   flex-direction: column;
@@ -1669,62 +1633,41 @@ button:disabled {
   overflow: hidden;
 }
 
-.food-art {
+.food-photo {
   position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 7.9rem;
-  padding: 1.7rem 0.5rem 0.45rem;
+  height: 148px;
+  margin: 0;
+  background: var(--surface-2);
   overflow: hidden;
 }
 
-.food-art-compact {
-  height: 6.2rem;
-  padding: 1.65rem 0.45rem 0.3rem;
-}
-
-.food-art-ring {
-  position: absolute;
-  width: 11rem;
-  height: 11rem;
-  border-radius: 999px;
-  border: 1px dashed rgba(184, 61, 8, 0.16);
-  pointer-events: none;
-}
-
-.food-art-svg {
-  position: relative;
+.food-photo img {
+  display: block;
   height: 100%;
-  width: auto;
-  max-width: 100%;
-  filter: drop-shadow(0 6px 10px rgba(0, 0, 0, 0.08));
+  width: 100%;
+  object-fit: cover;
 }
 
-.food-art-tag {
+.food-photo-caption {
   position: absolute;
   bottom: 0.4rem;
   right: 0.5rem;
-  padding: 0.1rem 0.4rem;
+  padding: 0.18rem 0.5rem;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.72);
-  color: #3a2e25;
-  font-size: 0.62rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  background: rgba(17, 16, 15, 0.84);
+  color: #fff;
+  font-size: 0.68rem;
+  font-weight: 600;
 }
 
-:root[data-theme="dark"] .food-art-tag {
-  background: rgba(17, 16, 15, 0.68);
-  color: #f4ece0;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme="light"]) .food-art-tag {
-    background: rgba(17, 16, 15, 0.68);
-    color: #f4ece0;
-  }
+.food-photo-fallback {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--quiet);
+  font-size: 0.75rem;
+  padding: 0.5rem;
+  text-align: center;
 }
 
 .food-visual-top {
@@ -3609,11 +3552,6 @@ button.tool-chip:hover {
   border-color: color-mix(in srgb, var(--accent) 28%, transparent);
 }
 
-.food-art {
-  height: 106px;
-  padding-top: 1.7rem;
-}
-
 .food-card-compact {
   display: flex;
   flex-direction: column;
@@ -3630,31 +3568,31 @@ button.tool-chip:hover {
 .food-compact-visual {
   position: relative;
   width: 82px;
-  height: 82px;
   flex-shrink: 0;
+}
+
+.food-photo-compact {
+  width: 100%;
+  height: auto;
+  overflow: visible;
+  background: transparent;
+}
+
+.food-photo-compact img,
+.food-photo-compact .food-photo-fallback {
+  height: 82px;
   border-radius: 0.75rem;
-  overflow: hidden;
+  background: var(--surface-2);
 }
 
-.food-compact-visual .food-art-compact {
-  width: 100%;
-  height: 100%;
-  padding: 0.25rem 0.25rem 1.05rem;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.food-compact-visual .food-art-svg {
-  width: 100%;
-  height: 100%;
-}
-
-.food-compact-visual .food-art-tag {
-  font-size: 0.5rem;
-  padding: 0.08rem 0.28rem;
-  bottom: 0.22rem;
-  right: 0.22rem;
+.food-photo-compact .food-photo-caption {
+  position: static;
+  color: var(--quiet);
+  background: transparent;
+  padding: 0.2rem 0 0;
+  text-align: center;
+  font-size: 0.65rem;
+  line-height: 1.2;
 }
 
 .food-compact-visual .choice-badge {

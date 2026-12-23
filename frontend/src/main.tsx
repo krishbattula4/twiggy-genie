@@ -41,35 +41,35 @@ function Theme() {
 }
 
 function Health() {
-  const [status, setStatus] = useState('Checking API…')
+  const [status, setStatus] = useState('Checking API process…')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       controller.abort()
-      setStatus('API unavailable')
+      setStatus('API process unavailable')
     }, 90000)
     checkHealth(controller.signal).then(() => {
-      if (!controller.signal.aborted) setStatus('API online')
+      if (!controller.signal.aborted) setStatus('API process online')
     }).catch(() => {
-      if (!controller.signal.aborted) setStatus('API unavailable')
+      if (!controller.signal.aborted) setStatus('API process unavailable')
     }).finally(() => clearTimeout(timer))
     return () => {
       controller.abort()
       clearTimeout(timer)
     }
   }, [attempt])
-  const online = status === 'API online'
+  const online = status === 'API process online'
   return (
-    <div className="health">
+    <div className="health" title="Process liveness. Database readiness is checked before sign-in or registration.">
       <span className={`health-dot ${online ? 'is-online' : ''}`} aria-hidden="true" />
       <span role="status">{status}</span>
-      {status === 'API unavailable' && (
+      {status === 'API process unavailable' && (
         <button
           type="button"
           className="btn-soft btn-compact"
           onClick={() => {
-            setStatus('Checking API…')
+            setStatus('Checking API process…')
             setAttempt(n => n + 1)
           }}
         >
@@ -84,6 +84,7 @@ function Home() {
   const [session, setSession] = useState<Session>()
   const [addressRefresh, setAddressRefresh] = useState(0)
   const [authNotice, setAuthNotice] = useState('')
+  const [signingOut, setSigningOut] = useState(false)
 
   useEffect(() => {
     document.documentElement.dataset.signedIn = session ? 'true' : 'false'
@@ -107,6 +108,8 @@ function Home() {
             onAddressChange={() => setAddressRefresh(n => n + 1)}
             notice={authNotice}
             onNotice={setAuthNotice}
+            signingOut={signingOut}
+            onSigningOut={setSigningOut}
           />
         }
       />
@@ -157,6 +160,8 @@ function Home() {
           setSession={setSession}
           notice={authNotice}
           onNotice={setAuthNotice}
+          signingOut={signingOut}
+          onSigningOut={setSigningOut}
         />
       </section>
     </div>

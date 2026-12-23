@@ -27,7 +27,7 @@ MESSAGES = {
     "allergen_unknown": "Clarify the unrecognized allergen before continuing.",
     "metadata_unknown": "The dish has incomplete allergen metadata.",
     "over_budget": "Reduce the quantity or choose a lower price.",
-    "eta_unknown": "Select an owned destination to estimate delivery.",
+    "eta_unknown": "Select an owned destination within the city's catalog coverage.",
     "too_late": "The simulated estimate exceeds the time limit.",
     "destination_missing": "Select an active delivery destination.",
     "empty_cart": "Add an item before requesting a preview.",

@@ -1,7 +1,15 @@
 from types import SimpleNamespace
 
 from app.commerce.contracts import Effective, Limits
-from app.commerce.policy import dish_issues, estimate, intersect, medoid, total_issues
+from app.commerce.policy import (
+    dish_issues,
+    distance,
+    estimate,
+    intersect,
+    medoid,
+    total_issues,
+    within_catalog_coverage,
+)
 
 
 def rules():
@@ -43,3 +51,22 @@ def test_medoid_tie_break_and_intersection():
     )
     assert merged.diet == "veg" and merged.allergens == ["dairy", "peanut", "soy"]
     assert merged.max_total_paise == 30000 and merged.max_eta_minutes == 30
+
+
+def test_catalog_coverage_and_distance_units():
+    # Synthetic Bengaluru points: the medoid and two catalog edges.
+    points = (("a", 13, 77.58), ("b", 13, 77.59), ("c", 13, 77.60))
+    assert medoid(points) == (13, 77.59)
+    assert within_catalog_coverage(points, (13, 77.59))
+    assert within_catalog_coverage(points, (13, 77.60))
+    assert not within_catalog_coverage(points, (13, 77.6001))
+    assert not within_catalog_coverage(points, (0, 0))
+    assert not within_catalog_coverage(points, (77.59, 13))
+    assert not within_catalog_coverage(points, (None, 77.59))
+    assert not within_catalog_coverage((), (13, 77.59))
+    assert 111 < distance((0, 0), (0, 1)) < 112  # Kilometers, not meters.
+    restaurant = SimpleNamespace(lat=13, lng=77.59)
+    distant = estimate(20, restaurant, (0, 0), "user_unverified")
+    assert 25000 < distant.total_minutes < 27000  # The old unguarded result.
+    nearby = estimate(20, restaurant, (13, 77.60), "user_unverified")
+    assert nearby.travel_minutes == 4 and nearby.total_minutes == 24

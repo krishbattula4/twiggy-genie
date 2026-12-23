@@ -114,7 +114,7 @@ test('P7 desktop: chat-first collapsed workspace, independent cart/trace panels,
   await page.getByRole('button', { name: 'Catalog', exact: true }).click()
   const catalog = page.getByRole('region', { name: 'Catalog' })
   await expect(catalog).toBeVisible()
-  await expect(catalog.getByText('Illustration').first()).toBeVisible()
+  await expect(catalog.getByText('Photo unavailable').first()).toBeVisible()
   await expect(page.getByRole('complementary')).toHaveCount(0)
   await page.getByLabel('Theme').selectOption('light')
   await page.waitForTimeout(180)

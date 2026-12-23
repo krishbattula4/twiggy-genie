@@ -11,7 +11,8 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "lint": "eslint src tests *.ts test-runner.mjs",
-    "test": "node test-runner.mjs"
+    "test": "node test-runner.mjs",
+    "test:mock": "playwright test --config playwright.mock.config.ts"
   },
   "dependencies": {
     "lucide-react": "0.562.0",

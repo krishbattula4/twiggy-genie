@@ -15,8 +15,40 @@ export async function checkHealth(signal: AbortSignal): Promise<void> {
 }
 
 export class AccountError extends Error {
-  constructor(public readonly status: number, message?: string) {
+  constructor(public readonly status: number, message?: string, public readonly retryAfterMs = 60000) {
     super(message || 'Check the submitted details and try again.')
+  }
+}
+
+function retryAfter(response: Response): number {
+  const header = response.headers.get('Retry-After')
+  if (!header) return 60000
+  const duration = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now()
+  return Number.isFinite(duration) ? Math.min(2147483647, Math.max(1000, duration)) : 60000
+}
+
+// Allow Render and the database to wake before sending credentials. Only the
+// read-only readiness endpoint is retried. Each probe includes the response body.
+export async function waitForReady(onAttempt: (attempt: number, total: number) => void, signal: AbortSignal): Promise<void> {
+  const total = 3
+  for (let attempt = 1; attempt <= total; attempt++) {
+    signal.throwIfAborted()
+    onAttempt(attempt, total)
+    try {
+      const response = await fetch(endpoint('/ready'), {
+        signal: AbortSignal.any([signal, AbortSignal.timeout(25000)]),
+        cache: 'no-store', redirect: 'error', credentials: 'omit',
+      })
+      if (!response.ok) throw new AccountError(response.status, undefined, retryAfter(response))
+      if ((await response.json())?.status !== 'ready') throw new AccountError(503)
+      return
+    } catch (error) {
+      signal.throwIfAborted()
+      if (attempt === total || (error instanceof AccountError && ![408, 500, 502, 503, 504].includes(error.status))) {
+        throw error
+      }
+      await new Promise<void>(resolve => setTimeout(resolve, attempt * 2000))
+    }
   }
 }
 
@@ -135,7 +167,9 @@ export const formatRupees = (paise: number) =>
 
 export const formatEta = (value?: Estimate | null) =>
   value?.total_minutes == null
-    ? 'ETA unavailable'
+    ? value?.destination_type === 'outside_catalog_coverage'
+      ? 'ETA unavailable · pin outside catalog coverage'
+      : 'ETA unavailable'
     : `Estimated ${value.total_minutes} min · simulated`
 
 export function account(path: '/auth/logout', method: 'POST', token: string): Promise<void>
@@ -158,11 +192,15 @@ export function account<T>(
   method: 'GET' | 'PUT' | 'POST' | 'DELETE',
   token?: string,
   body?: object,
+  signal?: AbortSignal,
 ): Promise<T>
-export async function account(path: string, method: string, token?: string, body?: object): Promise<unknown> {
+export async function account(path: string, method: string, token?: string, body?: object, signal?: AbortSignal): Promise<unknown> {
+  const timeout = path === '/auth/login' || path === '/auth/register' ? 30000
+    : path === '/profile' && method === 'GET' ? 25000 : 12000
+  const timeoutSignal = AbortSignal.timeout(timeout)
   const response = await fetch(endpoint(path), {
     method, redirect: 'error', credentials: 'omit', cache: 'no-store',
-    signal: AbortSignal.timeout(12000),
+    signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
     headers: {
       ...(token && { Authorization: 'Bearer ' + token }),
       ...(body && { 'Content-Type': 'application/json' }),
@@ -171,7 +209,7 @@ export async function account(path: string, method: string, token?: string, body
   })
   if (!response.ok) {
     const data = await response.json().catch(() => null)
-    throw new AccountError(response.status, data?.message)
+    throw new AccountError(response.status, data?.message, retryAfter(response))
   }
   return response.status === 204 ? undefined : response.json()
 }

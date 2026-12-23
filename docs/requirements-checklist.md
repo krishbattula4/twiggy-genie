@@ -1,5 +1,15 @@
 # Requirements and evidence
 
+## Local production UI reliability fixes, 2026-12-24
+
+| Area | Local evidence |
+| --- | --- |
+| Authentication | Login POST and profile GET now have distinct errors, bounded readiness (three 25 s probes with 2/4 s delays), 30 s credential-request and 25 s profile-read deadlines, sanitized server stage/status diagnostics, duplicate-submit protection, Retry-After handling and manual profile recovery using an in-memory bearer. Database failures returned 503 in regression tests. The exact cause of the reported hosted 401s remains unverified without production incident evidence. |
+| ETA | The old distance policy accepted distant but globally valid pins; `(0,0)` yielded 25,977–26,043 minutes for the Bengaluru catalog. The original kilometer and 20 km/h formula is correct. Catalog-derived coverage radii were 9.56–13.89 km across six cities. All 120 restaurant pins fell within their respective coverage, and all six zero pins and 30 cross-city medoids were rejected. Boundary, deadline, cart, preview and changed-quote protection passed. |
+| Images | All 3,000 dish rows resolved through the frontend mapping to 46 distinct original food photographs (300×300 WebP, 995,632 bytes total). Serving variants share assets. Catalog, menu and recommendation cards disclose representative imagery and handle unknown or failed images. Six source hashes and four report hashes matched. |
+| Verification | 230 backend tests and 34 subtests passed (two existing websockets deprecation warnings), and the full Playwright suite passed 31 tests. After the final profile-update navigation adjustment, `npm run test:mock` passed all 18 focused tests. Ruff, pip check, Compose config, npm ls, TypeScript, ESLint and final Vite build passed. |
+| Scope | The existing local database credentials failed after the prior rotation. An independent loopback-only PostgreSQL container was used for the full suites and removed afterward. The owner subsequently approved GitHub source publication only. No hosting, permanent database, deployed configuration or runtime AI changes were made. |
+
 ## P11-C.3 source publication review, 2026-12-23
 
 The owner authorized publication of the completed P11-C.1/C.2 source changes on

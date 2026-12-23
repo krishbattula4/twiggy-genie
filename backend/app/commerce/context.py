@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from ..models import Address, Profile, ProfileAllergen, Replay, Restaurant, User
 from .contracts import Conflict, Effective
-from .policy import medoid
+from .policy import medoid, within_catalog_coverage
 
 
 def utc():
@@ -71,8 +71,6 @@ class Context:
     def point(self, address: Address | None):
         if not address:
             return None, "missing"
-        if address.source == "user":
-            return (address.lat, address.lng), "user_unverified"
         query = (
             select(Restaurant.id, Restaurant.lat, Restaurant.lng)
             .where(Restaurant.city == address.city)
@@ -80,6 +78,11 @@ class Context:
             .limit(120)
         )
         points = tuple(tuple(row) for row in self.db.execute(query))
+        if address.source == "user":
+            pin = (address.lat, address.lng)
+            if not within_catalog_coverage(points, pin):
+                return None, "outside_catalog_coverage"
+            return pin, "user_unverified"
         return medoid(points), "simulated_city"
 
     def once(self, operation, key, payload, model, action, *, cache_if=None):

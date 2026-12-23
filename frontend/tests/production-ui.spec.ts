@@ -1,0 +1,317 @@
+import { expect, test, type Page, type Route } from '@playwright/test'
+import { foodPhoto } from '../src/foodPhotos'
+import type { Cart, Match } from '../src/api'
+
+const profile = { city: 'Pune', diet: 'nonveg', budget: null, allergens: [], unknown_allergens: [], version: 1 }
+const token = 'synthetic.test.token'
+const restaurant = { id: 'R1', name: 'Sample Kitchen', cuisine: 'Indian', rating: 4.5 }
+const dishes = ['Masala Dosa', ' MASALA dosa (Large) ', 'New unknown dish', 'Rasmalai'].map((name, index) => ({
+  id: `D${index + 1}`, name, price: 100, allergens: [], veg_type: 'veg', jain_friendly: false, spice_level: 1,
+}))
+const matches: Match[] = dishes.map(dish => ({
+  restaurant, dish, eta: { total_minutes: null, destination_type: 'outside_catalog_coverage' }, orderable: true,
+}))
+const emptyCart: Cart = { cart_id: 'test-cart', version: 1, restaurant: null, total_paise: 0, blockers: [], eta: null, lines: [] }
+
+type Reply = number | 'timeout'
+
+async function mockApi(page: Page, options: {
+  ready?: Reply[]
+  login?: Reply[]
+  profiles?: Reply[]
+  catalog?: Match[]
+  cart?: Cart
+  beforeReady?: (attempt: number) => Promise<void>
+  beforeLogout?: () => Promise<void>
+  beforeProfileUpdate?: () => Promise<void>
+} = {}) {
+  const calls = { ready: 0, login: 0, profile: 0, profileUpdate: 0, register: 0, logout: 0, preview: 0 }
+  async function reply(route: Route, status: Reply, json: object) {
+    if (status === 'timeout') {
+      // The browser aborts a shortened real AbortSignal timeout before this response.
+      await new Promise(resolve => setTimeout(resolve, 800))
+      await route.abort().catch(() => undefined)
+      return
+    }
+    await route.fulfill({ status, json: status >= 400 ? { error: 'synthetic', message: 'private fake diagnostic' } : json,
+      ...(status === 429 && { headers: { 'Retry-After': '1' } }) })
+  }
+  await page.route('**/api/**', async route => {
+    const path = new URL(route.request().url()).pathname
+    switch (path) {
+      case '/api/health': return route.fulfill({ json: { status: 'ok' } })
+      case '/api/ready': {
+        const attempt = ++calls.ready
+        await options.beforeReady?.(attempt)
+        return reply(route, options.ready?.[attempt - 1] ?? 200, { status: 'ready' })
+      }
+      case '/api/auth/login': {
+        const attempt = calls.login++
+        return reply(route, options.login?.[attempt] ?? 200, { token })
+      }
+      case '/api/profile': {
+        expect(route.request().headers().authorization).toBe(`Bearer ${token}`)
+        if (route.request().method() === 'PUT') {
+          calls.profileUpdate++
+          await options.beforeProfileUpdate?.()
+          return route.fulfill({ json: { ...profile, ...route.request().postDataJSON(), version: 2 } })
+        }
+        const attempt = calls.profile++
+        return reply(route, options.profiles?.[attempt] ?? 200, profile)
+      }
+      case '/api/auth/register':
+        calls.register++
+        return route.fulfill({ status: 201, json: { id: 'synthetic' } })
+      case '/api/auth/logout':
+        calls.logout++
+        await options.beforeLogout?.()
+        return route.fulfill({ status: 204 })
+      case '/api/cart': return route.fulfill({ json: options.cart ?? emptyCart })
+      case '/api/addresses': return route.fulfill({ json: [] })
+      case '/api/orders': return route.fulfill({ json: [] })
+      case '/api/orders/preview':
+        calls.preview++
+        return route.fulfill({ status: 409, json: { error: 'eta_unknown' } })
+      case '/api/genie': return route.fulfill({ json: { session: 'test', revision: 1, ai: false, busy: false, history: [], cards: options.catalog ?? [] } })
+      default:
+        if (path.startsWith('/api/restaurants')) {
+          return route.fulfill({ json: { matches: options.catalog ?? [], next_offset: null,
+            restaurant: path.endsWith('/menu') ? restaurant : null } })
+        }
+        return route.fulfill({ status: 404, json: { error: 'not_found' } })
+    }
+  })
+  return calls
+}
+
+async function fillCredentials(page: Page) {
+  await page.getByLabel('Email').fill('synthetic@example.org')
+  await page.getByLabel('Password').fill('synthetic-password-for-tests')
+}
+
+async function signIn(page: Page) {
+  await page.goto('/')
+  await fillCredentials(page)
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click()
+}
+
+async function expectSignedIn(page: Page) {
+  await expect(page.getByRole('button', { name: 'Account & profile', exact: true })).toBeVisible()
+  expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)])).toEqual(['theme'])
+}
+
+async function shortenTimeouts(page: Page) {
+  await page.addInitScript(() => {
+    const timeout = AbortSignal.timeout.bind(AbortSignal)
+    AbortSignal.timeout = duration => timeout(duration === 25000 || duration === 30000 ? 200 : duration)
+  })
+}
+
+test('cold readiness checks complete before a single login and profile request', async ({ page }) => {
+  let resume!: () => void
+  const ready = new Promise<void>(resolve => { resume = resolve })
+  const calls = await mockApi(page, { ready: [503, 200], login: [200], profiles: [200], beforeReady: attempt => attempt === 2 ? ready : Promise.resolve() })
+  try {
+    await signIn(page)
+    await expect(page.getByText('Waiting for service and database readiness (check 2 of 3)…')).toBeVisible({ timeout: 10000 })
+    expect(calls.login).toBe(0)
+    await page.locator('.account-form').dispatchEvent('submit')
+    expect(calls.ready).toBe(2)
+  } finally {
+    resume()
+  }
+  await expectSignedIn(page)
+  expect(calls).toMatchObject({ ready: 2, login: 1, profile: 1 })
+})
+
+for (const status of [401, 429, 503]) {
+  test(`login ${status} is diagnosed without automatic credential resubmission`, async ({ page }) => {
+    const calls = await mockApi(page, { login: [status] })
+    await signIn(page)
+    await expect(page.getByRole('alert')).toContainText(`HTTP ${status}`)
+    await expect(page.getByRole('alert')).toContainText(status === 401 ? 'Check your email and password' : 'Sign-in')
+    await expect(page.getByRole('alert')).not.toContainText('private fake diagnostic')
+    expect(calls).toMatchObject({ ready: 1, login: 1, profile: 0 })
+    if (status === 429) {
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeDisabled()
+      await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled({ timeout: 3000 })
+      expect(calls.login).toBe(1)
+    }
+  })
+}
+
+test('readiness timeouts stop after three probes without submitting credentials', async ({ page }) => {
+  await shortenTimeouts(page)
+  const calls = await mockApi(page, { ready: ['timeout', 'timeout', 'timeout'] })
+  await signIn(page)
+  await expect(page.getByRole('alert')).toContainText('Credentials were not submitted', { timeout: 15000 })
+  await expect(page.getByRole('alert')).toContainText('timed out')
+  expect(calls).toMatchObject({ ready: 3, login: 0, profile: 0 })
+})
+
+test('rate limited readiness stops before sending credentials', async ({ page }) => {
+  const calls = await mockApi(page, { ready: [429] })
+  await signIn(page)
+  await expect(page.getByRole('alert')).toContainText('Readiness check rate limited (HTTP 429)')
+  expect(calls).toMatchObject({ ready: 1, login: 0, profile: 0 })
+})
+
+test('login timeout stops after one credential submission', async ({ page }) => {
+  await shortenTimeouts(page)
+  const calls = await mockApi(page, { login: ['timeout'] })
+  await signIn(page)
+  await expect(page.getByRole('alert')).toContainText('Sign-in failed (request timed out)')
+  expect(calls).toMatchObject({ ready: 1, login: 1, profile: 0 })
+})
+
+test('401 from profile is distinct from invalid credentials', async ({ page }) => {
+  const calls = await mockApi(page, { login: [200], profiles: [401] })
+  await signIn(page)
+  await expect(page.getByRole('alert')).toContainText('Sign-in succeeded, but profile access was rejected (HTTP 401)')
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled()
+  await expect(page.getByRole('button', { name: 'Retry profile' })).toHaveCount(0)
+  expect(calls).toMatchObject({ login: 1, profile: 1 })
+})
+
+for (const status of [503, 429, 'timeout'] as const) {
+  test(`profile ${status} recovers using only the issued bearer and a manual GET`, async ({ page }) => {
+    if (status === 'timeout') await shortenTimeouts(page)
+    const calls = await mockApi(page, { login: [200], profiles: [status, 200] })
+    await signIn(page)
+    await expect(page.getByRole('alert')).toContainText('Sign-in succeeded, but profile loading')
+    await expect(page.getByLabel('Password')).toHaveCount(0)
+    expect(calls).toMatchObject({ login: 1, profile: 1 })
+    const retry = page.getByRole('button', { name: 'Retry profile' })
+    if (status === 429) await expect(retry).toBeDisabled()
+    await retry.click()
+    await expectSignedIn(page)
+    expect(calls).toMatchObject({ ready: 1, login: 1, profile: 2 })
+  })
+}
+
+test('registration waits for readiness and submits only once', async ({ page }) => {
+  let resume!: () => void
+  const ready = new Promise<void>(resolve => { resume = resolve })
+  const calls = await mockApi(page, { beforeReady: () => ready })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Create account', exact: true }).click()
+  await fillCredentials(page)
+  await page.getByLabel('City').selectOption('Pune')
+  await page.getByLabel('Diet').selectOption('veg')
+  try {
+    await page.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(page.getByText('Checking service and database readiness…')).toBeVisible()
+    await page.locator('.account-form').dispatchEvent('submit')
+    expect(calls.register).toBe(0)
+  } finally {
+    resume()
+  }
+  await expect(page.getByRole('alert')).toContainText('Account created')
+  expect(calls).toMatchObject({ ready: 1, register: 1, login: 0 })
+})
+
+test('leaving the sign-in page cancels readiness before credentials are sent', async ({ page }) => {
+  let resume!: () => void
+  const ready = new Promise<void>(resolve => { resume = resolve })
+  const calls = await mockApi(page, { beforeReady: () => ready })
+  try {
+    await signIn(page)
+    await expect(page.getByText('Checking service and database readiness…')).toBeVisible()
+    await page.evaluate(() => {
+      history.pushState({}, '', '/unavailable-test')
+      dispatchEvent(new PopStateEvent('popstate'))
+    })
+    await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible()
+  } finally {
+    resume()
+  }
+  await page.waitForLoadState('networkidle')
+  expect(calls).toMatchObject({ ready: 1, login: 0 })
+})
+
+test('sign-out revocation completes before a new sign-in can start', async ({ page }) => {
+  let resume!: () => void
+  const revoked = new Promise<void>(resolve => { resume = resolve })
+  const calls = await mockApi(page, { login: [200], profiles: [200], beforeLogout: () => revoked })
+  await signIn(page)
+  await expectSignedIn(page)
+  await page.getByRole('button', { name: 'Account & profile' }).click()
+  try {
+    await page.getByRole('button', { name: 'Sign out' }).click()
+    await expect(page.getByText('Signing out…')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeDisabled()
+    expect(calls.login).toBe(1)
+  } finally {
+    resume()
+  }
+  await expect(page.getByRole('alert')).toContainText('Signed out.')
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled()
+  expect(calls.logout).toBe(1)
+})
+
+test('a successful profile update is applied even if the user switches panels', async ({ page }) => {
+  let resume!: () => void
+  const updated = new Promise<void>(resolve => { resume = resolve })
+  const calls = await mockApi(page, { beforeProfileUpdate: () => updated })
+  await signIn(page)
+  await expectSignedIn(page)
+  await page.getByRole('button', { name: 'Account & profile' }).click()
+  await page.getByLabel('Diet').selectOption('veg')
+  const saved = page.waitForResponse(response => response.url().endsWith('/api/profile') && response.request().method() === 'PUT')
+  try {
+    await page.getByRole('button', { name: 'Save profile' }).click()
+    await expect.poll(() => calls.profileUpdate).toBe(1)
+    await page.getByRole('button', { name: 'Catalog', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Catalog' })).toBeVisible()
+  } finally {
+    resume()
+  }
+  await saved
+  await page.getByRole('button', { name: 'Account & profile' }).click()
+  await expect(page.getByLabel('Diet')).toHaveValue('veg')
+  expect(calls.profileUpdate).toBe(1)
+})
+
+test('dish name normalization preserves meaningful variants and rejects unknown paths', () => {
+  expect(foodPhoto(' MASALA Dosa (Large) ')).toBe(foodPhoto('Masala Dosa (Combo)'))
+  expect(foodPhoto('Veg Thali (Coastal) (Special)')).toBe('/food/veg-thali-coastal.webp')
+  expect(foodPhoto('Veg Thali')).toBeUndefined()
+  expect(foodPhoto('Egg Biryani')).not.toBe(foodPhoto('Mutton Biryani'))
+  expect(foodPhoto('https://example.org/masala-dosa')).toBeUndefined()
+  expect(foodPhoto('Unknown dish')).toBeUndefined()
+})
+
+test('catalog, menu and compact cards load local representative photos and handle unavailable photos', async ({ page }) => {
+  await mockApi(page, { login: [200], profiles: [200], catalog: matches })
+  await page.route('**/food/rasmalai.webp', route => route.abort())
+  await signIn(page)
+  await expectSignedIn(page)
+  const compact = page.locator('.food-card-compact').first()
+  await expect(compact.locator('img')).toHaveAttribute('src', '/food/masala-dosa.webp')
+  await expect(compact.getByText('Representative photo')).toBeVisible()
+  await page.getByRole('button', { name: 'Catalog', exact: true }).click()
+  const catalog = page.getByRole('region', { name: 'Catalog' })
+  const images = catalog.locator('img[src="/food/masala-dosa.webp"]')
+  await expect(images).toHaveCount(2)
+  await expect(images.first()).toHaveAttribute('loading', 'lazy')
+  await expect(images.first()).toHaveAttribute('decoding', 'async')
+  await images.first().scrollIntoViewIfNeeded()
+  await expect.poll(() => images.first().evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(300)
+  await expect(catalog.getByText('Photo unavailable')).toHaveCount(2)
+  await expect(catalog.getByText(/Representative images are generated/)).toBeVisible()
+  await page.getByRole('button', { name: 'View menu' }).first().click()
+  await expect(catalog.getByRole('heading', { name: 'Masala Dosa', exact: true })).toBeVisible()
+  await expect(catalog.locator('img[src="/food/masala-dosa.webp"]')).toHaveCount(2)
+})
+
+test('out-of-coverage ETA is unavailable and preview is disabled', async ({ page }) => {
+  const cart = { ...emptyCart, restaurant, total_paise: 10000, eta: matches[0].eta,
+    lines: [{ dish: dishes[0], quantity: 1, unit_paise: 10000, subtotal_paise: 10000, blockers: [] }] }
+  const calls = await mockApi(page, { login: [200], profiles: [200], catalog: matches, cart })
+  await signIn(page)
+  await expectSignedIn(page)
+  await page.getByRole('button', { name: 'Toggle cart' }).click()
+  await expect(page.getByText(/Choose or add a destination within Pune's catalog coverage/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Preview order' })).toBeDisabled()
+  expect(calls.preview).toBe(0)
+})

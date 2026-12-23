@@ -93,6 +93,7 @@ For example, request `GET /api/restaurants?diet=veg&under=300&limit=5` then send
 ```
 
 - Discovery returns restaurant (null for search), matches with restaurant, dish, eta and orderable, next_offset, constraints and limitation. Dish price is source INR. ETA includes prep_minutes, travel_minutes, total_minutes, destination_type, model and assumptions.
+- User-supplied destination pins are eligible for simulated estimates within the city's catalog radius (the farthest restaurant from its medoid). This conservative radius supports simulation only. Outside it, `destination_type` is `outside_catalog_coverage`, travel and total are null, and deadline filtering and preview reject with `eta_unknown`. Evaluation continues to use its city medoid and the 20 km/h simulation.
 - A basket contains cart_id, version, restaurant, lines (dish, quantity, unit_paise, subtotal_paise, blockers), total_paise, additional_fees_paise (zero), constraints, blockers, eta and limitation.
 - Send `{}` to preview. The response carries confirmation_id, cart, destination, profile_version, approvals_required (two above 200000 paise, otherwise one), expires_at and simulated. A new preview replaces the previous one. The ID alone confers no authorization.
 - Receipts include order_id, placed_at, status, events with status and occurred_at, cart, destination and simulated. See the [schedule](../ARCHITECTURE.md#lifecycles). REST exposes no approval or placement route.

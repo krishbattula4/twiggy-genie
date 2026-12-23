@@ -1,6 +1,8 @@
 import asyncio
+import logging
 import os
 from contextlib import asynccontextmanager
+from time import monotonic
 
 import anyio
 from fastapi import FastAPI, Request
@@ -23,6 +25,8 @@ from .genie.provider import Gemini
 from .mcp_transport import Endpoint, check_body, manager
 from .p9.api import router as groups
 from .security import DB, Limiter
+
+logger = logging.getLogger("uvicorn.error")
 
 
 @asynccontextmanager
@@ -103,6 +107,13 @@ app.add_middleware(LimitBody)
 @app.middleware("http")
 async def protect(request: Request, call_next):
     path = request.scope["path"].rstrip("/")
+    stage = {
+        ("POST", "/api/auth/login"): "login",
+        ("POST", "/api/auth/register"): "registration",
+        ("GET", "/api/profile"): "profile_read",
+        ("GET", "/api/ready"): "readiness",
+    }.get((request.method, path))
+    started = monotonic()
     if path == "/mcp" and request.scope["path"] != path:
         return JSONResponse({"error": "not_found"}, 404)
     limits = {"/api/auth/register": 12, "/api/auth/login": 30, "/api/eval/token": 120}
@@ -110,8 +121,15 @@ async def protect(request: Request, call_next):
         limits[path] = 120
     peer = request.client.host if request.client else "unknown"
     if path in limits and not request.app.state.limiter.allow((peer, path), limits[path]):
+        if stage:
+            logger.warning("account stage=%s status=429", stage)
         return JSONResponse({"error": "rate_limited"}, 429, headers={"Retry-After": "60"})
     response = await call_next(request)
+    if stage and response.status_code >= 400:
+        logger.warning(
+            "account stage=%s status=%d elapsed_ms=%d",
+            stage, response.status_code, int((monotonic() - started) * 1000),
+        )
     if path.startswith("/api/groups"):
         response.headers["Referrer-Policy"] = "no-referrer"
     response.headers["Cache-Control"] = "no-store"

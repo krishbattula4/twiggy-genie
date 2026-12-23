@@ -87,6 +87,15 @@ def medoid(points: tuple):
     return min(points, key=score)[1:] if points else None
 
 
+def within_catalog_coverage(points: tuple, pin: tuple) -> bool:
+    """Conservative simulation coverage: the city's catalog radius around its medoid."""
+    center = medoid(points)
+    if center is None or None in pin:
+        return False
+    radius = max(distance(center, row[1:]) for row in points)
+    return distance(center, pin) <= radius
+
+
 def estimate(prep: int, restaurant, point, source: str) -> Estimate:
     travel = None
     if point and None not in point:

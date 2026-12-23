@@ -1,12 +1,37 @@
-import { type FormEvent, useCallback, useEffect, useState } from 'react'
+import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { MapPin, ShieldCheck, Trash2, User } from 'lucide-react'
-import { account, AccountError, type Address, type Profile } from './api'
+import { account, AccountError, waitForReady, type Address, type Profile } from './api'
 import { clearStoredMemoryPreference } from './components/PreferenceMemory'
 
 const cities = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
 const diets = ['veg', 'jain', 'eggetarian', 'nonveg']
 export type { Profile }
 export type Session = { token: string; profile: Profile }
+
+function failureDetail(error: unknown) {
+  if (error instanceof AccountError) return `HTTP ${error.status}`
+  if (error instanceof Error && error.name === 'TimeoutError') return 'request timed out'
+  return 'connection or response error'
+}
+
+type AccountStage = 'Readiness check' | 'Sign-in' | 'Registration' | 'Profile update'
+
+function submissionFailure(stage: AccountStage, error: unknown, limited: boolean) {
+  const status = error instanceof AccountError ? error.status : 0
+  if (limited) {
+    const detail = stage === 'Readiness check' ? ' Credentials were not submitted.' : ''
+    return `${stage} rate limited (HTTP 429).${detail} Wait before retrying.`
+  }
+  if (stage === 'Readiness check') return `Service is not ready (${failureDetail(error)}). Credentials were not submitted. Please retry.`
+  if (stage === 'Sign-in' && status === 401) return 'Sign-in rejected (HTTP 401). Check your email and password.'
+  if (status === 422) return 'Check your details and try again.'
+  if (stage === 'Registration') {
+    if (status === 409) return 'Registration unavailable. Try signing in.'
+    return `Registration could not be confirmed (${failureDetail(error)}). Try signing in if your account was created.`
+  }
+  if (stage === 'Profile update') return `Profile update could not be confirmed (${failureDetail(error)}). Check your profile before trying again.`
+  return `${stage} failed (${failureDetail(error)}). Please retry.`
+}
 
 function Preferences({ profile }: { profile?: Profile }) {
   return (
@@ -159,6 +184,8 @@ export function Account({
   onAddressChange,
   notice,
   onNotice,
+  signingOut = false,
+  onSigningOut,
 }: {
   session?: Session
   setSession: (session?: Session) => void
@@ -166,15 +193,71 @@ export function Account({
   addressRefresh?: number
   notice?: string
   onNotice?: (text: string) => void
+  signingOut?: boolean
+  onSigningOut?: (pending: boolean) => void
 }) {
   const [register, setRegister] = useState(false)
   const [busy, setBusy] = useState(false)
+  const inFlight = useRef(false)
+  const authAttempt = useRef<AbortController | null>(null)
+  const [progress, setProgress] = useState('')
+  const [pendingToken, setPendingToken] = useState<string>()
+  const [retryAt, setRetryAt] = useState(0)
   const [localMessage, setLocalMessage] = useState('')
   const message = onNotice ? (notice ?? '') : localMessage
   const setMessage = onNotice ?? setLocalMessage
 
+  useEffect(() => () => authAttempt.current?.abort(), [])
+
+  useEffect(() => {
+    if (!retryAt) return
+    const timer = window.setTimeout(() => setRetryAt(0), Math.max(0, retryAt - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [retryAt])
+
+  function rateLimit(error: unknown) {
+    if (error instanceof AccountError && error.status === 429) {
+      setRetryAt(Date.now() + error.retryAfterMs)
+      return true
+    }
+    return false
+  }
+
+  async function finishSignIn(token: string, signal: AbortSignal) {
+    setProgress('Loading your profile…')
+    try {
+      const profile = await account<Profile>('/profile', 'GET', token, undefined, signal)
+      signal.throwIfAborted()
+      if (!profile || typeof profile.city !== 'string' || typeof profile.diet !== 'string'
+          || typeof profile.version !== 'number' || !Array.isArray(profile.allergens)
+          || !Array.isArray(profile.unknown_allergens)) {
+        throw new Error('Unexpected profile response')
+      }
+      setPendingToken(undefined)
+      setSession({ token, profile })
+    } catch (error) {
+      if (signal.aborted) return
+      const status = error instanceof AccountError ? error.status : 0
+      if (status === 401 || status === 403) {
+        setPendingToken(undefined)
+        setMessage(`Sign-in succeeded, but profile access was rejected (${failureDetail(error)}). Sign in again.`)
+      } else {
+        // The issued token remains in memory. Retrying only this GET avoids a second login POST.
+        setPendingToken(token)
+        setMessage(rateLimit(error)
+          ? 'Sign-in succeeded, but profile loading was rate limited (HTTP 429). Wait before retrying the profile.'
+          : `Sign-in succeeded, but profile loading failed (${failureDetail(error)}). Retry loading your profile.`)
+      }
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (inFlight.current || signingOut || retryAt) return
+    inFlight.current = true
+    const controller = new AbortController()
+    if (!session) authAttempt.current = controller
+    const signal = controller.signal
     const form = new FormData(event.currentTarget)
     const field = (key: string) => String(form.get(key) ?? '')
     const preferences = {
@@ -185,47 +268,65 @@ export function Account({
     }
     setBusy(true)
     setMessage('')
+    let stage: AccountStage = session ? 'Profile update' : 'Readiness check'
     try {
       if (session) {
+        setProgress('Saving your profile…')
         const profile = await account<Profile>('/profile', 'PUT', session.token,
-          { ...preferences, version: session.profile.version })
+          { ...preferences, version: session.profile.version }, signal)
+        signal.throwIfAborted()
         setSession({ ...session, profile })
         setMessage('Profile saved.')
+      } else if (pendingToken) {
+        await finishSignIn(pendingToken, signal)
       } else {
         const credentials = { email: field('email'), password: field('password') }
+        await waitForReady((attempt, total) => setProgress(attempt === 1
+          ? 'Checking service and database readiness…'
+          : `Waiting for service and database readiness (check ${attempt} of ${total})…`), signal)
+        signal.throwIfAborted()
         if (register) {
-          await account('/auth/register', 'POST', undefined, { ...credentials, ...preferences })
+          stage = 'Registration'
+          setProgress('Creating your account…')
+          await account('/auth/register', 'POST', undefined, { ...credentials, ...preferences }, signal)
+          signal.throwIfAborted()
           setRegister(false)
           setMessage('Account created. Sign in to continue.')
         } else {
-          const { token } = await account<{ token: string }>('/auth/login', 'POST', undefined, credentials)
-          const profile = await account<Profile>('/profile', 'GET', token)
-          setSession({ token, profile })
+          stage = 'Sign-in'
+          setProgress('Signing in…')
+          const { token } = await account<{ token: string }>('/auth/login', 'POST', undefined, credentials, signal)
+          signal.throwIfAborted()
+          if (typeof token !== 'string' || !token || token.length > 2048) throw new Error('Unexpected sign-in response')
+          await finishSignIn(token, signal)
         }
       }
     } catch (error) {
+      if (signal.aborted) return
       const status = error instanceof AccountError ? error.status : 0
       if (session && (status === 401 || status === 409)) {
         clearStoredMemoryPreference()
         setSession(undefined)
         setMessage('Your session or profile changed. Sign in again.')
       } else {
-        setMessage(
-          status === 429 ? 'Too many attempts. Wait a minute and retry.'
-            : status === 401 ? 'Check your email and password.'
-              : status === 409 ? 'Registration unavailable. Try signing in.'
-                : status === 422 ? 'Check your details and try again.'
-                  : 'Could not reach your account. Please retry.',
-        )
+        setMessage(submissionFailure(stage, error, rateLimit(error)))
       }
     } finally {
-      setBusy(false)
+      inFlight.current = false
+      authAttempt.current = null
+      if (!signal.aborted) {
+        setBusy(false)
+        setProgress('')
+      }
     }
   }
 
   async function logout() {
-    if (!session) return
+    if (!session || inFlight.current) return
+    inFlight.current = true
     setBusy(true)
+    setMessage('')
+    onSigningOut?.(true)
     clearStoredMemoryPreference()
     setSession(undefined)
     try {
@@ -234,11 +335,13 @@ export function Account({
     } catch {
       setMessage('Signed out locally. Server revocation could not be confirmed.')
     } finally {
+      inFlight.current = false
       setBusy(false)
+      onSigningOut?.(false)
     }
   }
 
-  const mode = session ? 'Your profile' : register ? 'Create account' : 'Sign in'
+  const mode = session ? 'Your profile' : pendingToken ? 'Finish sign-in' : register ? 'Create account' : 'Sign in'
   return (
     <div className={session ? 'account account-signed-in' : 'account'}>
       <div className="section-head">
@@ -252,8 +355,8 @@ export function Account({
       </div>
 
       <form key={mode + session?.profile.version} onSubmit={submit} className="account-form">
-        <fieldset disabled={busy} className="account-fields">
-          {!session && (
+        <fieldset disabled={busy || signingOut || Boolean(retryAt)} className="account-fields">
+          {!session && !pendingToken && (
             <>
               <label>
                 Email
@@ -274,10 +377,14 @@ export function Account({
           {(session || register) && <Preferences profile={session?.profile} />}
           <div className="account-actions">
             <button type="submit" className="btn-primary">
-              {busy ? 'Working…' : session ? 'Save profile' : mode}
+              {busy ? 'Working…' : session ? 'Save profile' : pendingToken ? 'Retry profile' : mode}
             </button>
             {session ? (
               <button type="button" className="btn-soft" onClick={logout}>Sign out</button>
+            ) : pendingToken ? (
+              <button type="button" className="btn-soft" onClick={() => { setPendingToken(undefined); setMessage('Sign in again to continue.') }}>
+                Start over
+              </button>
             ) : (
               <button
                 type="button"
@@ -290,6 +397,7 @@ export function Account({
           </div>
         </fieldset>
       </form>
+      {(progress || signingOut) && <p className="muted-copy" role="status">{signingOut ? 'Signing out…' : progress}</p>}
       {message && <p className="account-message" role="alert">{message}</p>}
       {session && (
         <SavedAddresses

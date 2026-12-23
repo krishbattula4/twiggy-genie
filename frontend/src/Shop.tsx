@@ -319,12 +319,21 @@ export function Shop({
   function destination(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const data = new FormData(event.currentTarget)
+    const latText = String(data.get('lat') ?? '').trim()
+    const lngText = String(data.get('lng') ?? '').trim()
+    const lat = Number(latText)
+    const lng = Number(lngText)
+    if (!latText || !lngText || !Number.isFinite(lat) || !Number.isFinite(lng)
+        || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
+      setError('Enter valid latitude and longitude for your destination.')
+      return
+    }
     void run(async () => {
       await account('/addresses', 'POST', token, {
         city: profile.city,
         address_text: data.get('address'),
-        lat: Number(data.get('lat')),
-        lng: Number(data.get('lng')),
+        lat,
+        lng,
       })
       setAddingDestination(false)
       onAddressChange?.()
@@ -619,12 +628,15 @@ export function Shop({
                   Check before preview — {cart.blockers.join(', ').replaceAll('_', ' ')}
                 </p>
               )}
+              {cart.eta?.destination_type === 'outside_catalog_coverage' && (
+                <p className="inline-warn">Choose or add a destination within {profile.city}'s catalog coverage to preview your order.</p>
+              )}
 
               {(!inDrawer || !isDesktopViewport()) &&
                 (cart.blockers.includes('destination_missing') || addingDestination) && (
                 <form className="destination-form" onSubmit={destination}>
                   <p className="muted-copy">
-                    Add your own pin in {profile.city}. Coordinates are unverified. Simulation only.
+                    Enter your actual latitude and longitude in {profile.city}. Estimates are simulated and available only within catalog coverage.
                   </p>
                   <label>
                     Destination label
@@ -633,11 +645,11 @@ export function Shop({
                   <div className="coord-grid">
                     <label>
                       Latitude
-                      <input name="lat" type="number" min={-90} max={90} step="any" placeholder="0" required />
+                      <input name="lat" type="number" min={-90} max={90} step="any" required />
                     </label>
                     <label>
                       Longitude
-                      <input name="lng" type="number" min={-180} max={180} step="any" placeholder="0" required />
+                      <input name="lng" type="number" min={-180} max={180} step="any" required />
                     </label>
                   </div>
                   <button type="submit" className="btn-soft">Save destination</button>
@@ -648,7 +660,7 @@ export function Shop({
                 <button
                   type="button"
                   className="btn-primary"
-                  disabled={cart.blockers.length > 0}
+                  disabled={cart.blockers.length > 0 || cart.eta?.total_minutes == null}
                   onClick={() => run(async () => {
                     const result = await account<Preview>('/orders/preview', 'POST', token,
                       { expected_version: cart.version, idempotency_key: crypto.randomUUID() })
@@ -752,7 +764,7 @@ export function Shop({
                 </form>
 
                 <p className="view-footnote">
-                  Only listed allergens are checked. Cross-contact is unknown. Decorative food illustrations are not photos.
+                  Only listed allergens are checked. Cross-contact is unknown. Representative images are generated and may differ from the actual dish or serving.
                 </p>
 
                 {busy && !page && <CatalogSkeleton count={4} />}

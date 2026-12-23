@@ -185,6 +185,35 @@ def test_eta(buyer, client, market):
     assert user.call(place, code) == "quote_changed"
 
 
+def test_outside_catalog_pin_cannot_quote_or_satisfy_deadline(client, market):
+    user = Customer(client, market, regular=True)
+    pin = {"city": "Pune", "lat": 13, "lng": 77.59, "address_text": "Out of coverage"}
+    saved = user.request("POST", "/addresses", json=pin)
+    assert saved.status_code == 201
+    address = saved.json()
+    for path in ("/restaurants", "/restaurants/R901/menu"):
+        response = user.request("GET", path)
+        assert response.status_code == 200
+        matches = response.json()["matches"]
+        assert matches
+        for match in matches:
+            eta = match["eta"]
+            assert eta["travel_minutes"] is None and eta["total_minutes"] is None
+            assert eta["destination_type"] == "outside_catalog_coverage"
+        error(user.request("GET", path + "?max_eta_minutes=120"), "eta_unknown")
+    error(user.add(limits={"max_eta_minutes": 120}), "eta_unknown")
+    cart = user.add().json()
+    assert cart["eta"]["total_minutes"] is None
+    error(user.preview(), "eta_unknown")
+    # Correcting the existing destination restores a calculated estimate.
+    corrected = user.request(
+        "PUT", "/addresses/" + address["id"],
+        json=pin | {"lat": 0, "lng": 0, "revision": address["revision"]},
+    )
+    assert corrected.status_code == 200
+    assert user.preview().json()["cart"]["eta"]["total_minutes"] == 10
+
+
 def test_profile_changes(client, market):
     user = Customer(client, market, regular=True)
     user.request(

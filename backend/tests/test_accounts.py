@@ -9,7 +9,7 @@ import pytest
 from argon2 import extract_parameters
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select, text, update
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.main import app
@@ -67,6 +67,36 @@ def test_registration_login(client, engine, caplog):
         assert sensitive not in caplog.text
     assert client.post("/api/auth/logout", headers=auth).status_code == 204
     assert client.get("/api/auth/me", headers=auth).status_code == 401
+
+
+def test_database_unavailable_during_readiness_login_or_profile(client, monkeypatch, caplog):
+    creds = credentials()
+    assert client.post("/api/auth/register", json=creds | PREFS).status_code == 201
+    marker = "synthetic database failure detail"
+
+    def unavailable(*args, **kwargs):
+        raise SQLAlchemyError(marker)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(Session, "scalar", unavailable)
+        assert client.get("/api/health").json() == {"status": "ok"}
+        for response in (client.get("/api/ready"), client.post("/api/auth/login", json=creds)):
+            assert response.status_code == 503 and response.json() == {"error": "unavailable"}
+
+    assert client.get("/api/ready").json() == {"status": "ready"}
+    issued = client.post("/api/auth/login", json=creds)
+    assert issued.status_code == 200
+    auth = bearer(issued.json()["token"])
+    with monkeypatch.context() as patch:
+        patch.setattr(Session, "get", unavailable)
+        response = client.get("/api/profile", headers=auth)
+        assert response.status_code == 503 and response.json() == {"error": "unavailable"}
+    assert client.get("/api/profile", headers=auth).status_code == 200
+    assert "stage=readiness status=503" in caplog.text
+    assert "stage=login status=503" in caplog.text
+    assert "stage=profile_read status=503" in caplog.text
+    assert marker not in caplog.text and creds["password"] not in caplog.text
+    assert creds["email"] not in caplog.text and issued.json()["token"] not in caplog.text
 
 
 @pytest.mark.parametrize(
