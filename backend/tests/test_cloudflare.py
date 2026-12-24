@@ -403,7 +403,10 @@ def test_usage_outside_bound_fences_next_dispatch(engine, grant, monkeypatch, us
         asyncio.run(provider.propose(("show", "cart"), ["view_cart"], uuid4(), []))
     with Session(engine) as db:
         row = db.scalars(select(Attempt).where(Attempt.model == CF_MODEL)).one()
-        assert row.retry_at > datetime.now(UTC) + timedelta(hours=23)
+        hours = 24 if usage.get("completion_tokens") != -1 else 1
+        assert timedelta(hours=hours, minutes=-1) < row.retry_at - datetime.now(UTC) <= timedelta(
+            hours=hours
+        )
         assert store.cf_neurons(row) >= 200
         if "total_tokens" in usage or "completion_tokens_details" in usage:
             assert store.cf_neurons(row) > 200

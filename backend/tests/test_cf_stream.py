@@ -11,7 +11,7 @@ import httpx
 import pytest
 
 from app.genie import store
-from app.genie.cloudflare import WorkersAI, exceeds_bound, read_call
+from app.genie.cloudflare import WorkersAI, cooldown, exceeds_bound, read_call
 
 
 def meter(count, **extra):
@@ -97,7 +97,14 @@ def test_later_snapshot_cannot_hide_overage():
     assert exceeds_bound(stats)
 
 
-def test_mock_transport_keeps_reservation_and_cooldown(monkeypatch):
+@pytest.mark.parametrize(
+    "delay, hours, reason",
+    [
+        ("60", 1, "invalid_metering"),
+        ("7200", 2, "provider_retry_after"),
+    ],
+)
+def test_mock_transport_keeps_reservation_and_cooldown(monkeypatch, caplog, delay, hours, reason):
     reserve, settle = Mock(), Mock()
     monkeypatch.setattr(store, "reserve", reserve)
     monkeypatch.setattr(store, "settle", settle)
@@ -106,7 +113,9 @@ def test_mock_transport_keeps_reservation_and_cooldown(monkeypatch):
     monkeypatch.setenv("CF_QUOTA_MODE", "pilot")
     monkeypatch.setattr(WorkersAI, "available", lambda self: True)
     response = httpx.Response(
-        200, headers={"content-type": "text/event-stream"}, content=fixture(meter(4), meter(2))
+        200,
+        headers={"content-type": "text/event-stream", "Retry-After": delay},
+        content=fixture(meter(4), meter(2)),
     )
     handler = Mock(return_value=response)
     worker = WorkersAI(None, uuid4(), uuid4(), httpx.MockTransport(handler))
@@ -119,7 +128,10 @@ def test_mock_transport_keeps_reservation_and_cooldown(monkeypatch):
     _, _, stats, retry = settle.call_args.args
     assert stats["failure_reason"] == "usage_regression"
     assert stats["outcome"] == "invalid_proposal"
-    assert retry >= before + timedelta(days=1)
+    assert before + timedelta(hours=hours) <= retry <= datetime.now(UTC) + timedelta(hours=hours)
+    assert stats["cooldown_reason"] == reason
+    assert reason in caplog.text and retry.isoformat() in caplog.text
+    assert "synthetic" not in caplog.text
     assert store.cf_neurons(SimpleNamespace(result=stats)) == 200
     assert "synthetic" not in repr(stats)
 
@@ -141,3 +153,40 @@ def test_synthetic_dashboard_equivalent_with_final_usage_only_finish():
     assert stats == {"input": 429, "output": 159}
     assert store.neurons(429, 159) == 13
     assert store.cf_neurons(SimpleNamespace(result=stats)) == 200
+
+
+@pytest.mark.parametrize(
+    "stats, seconds, expected, reason",
+    [
+        ({"status": 429}, None, 60, "rate_limit"),
+        ({"status": 429}, 30, 60, "rate_limit"),
+        ({"status": 429}, 90000, 90000, "provider_retry_after"),
+        ({"status": 503}, 7200, 7200, "provider_retry_after"),
+        ({"input": 8193}, 3600, 86400, "token_bound"),
+        ({"output": 513, "usage_invalid": True}, None, 86400, "token_bound"),
+        ({"output": 513}, 90000, 90000, "provider_retry_after"),
+        ({"usage_invalid": True}, None, 3600, "invalid_metering"),
+        ({"status": 200}, None, None, None),
+    ],
+)
+def test_new_attempt_deadline(stats, seconds, expected, reason):
+    now = datetime.now(UTC)
+    provider = now + timedelta(seconds=seconds) if seconds else None
+    assert cooldown(stats, provider, now) == (
+        now + timedelta(seconds=expected) if expected else None
+    )
+    assert stats.get("cooldown_reason") == reason
+
+
+def test_existing_fence_still_blocks_after_new_cooldown():
+    owner = uuid4()
+    now = datetime.now(UTC)
+    old = SimpleNamespace(retry_at=now + timedelta(hours=23))
+    new = cooldown({"usage_invalid": True}, None, now)
+    db = Mock()
+    db.scalars.return_value.all.return_value = []
+    db.scalar.side_effect = lambda query: old.retry_at > query.compile().params["retry_at_1"]
+    with pytest.raises(store.CloudflareExhausted):
+        store.cf_budget(db, "cloudflare-production-v1", owner, new + timedelta(seconds=1))
+    assert old.retry_at == now + timedelta(hours=23)
+    db.execute.assert_not_called()

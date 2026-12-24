@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 import os
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -23,6 +24,26 @@ from .eligibility import (
     cf_scope,
 )
 from .provider import PROMPT, Proposal, declarations, provider_input, retry_at, validate
+
+logger = logging.getLogger("uvicorn.error")
+
+
+def cooldown(stats, provider_deadline, now):
+    """Choose a deadline only for the new attempt. Existing fences remain independent."""
+    deadline = provider_deadline
+    reason = "provider_retry_after"
+    if exceeds_bound(stats):
+        reason, deadline = "token_bound", now + timedelta(days=1)
+    elif stats.get("usage_invalid"):
+        reason, deadline = "invalid_metering", now + timedelta(hours=1)
+    elif stats.get("status") == 429:
+        reason, deadline = "rate_limit", now + timedelta(minutes=1)
+    if provider_deadline and provider_deadline > deadline:
+        reason, deadline = "provider_retry_after", provider_deadline
+    if deadline and deadline > now:
+        stats["cooldown_reason"] = reason
+        return deadline
+    return None
 
 
 def unique_keys(pairs):
@@ -257,13 +278,10 @@ class WorkersAI:
                 client.stream("POST", url, headers=headers, content=encoded) as response,
             ):
                 stats["status"] = response.status_code
+                retry = retry_at(response.headers, response.status_code)
                 if response.status_code != 200:
-                    retry = retry_at(response.headers, response.status_code)
                     stats["outcome"] = "provider_error"
                     if response.status_code == 429:
-                        retry = max(
-                            retry or datetime.now(UTC), datetime.now(UTC) + timedelta(minutes=1)
-                        )
                         raise store.CloudflareExhausted
                     raise RuntimeError("provider_error")
                 media = response.headers.get("content-type", "").split(";")[0].strip().lower()
@@ -293,12 +311,16 @@ class WorkersAI:
             stats["outcome"] = "provider_error"
             raise RuntimeError("provider_error") from None
         finally:
-            if exceeds_bound(stats) or stats.get("usage_invalid"):
-                # Suspend all further admissions across modes if observed accounting
-                # contradicts our bounds. The reservation and reported counts persist.
-                retry = max(retry or datetime.now(UTC), datetime.now(UTC) + timedelta(days=1))
+            retry = cooldown(stats, retry, datetime.now(UTC))
             with anyio.CancelScope(shield=True):
                 await asyncio.to_thread(store.settle, self.engine, ticket, stats, retry)
+            if retry:
+                logger.warning(
+                    "Cloudflare dispatch suspended reason=%s failure=%s retry_at_utc=%s",
+                    stats["cooldown_reason"],
+                    stats.get("failure_reason", stats["outcome"]),
+                    retry.isoformat(),
+                )
 
 
 def exceeds_bound(stats):
