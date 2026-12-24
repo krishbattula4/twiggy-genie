@@ -13,7 +13,7 @@ from sqlalchemy import func, select
 from ..commerce.cart import ActiveCart
 from ..commerce.checkout import external_placement, preview
 from ..commerce.context import Context, digest, utc
-from ..commerce.contracts import Change, Conflict, Filters, Limits, Preview
+from ..commerce.contracts import CartSnapshot, Change, Conflict, Filters, Limits, Preview
 from ..commerce.policy import dish_issues
 from ..models import Dish, GroupOrder, Restaurant, User
 from ..security import DB, Owner
@@ -32,6 +32,7 @@ class Command(BaseModel):
     dish_id: str = Field(default="", max_length=5)
     quantity: int = Field(default=1, ge=0, le=99)
     action: str = Field(default="", max_length=43)
+    replace_cart: CartSnapshot | None = None
 
 
 class Create(BaseModel):
@@ -106,6 +107,7 @@ def summary(group, data, people, viewer):
         blocked = True
     totals = dict.fromkeys(data["members"], 0)
     details = {}
+    restaurant_id = None
     restaurant_name = None
     for uid, lines in data["members"].items():
         for did, qty in lines.items():
@@ -115,6 +117,7 @@ def summary(group, data, people, viewer):
             details[did] = {"name": dish.name, "unit_paise": dish.price * 100}
             totals[uid] += dish.price * 100 * qty
             if restaurant_name is None:
+                restaurant_id = dish.restaurant_id
                 restaurant_name = db.get(Restaurant, dish.restaurant_id).name
     invite = data.get("invite")
     guest_aliases = {
@@ -131,6 +134,7 @@ def summary(group, data, people, viewer):
         budget_paise=data["budget"],
         expires_at=data["expires"],
         invitation_expires_at=invite["expires"] if invite and viewer == data["owner"] else None,
+        restaurant_id=restaurant_id,
         restaurant_name=restaurant_name,
         item_details=details,
         members=[
@@ -225,12 +229,17 @@ def command(gid: UUID, payload: Command, db: DB, owner: Owner):
         group = load(db, gid)
         data = copy.deepcopy(group.data)
         uid, op = str(owner.id), payload.operation
+        if payload.replace_cart is not None and op != "preview":
+            raise HTTPException(422)
         if uid not in data["members"] and op != "join":
             raise HTTPException(403)
         if op not in {"join", "item"} and uid != data["owner"]:
             raise HTTPException(403)
         replay_key = digest([uid, payload.key])
-        fingerprint = digest(payload.model_dump())
+        fingerprint_data = payload.model_dump(mode="json")
+        if payload.replace_cart is None:
+            fingerprint_data.pop("replace_cart")  # Preserve prior replay fingerprints.
+        fingerprint = digest(fingerprint_data)
         if replay_key in data["replays"]:
             old = data["replays"][replay_key]
             if old["digest"] != fingerprint:
@@ -291,10 +300,16 @@ def command(gid: UUID, payload: Command, db: DB, owner: Owner):
         live = digest([[u, c.profile.version, c.rules.model_dump()] for u, c in people.items()])
         if op == "preview":
             cart = ActiveCart(ctx)
-            if cart.view().lines:
+            if payload.replace_cart:
+                cart.check_snapshot(
+                    payload.replace_cart.cart_id, payload.replace_cart.expected_version
+                )
+                cart.replace_contents(aggregate, limits)
+            elif cart.view().lines:
                 raise Conflict("owner_cart_not_empty")
-            for did, qty in aggregate.items():
-                cart.edit(Change(dish_id=did, quantity=qty, limits=limits))
+            else:
+                for did, qty in aggregate.items():
+                    cart.edit(Change(dish_id=did, quantity=qty, limits=limits))
             quote = preview(ctx, Preview(limits=limits))
             data.update(
                 state="LOCKED",

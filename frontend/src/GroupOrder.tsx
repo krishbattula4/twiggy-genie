@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { account, formatRupees, type Match, type Page, type Preview } from './api'
+import { account, formatRupees, type Cart, type Match, type Page, type Preview } from './api'
+import { CartSwitchDialog } from './components/CartSwitchDialog'
 import { FoodPhoto } from './components/FoodPhoto'
 
 type GroupRef = { id: string; owner: boolean; state: string; expires_at: string }
 type Group = GroupRef & {
   blocked?: boolean
   version: number; total_paise: number; budget_paise: number; invitation_expires_at?: string | null
-  restaurant_name?: string | null; item_details?: Record<string, { name: string; unit_paise: number }>
+  restaurant_id?: string | null; restaurant_name?: string | null
+  item_details?: Record<string, { name: string; unit_paise: number }>
   members: { alias: string; self: boolean; items: Record<string, number>; subtotal_paise: number }[]
   review?: { action: string; stage: number; quote: Preview }
   receipt?: { order_id: string }
@@ -14,7 +16,7 @@ type Group = GroupRef & {
 }
 const expiry = (value?: string | null) => value ? new Date(value).toLocaleString('en-IN') : 'Unavailable'
 
-export function GroupOrder({ token, onCommerceChange }: { token: string; onCommerceChange: () => void }) {
+export function GroupOrder({ token, cart, onCommerceChange }: { token: string; cart?: Cart; onCommerceChange: () => void }) {
   const [group, setGroup] = useState<Group>()
   const [groups, setGroups] = useState<GroupRef[]>([])
   const [budget, setBudget] = useState('500')
@@ -25,6 +27,7 @@ export function GroupOrder({ token, onCommerceChange }: { token: string; onComme
   const [results, setResults] = useState<Page>()
   const [dish, setDish] = useState<{ id: string; name: string }>()
   const [quantity, setQuantity] = useState('1')
+  const [replaceCart, setReplaceCart] = useState<Cart>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [now, setNow] = useState(Date.now())
@@ -67,12 +70,13 @@ export function GroupOrder({ token, onCommerceChange }: { token: string; onComme
     if (!/^[a-f0-9-]{36}$/.test(id)) throw new Error('Invalid group link.')
     return { id, invite }
   }
-  async function command(operation: string, item?: { id: string; quantity: number }) {
+  async function command(operation: string, item?: { id: string; quantity: number }, replacement?: Cart) {
     if (!group) return
     const next = await account<Group>(`/groups/${group.id}`, 'POST', token, {
       operation, expected_version: group.version, key: crypto.randomUUID(),
       ...(item && { dish_id: item.id, quantity: item.quantity }),
       ...(operation === 'confirm' && { action: group.review?.action }),
+      ...(replacement && { replace_cart: { cart_id: replacement.cart_id, expected_version: replacement.version } }),
     })
     showGroup(next)
     if (operation === 'preview' || operation === 'confirm' || operation === 'unlock') onCommerceChange()
@@ -93,6 +97,11 @@ export function GroupOrder({ token, onCommerceChange }: { token: string; onComme
     void perform(() => command('item', { id: dish.id, quantity: Number(quantity) }))
   }
   return <section className="panel group-panel" aria-label="Group ordering">
+    {replaceCart?.restaurant && group && <CartSwitchDialog from={replaceCart.restaurant.name}
+      count={replaceCart.lines.reduce((total, line) => total + line.quantity, 0)}
+      destination={`the group basket from ${group.restaurant_name ?? 'your selected restaurant'}`}
+      confirm={async () => { await command('preview', undefined, replaceCart); setReplaceCart(undefined) }}
+      cancel={() => setReplaceCart(undefined)} />}
     <div className="section-head"><h2 className="panel-heading">Group ordering</h2>{group && <span className="badge badge-accent">{group.state}</span>}</div>
     <p className="muted-copy">Each participant signs in. Shared dishes follow the strictest diet, combined exclusions and budget limits. Listed allergens do not verify cross-contact.</p>
     <fieldset disabled={busy} className="group-fields">
@@ -147,6 +156,7 @@ export function GroupOrder({ token, onCommerceChange }: { token: string; onComme
         </article>)}</div>
         {group.state === 'OPEN' && <>
           <h3>Choose your dishes</h3>
+          {group.restaurant_name && <p className="muted-copy">Add items from {group.restaurant_name} while the shared basket has contributions.</p>}
           <form className="search-form" onSubmit={event => { event.preventDefault(); void perform(() => search(results?.restaurant?.id)) }}>
             <input aria-label="Search group catalog" value={query} onChange={e => setQuery(e.target.value)} maxLength={80} placeholder="Search dishes or restaurants" />
             <button className="btn-primary" type="submit">Search dishes</button>
@@ -160,12 +170,14 @@ export function GroupOrder({ token, onCommerceChange }: { token: string; onComme
           </div>
           <p className="muted-copy">Time suggestions use catalog hours and meal-time heuristics. Every group edit rechecks the current profiles. Generated representative images may differ from the dish.</p>
           {results && !results.matches.length && <p className="muted-copy">No eligible dishes found.</p>}
-          <div className="group-options">{results?.matches.map(m => <article className="group-option" key={m.dish.id}>
+          <div className="group-options">{results?.matches.map(m => {
+            const differentRestaurant = Boolean(group.restaurant_id && group.restaurant_id !== m.restaurant.id)
+            return <article className="group-option" key={m.dish.id}>
             <FoodPhoto dishName={m.dish.name} compact />
             <div><strong>{m.dish.name}</strong><p className="muted-copy">{m.restaurant.name} · {formatRupees(m.dish.price * 100)}</p></div>
-            <div className="group-actions"><button type="button" className="btn-soft btn-compact" disabled={!m.orderable} onClick={() => pick(m)}>Choose {m.dish.name}</button>
+            <div className="group-actions"><button type="button" className="btn-soft btn-compact" disabled={!m.orderable || differentRestaurant} onClick={() => pick(m)}>{differentRestaurant ? 'Different restaurant' : `Choose ${m.dish.name}`}</button>
               {!results.restaurant && <button type="button" className="btn-ghost btn-compact" onClick={() => { setQuery(''); void perform(() => search(m.restaurant.id, '')) }}>View menu</button>}</div>
-          </article>)}</div>
+          </article>})}</div>
           {results?.next_offset != null && <button type="button" className="btn-soft" onClick={() => void perform(() => search(results.restaurant?.id, query, results.next_offset!))}>Next page</button>}
           {dish && <form className="group-form" onSubmit={submitItem}>
             <strong>{dish.name}</strong><label>Your quantity (0 removes)<input type="number" min="0" max="99" required value={quantity} onChange={e => setQuantity(e.target.value)} /></label>
@@ -178,8 +190,13 @@ export function GroupOrder({ token, onCommerceChange }: { token: string; onComme
               <button type="button" className="btn-soft" disabled={!group.invitation_expires_at} onClick={() => void perform(() => command('revoke'))}>Revoke invitation</button></div>
             {share && <label>Copy this invitation once<input readOnly value={share} onFocus={e => e.currentTarget.select()} /></label>}
             {share && <button type="button" className="btn-soft" onClick={() => void navigator.clipboard.writeText(share).then(() => setCopied(true)).catch(() => setError('Select and copy the invitation link manually.'))}>{copied ? 'Copied' : 'Copy invitation'}</button>}
-            <p className="muted-copy">Review imports the group into your empty cart and locks membership. Choose a destination from the cart first.</p>
-            <button type="button" className="btn-primary" disabled={group.blocked || group.total_paise === 0} onClick={() => void perform(() => command('preview'))}>Lock and review group</button>
+            <p className="muted-copy">Review imports the group basket into your cart and locks membership. Choose a destination first.</p>
+            {cart?.restaurant && <p className="muted-copy">Your current cart is from {cart.restaurant.name}. Review requires replacing its contents.</p>}
+            <button type="button" className="btn-primary" disabled={!cart || group.blocked || group.total_paise === 0} onClick={() => void perform(async () => {
+              const current = await account<Cart>('/cart', 'GET', token)
+              if (current.restaurant && current.lines.length) setReplaceCart(current)
+              else await command('preview')
+            })}>Lock and review group</button>
           </div>}
         </>}
         {group.owner && group.state === 'LOCKED' && <div className="review-card">
@@ -191,7 +208,7 @@ export function GroupOrder({ token, onCommerceChange }: { token: string; onComme
             <button type="button" className="btn-primary" disabled={Date.parse(group.review.quote.expires_at) <= now} onClick={() => void perform(() => command('confirm'))}>{group.review.stage === 2 ? 'Confirm this amount again' : 'Confirm simulated group order'}</button>
           </>}
           <button type="button" className="btn-soft" onClick={() => void perform(() => command('unlock'))}>Unlock group</button>
-          <p className="muted-copy">Unlocking retains the imported cart. Clear it explicitly before starting a new review.</p>
+          <p className="muted-copy">Unlocking keeps the imported basket in your cart.</p>
         </div>}
         {group.receipt && <p className="inline-warn">Simulated group order placed. Track it from Orders.</p>}
       </>}

@@ -47,7 +47,7 @@ export function PreferenceMemory({
   profile: Profile
   orders: OrderReceipt[]
   cart?: Cart
-  onAddDish: (dishId: string) => void
+  onAddDish: (dish: Dish, restaurant: Restaurant) => void
 }) {
   const [enabled, setEnabled] = useState(false)
   const [clearedAt, setClearedAt] = useState<string | null>(null)
@@ -74,6 +74,7 @@ export function PreferenceMemory({
       return
     }
     setLoading(true)
+    setSuggestions([])
     setError('')
     try {
       const relevant = orders.filter(order => {
@@ -122,12 +123,32 @@ export function PreferenceMemory({
       }
 
       const restIds = [...new Set(top.map(item => item.restaurantId))]
+      // Menu discovery applies the current profile. Include stricter cart requests too.
+      const rules = cart?.constraints
+      const filters = new URLSearchParams({ limit: '50' })
+      if (rules?.diet) filters.set('diet', rules.diet)
+      for (const term of rules?.allergens ?? []) filters.append('allergens', term)
+      if (rules?.max_eta_minutes != null) filters.set('max_eta_minutes', String(rules.max_eta_minutes))
       const menuMap = new Map<string, Page>()
       await Promise.all(
         restIds.map(async rid => {
           try {
-            const data = await account<Page>(`/restaurants/${encodeURIComponent(rid)}/menu?limit=50`, 'GET', token)
-            menuMap.set(rid, data)
+            const needed = new Set(top.filter(item => item.restaurantId === rid).map(item => item.dishId))
+            let offset = 0
+            let combined: Page | undefined
+            for (let pageIndex = 0; pageIndex < 5; pageIndex++) {
+              const data = await account<Page>(
+                `/restaurants/${encodeURIComponent(rid)}/menu?${filters}${offset ? `&offset=${offset}` : ''}`,
+                'GET',
+                token,
+              )
+              if (!combined) combined = { ...data, matches: [...data.matches] }
+              else combined.matches.push(...data.matches)
+              const foundAll = [...needed].every(id => combined!.matches.some(m => m.dish.id === id))
+              if (foundAll || data.next_offset == null) break
+              offset = data.next_offset
+            }
+            if (combined) menuMap.set(rid, combined)
           } catch {
             // Handled below as unavailable.
           }
@@ -148,7 +169,7 @@ export function PreferenceMemory({
         if (rest.is_open === false) {
           return { ...item, status: 'blocked', reason: 'Restaurant is currently closed.', price: match.dish.price }
         }
-        if (profile.unknown_allergens.length > 0) {
+        if (profile.unknown_allergens.length > 0 || rules?.unresolved?.length) {
           return { ...item, status: 'blocked', reason: 'Resolve unknown allergen terms in your profile first.', price: match.dish.price }
         }
         if (match.dish.allergens === null) {
@@ -160,11 +181,9 @@ export function PreferenceMemory({
         if (profile.budget != null && match.dish.price > profile.budget) {
           return { ...item, status: 'blocked', reason: `Above saved budget (₹${profile.budget}).`, price: match.dish.price }
         }
-        if (cart?.restaurant && cart.restaurant.id !== rest.id) {
-          return { ...item, status: 'blocked', reason: 'Clear the current restaurant cart before switching restaurants.', price: match.dish.price }
-        }
+        const switching = Boolean(cart?.restaurant && cart.restaurant.id !== rest.id)
         const cap = cart?.constraints ? cart.constraints.max_total_paise : (profile.budget == null ? null : profile.budget * 100)
-        if (cap != null && (cart?.total_paise ?? 0) + match.dish.price * 100 > cap) {
+        if (cap != null && (switching ? 0 : cart?.total_paise ?? 0) + match.dish.price * 100 > cap) {
           return { ...item, status: 'blocked', reason: 'Would exceed the effective cart budget.', price: match.dish.price }
         }
         if (!match.orderable) {
@@ -173,7 +192,7 @@ export function PreferenceMemory({
         return {
           ...item,
           status: 'eligible',
-          reason: 'Revalidated against diet, allergens, availability and budget.',
+          reason: switching ? 'Adding this dish requires a cart switch.' : 'Revalidated against diet, allergens, availability and budget.',
           price: match.dish.price,
           liveDish: match.dish,
           liveRestaurant: rest,
@@ -200,6 +219,7 @@ export function PreferenceMemory({
           <p className="muted-copy">
             Opt-in suggestions from delivered simulated orders. Personal details stay within Twiggy.
           </p>
+          {cart?.restaurant && <p className="muted-copy">Current cart · {cart.restaurant.name}</p>}
         </div>
         <div className="memory-controls">
           {!enabled ? (
@@ -286,12 +306,12 @@ export function PreferenceMemory({
                   <span>{item.reason}</span>
                 </p>
               </div>
-              {item.status === 'eligible' && (
+              {item.status === 'eligible' && item.liveDish && item.liveRestaurant && (
                 <button
                   type="button"
                   className="btn-soft"
                   disabled={!cart}
-                  onClick={() => onAddDish(item.dishId)}
+                  onClick={() => onAddDish(item.liveDish!, item.liveRestaurant!)}
                 >
                   Add {item.dishName}
                 </button>

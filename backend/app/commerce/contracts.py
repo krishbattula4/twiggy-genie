@@ -132,6 +132,12 @@ class Write(BaseModel):
     idempotency_key: Key | None = None
 
 
+class CartSnapshot(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    cart_id: Annotated[UUID, Field(strict=False)]
+    expected_version: int = Field(ge=1)
+
+
 class Change(Write):
     dish_id: DishID
     quantity: int = Field(default=1, ge=1, le=99)

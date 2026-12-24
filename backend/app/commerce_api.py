@@ -3,12 +3,12 @@
 import asyncio
 import json
 from types import SimpleNamespace
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
-from pydantic import ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from .commerce.cart import ActiveCart
@@ -17,10 +17,13 @@ from .commerce.checkout import preview
 from .commerce.context import Context, transaction
 from .commerce.contracts import (
     Basket,
+    CartSnapshot,
     Change,
     Conflict,
     DishID,
     Filters,
+    Key,
+    Limits,
     Preview,
     Quote,
     Receipt,
@@ -37,6 +40,25 @@ commerce = APIRouter(prefix="/api")
 
 class DeleteOptions(Write):
     model_config = ConfigDict(strict=False)
+
+
+class CartSwitch(CartSnapshot):
+    dish_id: DishID
+    restaurant_id: RestaurantID
+    idempotency_key: Key
+
+
+class ReorderItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    dish_id: DishID
+    quantity: int = Field(ge=1, le=99)
+
+
+class CartReorder(CartSnapshot):
+    restaurant_id: RestaurantID
+    items: list[ReorderItem] = Field(min_length=1, max_length=25)
+    mode: Literal["add", "replace"] = "add"
+    idempotency_key: Key
 
 
 def conflict_response(_: Request, exc: Conflict):
@@ -83,6 +105,35 @@ def view(ctx: Work) -> Basket:
 @commerce.post("/cart/items")
 def add(payload: Change, ctx: Work) -> Basket:
     return ActiveCart(ctx).edit(payload)
+
+
+@commerce.post("/cart/switch")
+def switch_cart(payload: CartSwitch, ctx: Work) -> Basket:
+    def switch():
+        cart = ActiveCart(ctx)
+        cart.check_snapshot(payload.cart_id, payload.expected_version)
+        return cart.switch_restaurant(payload.dish_id, payload.restaurant_id, 1, Limits())
+
+    return ctx.once(
+        "switch_cart", payload.idempotency_key, payload.model_dump(mode="json"), Basket, switch
+    )
+
+
+@commerce.post("/cart/reorder")
+def reorder_cart(payload: CartReorder, ctx: Work) -> Basket:
+    def reorder():
+        items: dict[str, int] = {}
+        for entry in payload.items:
+            if entry.dish_id in items:
+                raise Conflict("invalid_arguments")
+            items[entry.dish_id] = entry.quantity
+        cart = ActiveCart(ctx)
+        cart.check_snapshot(payload.cart_id, payload.expected_version)
+        return cart.reorder_items(payload.restaurant_id, items, payload.mode, Limits())
+
+    return ctx.once(
+        "reorder_cart", payload.idempotency_key, payload.model_dump(mode="json"), Basket, reorder
+    )
 
 
 @commerce.put("/cart/items/{dish_id}")

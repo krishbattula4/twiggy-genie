@@ -101,6 +101,11 @@ def public(review):
         return {"quote": review["quote"], "stage": review["stage"], "action": review["action"]}
 
 
+def public_switch(proposal):
+    if proposal and datetime.fromisoformat(proposal["expires_at"]) > datetime.now(UTC):
+        return {key: value for key, value in proposal.items() if key != "dish_id"}
+
+
 def conversation(engine, owner, turn=None, reset=False, record=None):
     with Session(engine, expire_on_commit=False) as db, db.begin():
         db.execute(insert(Conversation).values(user_id=owner).on_conflict_do_nothing())
@@ -120,6 +125,7 @@ def conversation(engine, owner, turn=None, reset=False, record=None):
                 cards=row.memory.get("cards", []),
                 order=row.memory.get("order"),
                 active_budget_paise=row.memory.get("limits", {}).get("max_total_paise"),
+                cart_switch=public_switch(row.memory.get("cart_switch")),
             )
         if busy or row.id != turn.session or row.revision != turn.revision:
             raise Busy
@@ -135,6 +141,8 @@ def conversation(engine, owner, turn=None, reset=False, record=None):
             row.history = row.history[-19:] + [dict(record, pending=True)]
         # Burn the old action before any network I/O, including on process death.
         previous, row.review = row.review, None
+        if "cart_switch" in row.memory:
+            row.memory = {key: value for key, value in row.memory.items() if key != "cart_switch"}
         return row.memory, previous
 
 

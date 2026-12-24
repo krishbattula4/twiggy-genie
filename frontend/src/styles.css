@@ -4067,7 +4067,8 @@ button.tool-chip:hover {
 .confirm-dialog { margin: auto; width: min(24rem, calc(100% - 2rem)); max-height: calc(100dvh - 2rem); overflow: auto; }
 .confirm-dialog::backdrop { background: rgba(0,0,0,.52); }
 .confirm-dialog h2 { font-size: 1.1rem; font-weight: 700; margin-bottom: .65rem; }
-.confirm-dialog p { margin-bottom: 1rem; }
+.confirm-dialog p { margin-bottom: 1rem; overflow-wrap: anywhere; }
+.cart-restaurant { margin-block: .45rem; overflow-wrap: anywhere; }
 .confirm-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
 .cart-line-photo { flex: 0 0 66px; width: 66px; }
 .cart-line-photo .food-photo-compact img, .cart-line-photo .food-photo-fallback { height: 66px; }
@@ -4078,4 +4079,635 @@ button.tool-chip:hover {
   .group-summary { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .group-summary > div:last-child { grid-column: 1/-1; }
   .group-actions label { width: 100%; }
+}
+
+/* ==========================================================================
+   P12-E: Dimensional cards, smooth transitions, order history & simulator UX
+   ========================================================================== */
+
+@keyframes steamRise {
+  0% { opacity: 0; transform: translateY(3px) scaleY(0.85); }
+  40% { opacity: 0.82; }
+  100% { opacity: 0; transform: translateY(-7px) scaleY(1.18); }
+}
+
+@keyframes scooterBob {
+  0%, 100% { transform: translate(-50%, 0); }
+  50% { transform: translate(-50%, -2.5px); }
+}
+
+@keyframes puffDrift {
+  0% { opacity: 0.72; transform: translateX(0); }
+  100% { opacity: 0; transform: translateX(-6px); }
+}
+
+@keyframes celebrationSpark {
+  0% { opacity: 1; transform: rotate(var(--spark-angle)) translateY(0) scale(1); }
+  100% { opacity: 0; transform: rotate(var(--spark-angle)) translateY(-28px) scale(0.35); }
+}
+
+@keyframes celebrationIn {
+  0% { opacity: 0; transform: translateY(-8px) scale(0.97); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes dialogIn {
+  from { opacity: 0; transform: translateY(8px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes cardLiftIn {
+  from { opacity: 0; transform: translateY(5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Dimensional surfaces calibrated for both light and dark themes */
+.food-card,
+.tracker-detail,
+.memory-card,
+.quote-card,
+.consent-card,
+.group-member,
+.group-form {
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--surface) 100%, var(--accent) 0%) 0%,
+    color-mix(in srgb, var(--surface) 94%, var(--surface-2) 6%) 100%
+  );
+  border: 1px solid var(--edge);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 34%, transparent),
+    0 1px 2px color-mix(in srgb, var(--ink) 6%, transparent),
+    0 10px 26px -18px color-mix(in srgb, var(--ink) 32%, transparent);
+}
+
+:root[data-theme="dark"] .food-card,
+:root[data-theme="dark"] .tracker-detail,
+:root[data-theme="dark"] .memory-card,
+:root[data-theme="dark"] .quote-card,
+:root[data-theme="dark"] .consent-card,
+:root[data-theme="dark"] .group-member,
+:root[data-theme="dark"] .group-form {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 2px 6px rgba(0, 0, 0, 0.35),
+    0 16px 34px -20px rgba(0, 0, 0, 0.78);
+}
+
+.food-card {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.2s ease,
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.food-card:hover {
+  transform: translateY(-3px);
+  border-color: color-mix(in srgb, var(--accent) 34%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 42%, transparent),
+    0 4px 10px -4px color-mix(in srgb, var(--ink) 12%, transparent),
+    0 18px 34px -18px color-mix(in srgb, var(--accent) 26%, var(--ink) 22%);
+}
+
+.food-card:active {
+  transform: translateY(-1px) scale(0.995);
+}
+
+.food-card .food-photo img {
+  transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.food-card:hover .food-photo img {
+  transform: scale(1.035);
+}
+
+.order-list-item {
+  transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.16s ease,
+    background-color 0.16s ease,
+    box-shadow 0.16s ease;
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 24%, transparent),
+    0 3px 12px -10px color-mix(in srgb, var(--ink) 24%, transparent);
+}
+
+.order-list-item:hover:not(.is-active) {
+  transform: translateY(-1px);
+  border-color: var(--edge-strong);
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 30%, transparent),
+    0 8px 18px -14px color-mix(in srgb, var(--ink) 30%, transparent);
+}
+
+.order-list-item.is-active {
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, #ffffff 32%, transparent),
+    0 0 0 1px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 10px 22px -16px color-mix(in srgb, var(--accent) 42%, transparent);
+}
+
+.confirm-dialog[open] {
+  animation: dialogIn 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.memory-card,
+.cart-line {
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.memory-card:hover {
+  transform: translateY(-1px);
+  border-color: var(--edge-strong);
+}
+
+.cart-line {
+  animation: cardLiftIn 0.18s ease-out;
+}
+
+/* Order history toolbar & filter pills */
+.order-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  margin-bottom: 0.9rem;
+}
+
+.order-search-wrap {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.filter-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+
+.filter-pill {
+  padding: 0.34rem 0.72rem;
+  border-radius: 999px;
+  border: 1px solid var(--edge-strong);
+  background: var(--surface);
+  color: var(--quiet);
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.filter-pill:hover {
+  color: var(--ink);
+  border-color: color-mix(in srgb, var(--accent) 38%, transparent);
+}
+
+.filter-pill.is-active {
+  background: var(--accent-fill);
+  color: var(--accent-ink);
+  border-color: var(--accent-fill);
+}
+
+.order-list-col {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  min-width: 0;
+}
+
+.order-filter-empty {
+  padding: 1.25rem;
+  text-align: center;
+}
+
+.order-item-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.order-item-thumb {
+  flex: 0 0 54px;
+  width: 54px;
+  border-radius: 0.65rem;
+  overflow: hidden;
+}
+
+.order-item-thumb .food-photo-compact img,
+.order-item-thumb .food-photo-fallback {
+  height: 54px;
+  border-radius: 0.65rem;
+}
+
+.order-item-thumb .food-photo-caption {
+  display: none;
+}
+
+.order-item-body {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.order-item-dishes {
+  font-size: 0.77rem;
+  line-height: 1.3;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.order-load-more {
+  align-self: center;
+  margin-top: 0.25rem;
+}
+
+.tracker-head-right {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+/* Reorder notice */
+.reorder-notice {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--radius-md);
+  font-size: 0.84rem;
+  border: 1px solid var(--edge);
+}
+
+.reorder-notice.is-ok {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: color-mix(in srgb, var(--success) 32%, transparent);
+}
+
+.reorder-notice.is-warn {
+  background: var(--warn-soft);
+  color: var(--warn);
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+}
+
+/* Simulator-driven scooter & cooking steam visualizer */
+.sim-route-card {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.9rem;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.sim-route-card.sim-preparing {
+  border-color: color-mix(in srgb, var(--warn) 42%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--warn-soft) 45%, var(--surface)) 0%, var(--surface) 100%);
+}
+
+.sim-route-card.sim-transit {
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--accent-soft) 48%, var(--surface)) 0%, var(--surface) 100%);
+}
+
+.sim-route-card.sim-delivered {
+  border-color: color-mix(in srgb, var(--success) 42%, transparent);
+  background: linear-gradient(180deg, color-mix(in srgb, var(--success-soft) 50%, var(--surface)) 0%, var(--surface) 100%);
+}
+
+.sim-route-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+}
+
+.sim-route-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: var(--ink);
+  min-width: 0;
+}
+
+.sim-badge {
+  font-size: 0.7rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  padding: 0.18rem 0.52rem;
+  border-radius: 999px;
+  border: 1px solid var(--edge-strong);
+  background: var(--surface-2);
+  color: var(--quiet);
+  white-space: nowrap;
+}
+
+.sim-kitchen-pot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--warn);
+  flex-shrink: 0;
+}
+
+.sim-kitchen-pot.is-cooking .steam-wisp {
+  animation: steamRise 1.9s ease-in-out infinite;
+  transform-box: fill-box;
+  transform-origin: center bottom;
+}
+
+.sim-kitchen-pot.is-cooking .steam-wisp-2 {
+  animation-delay: 0.45s;
+}
+
+.sim-kitchen-pot.is-cooking .steam-wisp-3 {
+  animation-delay: 0.9s;
+}
+
+.sim-delivered-icon { color: var(--success); flex-shrink: 0; }
+.sim-transit-icon { color: var(--accent); flex-shrink: 0; }
+.sim-cancelled-icon { color: var(--danger); flex-shrink: 0; }
+
+.food-photo-icon-fallback {
+  display: grid;
+  place-items: center;
+  color: var(--quiet);
+  background: var(--surface-2);
+}
+
+.sim-track-stage {
+  position: relative;
+  padding-top: 2.05rem;
+  padding-bottom: 0.1rem;
+  margin-inline: 0.45rem;
+}
+
+.sim-track-rail {
+  position: relative;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.sim-track-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-fill), var(--success));
+  transition: width 0.85s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.sim-track-stops {
+  position: relative;
+  height: 0;
+}
+
+.sim-stop {
+  position: absolute;
+  top: -7px;
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 2px solid var(--edge-strong);
+  transition: background-color 0.25s ease, border-color 0.25s ease;
+}
+
+.sim-stop.is-lit {
+  background: var(--accent-fill);
+  border-color: var(--surface);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+.sim-scooter {
+  position: absolute;
+  top: 0.08rem;
+  transform: translateX(-50%);
+  color: var(--ink);
+  transition: left 0.95s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+  filter: drop-shadow(0 3px 4px color-mix(in srgb, var(--ink) 22%, transparent));
+}
+
+.sim-scooter.is-moving {
+  animation: scooterBob 0.55s ease-in-out infinite;
+}
+
+.sim-scooter.is-moving .scooter-puff {
+  animation: puffDrift 0.7s ease-out infinite;
+}
+
+.sim-scooter:not(.is-moving) .scooter-puff {
+  opacity: 0;
+}
+
+.sim-scooter.is-arrived {
+  color: var(--success);
+}
+
+.sim-track-labels {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.25rem;
+  margin-top: 0.65rem;
+  font-size: 0.71rem;
+  font-weight: 700;
+  color: var(--quiet);
+}
+
+.sim-eta-note {
+  font-size: 0.78rem;
+}
+
+/* One-shot order celebration banner */
+.order-celebration {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.85rem 1rem;
+  margin-bottom: 0;
+  border-radius: var(--radius-lg);
+  border: 1px solid color-mix(in srgb, var(--success) 42%, transparent);
+  background: linear-gradient(135deg, var(--success-soft), var(--surface));
+  color: var(--ink);
+  overflow: hidden;
+  animation: celebrationIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.order-celebration.celebration-placed {
+  border-color: color-mix(in srgb, var(--accent) 42%, transparent);
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+}
+
+.celebration-icon {
+  color: var(--success);
+  flex-shrink: 0;
+}
+
+.celebration-placed .celebration-icon {
+  color: var(--accent);
+}
+
+.celebration-burst {
+  position: absolute;
+  left: 1.55rem;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+}
+
+.celebration-burst i {
+  position: absolute;
+  left: -2.5px;
+  top: -2.5px;
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--success);
+  animation: celebrationSpark 1.1s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+.celebration-burst i:nth-child(even) {
+  background: var(--accent);
+}
+
+.celebration-burst i:nth-child(3n) {
+  background: var(--warn);
+}
+
+/* Ordered items receipt breakdown */
+.tracker-items {
+  display: grid;
+  gap: 0.5rem;
+  padding-top: 0.65rem;
+  border-top: 1px solid var(--edge);
+}
+
+.tracker-subhead {
+  font-size: 0.82rem;
+  font-weight: 800;
+  color: var(--quiet);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.tracker-item-list {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.tracker-item-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  padding: 0.45rem 0.55rem;
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+}
+
+.tracker-item-photo {
+  flex: 0 0 46px;
+  width: 46px;
+  border-radius: 0.5rem;
+  overflow: hidden;
+}
+
+.tracker-item-photo .food-photo-compact img,
+.tracker-item-photo .food-photo-fallback {
+  height: 46px;
+  border-radius: 0.5rem;
+}
+
+.tracker-item-photo .food-photo-caption {
+  display: none;
+}
+
+.tracker-item-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  font-size: 0.86rem;
+}
+
+.tracker-item-price {
+  font-weight: 700;
+  font-size: 0.86rem;
+}
+
+.tracker-dest-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--ink);
+}
+
+.tracker-totals {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.9rem;
+  font-size: 0.84rem;
+  color: var(--quiet);
+}
+
+.tracker-totals strong {
+  color: var(--ink);
+}
+
+.step.is-done:not(:last-child)::after {
+  transition: background-color 0.4s ease;
+}
+
+@media (max-width: 560px) {
+  .sim-track-labels {
+    font-size: 0.66rem;
+  }
+}
+
+/* Reduced motion guard for all P12-E animations, steam, scooter & celebrations */
+@media (prefers-reduced-motion: reduce) {
+  .food-card,
+  .food-card:hover,
+  .food-card:active,
+  .food-card:hover .food-photo img,
+  .order-list-item:hover:not(.is-active),
+  .memory-card:hover {
+    transform: none !important;
+  }
+  .sim-kitchen-pot.is-cooking .steam-wisp,
+  .sim-scooter.is-moving,
+  .sim-scooter.is-moving .scooter-puff,
+  .celebration-burst i,
+  .order-celebration,
+  .confirm-dialog[open],
+  .cart-line {
+    animation: none !important;
+  }
+  .celebration-burst,
+  .sim-scooter.is-moving .scooter-puff {
+    display: none !important;
+  }
+  .sim-track-fill,
+  .sim-scooter {
+    transition: none !important;
+  }
 }

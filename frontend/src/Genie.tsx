@@ -28,6 +28,7 @@ import { FoodCard } from './components/FoodCard'
 import { GenieMascot } from './components/GenieMascot'
 import { VoiceControls } from './components/VoiceControls'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { CartSwitchDialog } from './components/CartSwitchDialog'
 import type { TrackingStatus } from './components/OrderTracker'
 
 export type HistoryRecord = {
@@ -54,6 +55,16 @@ type State = {
   cards: Page['matches']
   review?: Review
   order?: string
+  cart_switch?: {
+    action: string
+    cart_id: string
+    cart_version: number
+    from_restaurant: string
+    to_restaurant: string
+    item_count: number
+    dish_name: string
+    quantity: number
+  } | null
 }
 type Update = TraceEntry & {
   type: string
@@ -127,6 +138,8 @@ export function Genie({
   const [now, setNow] = useState(Date.now())
   const [voiceStatus, setVoiceStatus] = useState('')
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [switchOpen, setSwitchOpen] = useState(false)
+  const [switchNotice, setSwitchNotice] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [events, setEvents] = useState<string[]>([])
@@ -237,6 +250,21 @@ export function Genie({
   }, [contextVersion])
 
   const review = data?.review
+  const proposal = data?.cart_switch
+  const canSwitch = proposal && proposal.cart_id === cart?.cart_id && proposal.cart_version === cart?.version
+
+  async function decideSwitch(accepted: boolean) {
+    if (!data || !proposal) return
+    const result = await account<{ cart: Cart | null; revision: number }>('/genie/cart-switch', 'POST', token, {
+      session: data.session, revision: data.revision, action: proposal.action, accepted,
+    })
+    setData(current => current?.revision === data.revision
+      ? { ...current, revision: result.revision, cart_switch: null, review: accepted ? undefined : current.review }
+      : current)
+    if (result.cart) onCart(result.cart)
+    setSwitchNotice(result.cart?.restaurant ? `Cart switched to ${result.cart.restaurant.name}.` : 'Current cart kept.')
+    setSwitchOpen(false)
+  }
   useEffect(() => {
     if (!data?.busy || busy) return
     let active = true
@@ -275,6 +303,7 @@ export function Genie({
   async function send(text: string) {
     if (!data || data.busy || busy || !text.trim() || stop.current) return
     setInput('')
+    setSwitchNotice('')
     setBusy(true)
     setError('')
     setEvents([])
@@ -374,6 +403,7 @@ export function Genie({
       if (!completed) throw new Error()
       const fresh = await load()
       setData(fresh)
+      setSwitchOpen(Boolean(fresh.cart_switch))
       setPending(undefined)
       setEvents([])
       const fallbackTurn = [...fresh.history].reverse().find(h => h.tools.length)
@@ -453,6 +483,15 @@ export function Genie({
         )}
       </div>
       {deleteOpen && !hidden && <ConfirmDialog title="Delete chat" message="Delete this chat and its pending review? Your cart stays." confirmLabel="Delete chat" onCancel={() => setDeleteOpen(false)} onConfirm={() => { setDeleteOpen(false); void recover(true) }} />}
+      {switchOpen && proposal && !hidden && <CartSwitchDialog
+        from={proposal.from_restaurant} count={proposal.item_count}
+        destination={`${proposal.quantity} × ${proposal.dish_name} from ${proposal.to_restaurant}`}
+        confirm={() => decideSwitch(true)}
+        cancel={() => {
+          setSwitchOpen(false)
+          void decideSwitch(false).catch(() => void recover(false))
+        }}
+      />}
 
       <div className="conversation" ref={transcript} aria-live="polite">
         <div className="conversation-inner">
@@ -548,6 +587,11 @@ export function Genie({
               </div>
             </div>
           )}
+          {proposal && <div className="consent-card">
+            <p>Cart from {proposal.from_restaurant} · {proposal.quantity} × {proposal.dish_name} from {proposal.to_restaurant}</p>
+            {canSwitch ? <button type="button" className="btn-soft" disabled={busy || data?.busy} onClick={() => setSwitchOpen(true)}>Review cart switch</button>
+              : <p>Your cart changed. Choose the dish again to review a new switch.</p>}
+          </div>}
 
           {!!data?.cards.length && (
             <div className="choices-block">
@@ -657,6 +701,7 @@ export function Genie({
       <div className="composer-dock">
         <div className="composer-inner">
           {data?.active_budget_paise != null && <p className="muted-copy tabular">Genie request limit {formatRupees(data.active_budget_paise)} · saved profile and cart limits also apply.</p>}
+          {switchNotice && <p className="muted-copy" role="status">{switchNotice}</p>}
           {error && (
             <p className="inline-alert" role="alert">
               <AlertCircle aria-hidden size={15} />

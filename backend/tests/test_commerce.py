@@ -42,6 +42,108 @@ def error(result, code):
     assert result.status_code >= 400 and result.json()["error"] == code
 
 
+def test_restaurant_switch_is_atomic_versioned_and_replayable(client, market):
+    buyer = Customer(client, market, diet="veg", allergens=["peanut"], budget=500)
+    assert buyer.add("D9001", 2, limits={"max_total_paise": 25000}).status_code == 200
+    old = buyer.request("GET", "/cart").json()
+    quote = buyer.preview().json()["confirmation_id"]
+    guard = {"cart_id": old["cart_id"], "expected_version": old["version"],
+             "idempotency_key": secrets.token_hex(16), "dish_id": "D9011", "restaurant_id": "R902"}
+    assert buyer.add("D9011").json()["error"] == "different_restaurant"
+    for change, reason in [({"dish_id": "D9012"}, "allergen_conflict"),
+                           ({"dish_id": "D9021", "restaurant_id": "R903"}, "closed"),
+                           ({"expected_version": old["version"] - 1}, "cart_changed")]:
+        error(buyer.request("POST", "/cart/switch", json=guard | change), reason)
+        assert buyer.request("GET", "/cart").json() == old
+    with Session(market) as session:
+        assert session.get(Confirmation, quote).state == "pending"
+    switched = buyer.request("POST", "/cart/switch", json=guard).json()
+    assert switched["restaurant"]["id"] == "R902" and switched["total_paise"] == 10000
+    assert switched["version"] == old["version"] + 1
+    assert switched["constraints"]["max_total_paise"] == 25000
+    assert buyer.request("POST", "/cart/switch", json=guard).json() == switched
+    with Session(market) as session:
+        assert session.get(Confirmation, quote).state == "void"
+
+
+def test_reorder_is_atomic_versioned_and_replayable(client, market):
+    buyer = Customer(client, market, diet="veg", allergens=["peanut"], budget=500)
+    assert buyer.add("D9001", 2, limits={"max_total_paise": 45000}).status_code == 200
+    old = buyer.request("GET", "/cart").json()
+    quote = buyer.preview().json()["confirmation_id"]
+    base = {
+        "cart_id": old["cart_id"],
+        "expected_version": old["version"],
+        "restaurant_id": "R902",
+        "items": [{"dish_id": "D9011", "quantity": 1}, {"dish_id": "D9015", "quantity": 1}],
+        "mode": "replace",
+        "idempotency_key": secrets.token_hex(16),
+    }
+    for change, reason in [
+        ({"mode": "add"}, "different_restaurant"),
+        ({"items": [{"dish_id": "D9011", "quantity": 1}, {"dish_id": "D9012", "quantity": 1}]},
+         "allergen_conflict"),
+        ({"items": [{"dish_id": "D9011", "quantity": 1}, {"dish_id": "D9015", "quantity": 2}]},
+         "over_budget"),
+        ({"items": [{"dish_id": "D9011", "quantity": 1}, {"dish_id": "D9001", "quantity": 1}]},
+         "different_restaurant"),
+        ({"items": [{"dish_id": "D9011", "quantity": 1}, {"dish_id": "D9011", "quantity": 1}]},
+         "invalid_arguments"),
+        ({"restaurant_id": "R903", "items": [{"dish_id": "D9021", "quantity": 1}]}, "closed"),
+        ({"expected_version": old["version"] - 1}, "cart_changed"),
+    ]:
+        error(buyer.request("POST", "/cart/reorder", json=base | change), reason)
+        assert buyer.request("GET", "/cart").json() == old
+    with Session(market) as session:
+        assert session.get(Confirmation, quote).state == "pending"
+
+    replaced = buyer.request("POST", "/cart/reorder", json=base).json()
+    assert replaced["restaurant"]["id"] == "R902" and replaced["total_paise"] == 30000
+    assert replaced["constraints"]["max_total_paise"] == 45000
+    assert [(line["dish"]["id"], line["quantity"]) for line in replaced["lines"]] == [
+        ("D9011", 1), ("D9015", 1)
+    ]
+    assert buyer.request("POST", "/cart/reorder", json=base).json() == replaced
+    with Session(market) as session:
+        assert session.get(Confirmation, quote).state == "void"
+
+    merge_key = secrets.token_hex(16)
+    merged = buyer.request("POST", "/cart/reorder", json=base | {
+        "expected_version": replaced["version"],
+        "items": [{"dish_id": "D9011", "quantity": 1}],
+        "mode": "add",
+        "idempotency_key": merge_key,
+    }).json()
+    assert merged["total_paise"] == 40000
+    assert [(line["dish"]["id"], line["quantity"]) for line in merged["lines"]] == [
+        ("D9011", 2), ("D9015", 1)
+    ]
+
+
+def test_concurrent_reorders_share_one_snapshot(buyer):
+    assert buyer.add().status_code == 200
+    cart = buyer.request("GET", "/cart").json()
+    payload = {
+        "cart_id": cart["cart_id"], "expected_version": cart["version"],
+        "restaurant_id": "R901", "items": [{"dish_id": "D9001", "quantity": 1}],
+        "mode": "add", "idempotency_key": secrets.token_hex(16),
+    }
+
+    def submit(body):
+        return buyer.request("POST", "/cart/reorder", json=body)
+
+    rival = payload | {"idempotency_key": secrets.token_hex(16)}
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        responses = list(pool.map(submit, [payload, payload, rival]))
+    # Either key can win. Retries of the winner return the original result.
+    assert responses[0].status_code == responses[1].status_code
+    assert responses[0].json() == responses[1].json()
+    assert sorted([responses[0].status_code, responses[2].status_code]) == [200, 409]
+    winner = payload if responses[0].is_success else rival
+    error(submit(winner | {"mode": "replace"}), "key_conflict")
+    assert buyer.request("GET", "/cart").json()["lines"][0]["quantity"] == 2
+
+
 def checkout(buyer, quantity=1):
     assert buyer.add(quantity=quantity).status_code == 200
     return buyer.preview().json()["confirmation_id"]

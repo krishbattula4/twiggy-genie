@@ -1,4 +1,11 @@
 # AI assistance and provider limits
+
+## P12-E source review
+
+The owner authorized review and source publication on `9587970`. Antigravity assisted with restaurant switching, atomic reorder, order history, simulator visuals, memory pagination, styling and regression tests. Initial checks exposed missing receipt fields in a browser fixture and clipped thumbnail text. The implementation guards partial receipts and uses an icon fallback.
+
+Codex reviewed the changes, added a concurrent replay regression and corrected Memory menu requests that omitted stricter cart diet, allergen and ETA restrictions. The original mobile screenshot showed only the list. The browser test now scrolls to the tracking card before capture.
+
 ## P12 defect correction and completeness review, 2026-12-24
 
 The owner authorized local P12 application correction, source and UI review, offline original-intent evaluation and weather feasibility assessment. Codex implemented the privacy-bounded transcript, budget/destination, catalog/cart/group UI, speech, memory and tracker corrections. The first browser run encountered the real registration limiter under parallel tests, an ambiguous saved-pin test locator, unstable guest aliases and development reload interference. The runner was changed to sequential execution with a longer UI test deadline, without changing API rate limits. Separate loopback-only disposable PostgreSQL containers were used with AI disabled. Open-Meteo terms and pricing were checked without making a forecast request. No live inference, paid action, source publication, permanent database mutation or hosted configuration change was performed.

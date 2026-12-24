@@ -120,6 +120,76 @@ test('valid preview and high-value second approval through live chat cancellatio
   await expect(page.getByRole('button', { name: 'Cancel order', exact: true })).toBeDisabled()
 })
 
+test('switches restaurants only after confirmation in catalog, Genie, memory and group', async ({ page }) => {
+  const at = new Date().toISOString()
+  await page.route('**/api/orders?*', route => route.fulfill({ json: [{
+    order_id: randomUUID(), placed_at: at, status: 'DELIVERED', events: [],
+    cart: { restaurant: { id: 'R902', name: 'Test Kitchen' }, lines: [{ dish: { id: 'D9011', name: 'Garden' } }] },
+  }] }))
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await register(page)
+  await page.getByLabel('Theme').selectOption('light')
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  const modal = page.getByRole('dialog', { name: 'Replace cart?' })
+  const move = modal.getByRole('button', { name: 'Replace cart' })
+  await click('Catalog')
+  await page.locator('.food-card').filter({ has: page.getByRole('heading', { name: 'Demo % Kitchen', exact: true }) })
+    .getByRole('button', { name: 'View menu' }).click()
+  await click('Add Garden')
+  await click('Increase Garden')
+  await expect(page.getByText('Total ₹200', { exact: true })).toBeVisible()
+  await click('All restaurants')
+  await page.locator('.food-card').filter({ has: page.getByRole('heading', { name: 'Test Kitchen', exact: true }) })
+    .getByRole('button', { name: 'View menu' }).click()
+  await click('Add Garden')
+  await expect(modal).toContainText('2 items from Demo % Kitchen')
+  const light = await modal.evaluate(node => getComputedStyle(node).backgroundColor)
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(page.locator('.cart-restaurant strong')).toHaveText('Demo % Kitchen')
+  await expect(page.getByText('Total ₹200', { exact: true })).toBeVisible()
+  await click('Add Garden'); await move.click()
+  await expect(page.locator('.cart-restaurant strong')).toHaveText('Test Kitchen')
+  await expect(page.getByText('Total ₹100', { exact: true })).toBeVisible()
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByLabel('Theme').selectOption('dark')
+  await click('Genie')
+  await page.getByLabel('Message Genie').fill('show veg food')
+  await click('Send'); await click('Choose option 1')
+  await expect(modal).toContainText('Test Kitchen')
+  expect(await modal.evaluate(node => getComputedStyle(node).backgroundColor)).not.toBe(light)
+  expect((await modal.boundingBox())!.width).toBeLessThanOrEqual(390)
+  await page.keyboard.press('Escape')
+  await expect(modal).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Review cart switch' })).toHaveCount(0)
+  await click('Choose option 1'); await move.click()
+  await expect(modal).toHaveCount(0)
+  await click('Toggle cart')
+  const drawer = page.getByRole('dialog', { name: 'Cart', exact: true })
+  await expect(drawer.locator('.cart-restaurant strong')).toHaveText('Demo % Kitchen')
+  await page.keyboard.press('Escape')
+
+  await click('Memory'); await click('Enable suggestions'); await click('Add Garden')
+  await expect(modal).toContainText('Garden from Test Kitchen')
+  await move.click()
+  await expect(drawer.locator('.cart-restaurant strong')).toHaveText('Test Kitchen')
+  await page.keyboard.press('Escape')
+
+  await click('Account'); await click('Use simulated Pune destination')
+  const group = page.getByRole('region', { name: 'Group ordering' })
+  await group.getByRole('button', { name: 'Create group' }).click()
+  await group.getByLabel('Search group catalog').fill('Garden')
+  await group.getByRole('button', { name: 'Search dishes' }).click()
+  await group.getByRole('button', { name: 'Choose Garden', exact: true }).first().click()
+  await group.getByRole('button', { name: 'Update my items' }).click()
+  await click('Lock and review group')
+  await expect(modal).toContainText('group basket from Demo % Kitchen')
+  await modal.getByRole('button', { name: 'Cancel' }).click()
+  await expect(group.getByText('Your current cart is from Test Kitchen.', { exact: false })).toBeVisible()
+  await click('Lock and review group'); await move.click()
+  await expect(group.getByRole('button', { name: 'Confirm simulated group order' })).toBeVisible()
+})
+
 test('application pages fit desktop and mobile in both themes', async ({ page }) => {
   const screenshots = path.resolve('..', '.cache', 'p12-screenshots')
   mkdirSync(screenshots, { recursive: true })
@@ -300,7 +370,7 @@ test('tracker reconnects after an interrupted stream and stops on rate limit', a
   let release!: () => void
   const delayed = new Promise<void>(resolve => { release = resolve })
   let menuRequested = false
-  const menuPattern = '**/api/restaurants/R901/menu?limit=50'
+  const menuPattern = '**/api/restaurants/R901/menu?limit=50&diet=*'
   await page.route(menuPattern, async route => { menuRequested = true; await delayed; await route.continue() })
   await page.getByRole('button', { name: 'Memory', exact: true }).click()
   const memory = page.getByRole('region', { name: 'Preference memory' })
@@ -320,4 +390,184 @@ test('tracker reconnects after an interrupted stream and stops on rate limit', a
   await page.getByRole('button', { name: /Orders/ }).click()
   await expect(tracker.getByText('Live tracking disconnected. Click refresh to reconnect.')).toBeVisible({ timeout: 22000 })
   expect(connects - beforeFailures).toBe(5)
+})
+
+test('order history filters, simulator scooter/steam, one-shot celebration, reorder switching and reduced motion', async ({ page }) => {
+  const screenshots = path.resolve('..', '.cache', 'p12-screenshots')
+  mkdirSync(screenshots, { recursive: true })
+  const now = Date.now()
+  const iso = (offsetSec: number) => new Date(now + offsetSec * 1000).toISOString()
+
+  const deliveredId = randomUUID()
+  const transitId = randomUUID()
+  const prepId = randomUUID()
+  const cancelledId = randomUUID()
+
+  const makeOrder = (
+    id: string,
+    status: string,
+    rid: string,
+    rname: string,
+    dishId: string,
+    dishName: string,
+    qty: number,
+    unitPaise: number,
+    placedAt: string,
+    events: { status: string; occurred_at: string }[],
+    travelMinutes: number | null = 12,
+  ) => ({
+    order_id: id,
+    placed_at: placedAt,
+    status,
+    events,
+    destination: { id: randomUUID(), revision: 1, city: 'Pune', source: 'simulated', address_text: 'Simulated Pune reference' },
+    cart: {
+      cart_id: randomUUID(),
+      version: 1,
+      restaurant: { id: rid, name: rname, city: 'Pune', cuisine: 'Example', rating: 4.5, open_hours: '18:00-02:00', is_open: true, price_band: 1 },
+      lines: [{
+        dish: { id: dishId, name: dishName, price: unitPaise / 100, allergens: [], veg_type: 'veg', jain_friendly: true, spice_level: 1 },
+        quantity: qty,
+        unit_paise: unitPaise,
+        subtotal_paise: qty * unitPaise,
+        blockers: [],
+      }],
+      total_paise: qty * unitPaise,
+      additional_fees_paise: 0,
+      constraints: { diet: 'veg', allergens: [], unresolved: [], max_total_paise: 50000, max_eta_minutes: null },
+      blockers: [],
+      eta: { prep_minutes: 10, travel_minutes: travelMinutes, total_minutes: travelMinutes == null ? null : 10 + travelMinutes, destination_type: 'simulated_city' },
+    },
+    simulated: true,
+  })
+
+  const ordersSeed = [
+    makeOrder(prepId, 'PREPARING', 'R902', 'Test Kitchen', 'D9011', 'Garden', 1, 10000, iso(-60), [
+      { status: 'PLACED', occurred_at: iso(-60) },
+      { status: 'ACCEPTED', occurred_at: iso(-45) },
+      { status: 'PREPARING', occurred_at: iso(-20) },
+    ]),
+    makeOrder(transitId, 'OUT_FOR_DELIVERY', 'R901', 'Demo % Kitchen', 'D9001', 'Garden', 2, 10000, iso(-900), [
+      { status: 'PLACED', occurred_at: iso(-900) },
+      { status: 'ACCEPTED', occurred_at: iso(-880) },
+      { status: 'PREPARING', occurred_at: iso(-840) },
+      { status: 'OUT_FOR_DELIVERY', occurred_at: iso(-300) },
+    ], 12),
+    makeOrder(deliveredId, 'DELIVERED', 'R902', 'Test Kitchen', 'D9015', 'Plain', 1, 20000, iso(-3600), [
+      { status: 'PLACED', occurred_at: iso(-3600) },
+      { status: 'ACCEPTED', occurred_at: iso(-3580) },
+      { status: 'PREPARING', occurred_at: iso(-3500) },
+      { status: 'OUT_FOR_DELIVERY', occurred_at: iso(-3000) },
+      { status: 'DELIVERED', occurred_at: iso(-2400) },
+    ]),
+    makeOrder(cancelledId, 'CANCELLED', 'R901', 'Demo % Kitchen', 'D9005', 'Plain', 1, 20000, iso(-7200), [
+      { status: 'PLACED', occurred_at: iso(-7200) },
+      { status: 'CANCELLED', occurred_at: iso(-7190) },
+    ]),
+  ]
+
+  let emitDelivered = false
+  await page.route('**/api/orders?*', route => route.fulfill({ json: ordersSeed }))
+  await page.route('**/api/orders/*/stream', route => {
+    const url = route.request().url()
+    const id = ordersSeed.find(o => url.includes(o.order_id))?.order_id
+    let record = ordersSeed.find(o => o.order_id === id) ?? ordersSeed[0]
+    if (emitDelivered && record.order_id === transitId) {
+      record = {
+        ...record,
+        status: 'DELIVERED',
+        events: [...record.events, { status: 'DELIVERED', occurred_at: iso(0) }],
+      }
+    }
+    const body = `event: order_status\ndata: ${JSON.stringify(record)}\n\nevent: tracking_complete\ndata: ${JSON.stringify({ order_id: record.order_id, status: record.status })}\n\n`
+    return route.fulfill({ status: 200, contentType: 'text/event-stream', body })
+  })
+
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await register(page)
+  const tracker = page.getByRole('region', { name: 'Orders and live tracking' })
+  await page.getByRole('button', { name: /Orders/ }).click()
+  await expect(tracker).toBeVisible()
+
+  // Initial load must NOT celebrate already-delivered order!
+  await expect(tracker.locator('.order-celebration')).toHaveCount(0)
+
+  // PREPARING state shows cooking steam and simulated label in both themes
+  await expect(tracker.locator('.sim-kitchen-pot.is-cooking')).toBeVisible()
+  await expect(tracker.getByText('Simulated · no GPS')).toBeVisible()
+  for (const theme of ['light', 'dark']) {
+    await page.getByLabel('Theme').selectOption(theme)
+    await page.screenshot({ path: path.join(screenshots, `1366-${theme}-orders-preparing.png`), animations: 'disabled' })
+  }
+
+  // Filter pills and search
+  await tracker.getByRole('button', { name: 'Delivered (1)' }).click()
+  await expect(tracker.locator('.order-list-item')).toHaveCount(1)
+  await tracker.getByRole('button', { name: 'All (4)' }).click()
+  await tracker.getByLabel('Search order history').fill('Demo % Kitchen')
+  await expect(tracker.locator('.order-list-item')).toHaveCount(2)
+  await tracker.getByLabel('Search order history').fill('')
+
+  // Switch to OUT_FOR_DELIVERY order to verify scooter progress
+  await tracker.locator('.order-list-item').filter({ hasText: 'Out for delivery' }).click()
+  await expect(tracker.locator('.sim-scooter.is-moving')).toBeVisible()
+  await expect(tracker.getByText(/On the way · simulated progress/)).toBeVisible()
+  for (const theme of ['light', 'dark']) {
+    await page.getByLabel('Theme').selectOption(theme)
+    await page.screenshot({ path: path.join(screenshots, `1366-${theme}-orders-transit.png`), animations: 'disabled' })
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByLabel('Theme').selectOption('light')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await tracker.locator('.sim-route-card').scrollIntoViewIfNeeded()
+  await page.screenshot({ path: path.join(screenshots, '390-light-orders-transit.png'), animations: 'disabled' })
+  await page.getByLabel('Theme').selectOption('dark')
+  await page.screenshot({ path: path.join(screenshots, '390-dark-orders-transit.png'), animations: 'disabled' })
+
+  // Capture catalog dimensional cards screenshot in both themes
+  await page.setViewportSize({ width: 1366, height: 900 })
+  await page.getByRole('button', { name: 'Catalog', exact: true }).click()
+  for (const theme of ['light', 'dark']) {
+    await page.getByLabel('Theme').selectOption(theme)
+    await page.screenshot({ path: path.join(screenshots, `1366-${theme}-catalog-cards.png`), animations: 'disabled' })
+  }
+
+  // Live transition to DELIVERED triggers one-shot celebration
+  await page.getByRole('button', { name: /Orders/ }).click()
+  emitDelivered = true
+  await tracker.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(tracker.locator('.order-celebration.celebration-delivered')).toBeVisible()
+  await page.getByLabel('Theme').selectOption('light')
+  await page.screenshot({ path: path.join(screenshots, '1366-light-orders-celebration.png'), animations: 'disabled' })
+  await page.getByLabel('Theme').selectOption('dark')
+  await page.screenshot({ path: path.join(screenshots, '1366-dark-orders-celebration.png'), animations: 'disabled' })
+
+  // Re-opening/re-selecting must NOT replay celebration once dismissed or refreshed
+  await tracker.locator('.order-list-item').first().click()
+  await tracker.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await page.waitForTimeout(3700)
+  await expect(tracker.locator('.order-celebration')).toHaveCount(0)
+  await tracker.locator('.order-list-item').filter({ hasText: 'Delivered' }).first().click()
+  await expect(tracker.locator('.order-celebration')).toHaveCount(0)
+
+  // Reduced motion suppresses steam/scooter animations and celebration bursts
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await tracker.locator('.order-list-item').filter({ hasText: 'Preparing' }).click()
+  const steamAnim = await tracker.locator('.steam-wisp-1').evaluate(el => getComputedStyle(el).animationName)
+  expect(steamAnim).toBe('none')
+
+  // Reorder UX: add from Demo % Kitchen, then reorder from Test Kitchen -> explicit switch dialog
+  await tracker.locator('.order-list-item').filter({ hasText: 'Demo % Kitchen' }).first().click()
+  await tracker.getByRole('button', { name: 'Reorder', exact: true }).click()
+  await expect(tracker.locator('.reorder-notice.is-ok')).toBeVisible()
+  await tracker.locator('.order-list-item').filter({ hasText: 'Test Kitchen' }).first().click()
+  await tracker.getByRole('button', { name: 'Reorder', exact: true }).click()
+  const modal = page.getByRole('dialog', { name: 'Replace cart?' })
+  await expect(modal).toContainText('Demo % Kitchen')
+  await modal.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(modal).toHaveCount(0)
+  await tracker.getByRole('button', { name: 'Reorder', exact: true }).click()
+  await modal.getByRole('button', { name: 'Replace cart' }).click()
+  await expect(modal).toHaveCount(0)
+  await expect(tracker.locator('.reorder-notice.is-ok')).toContainText('Test Kitchen')
 })

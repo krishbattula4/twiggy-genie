@@ -53,6 +53,56 @@ class ActiveCart:
         if command.expected_version is not None and command.expected_version != self.row.version:
             raise Conflict("cart_changed")
 
+    def check_snapshot(self, cart_id: UUID, version: int):
+        if self.row.id != cart_id or self.row.version != version:
+            raise Conflict("cart_changed")
+
+    def switch_restaurant(self, dish_id: str, restaurant_id: str, quantity: int, limits: Limits):
+        dish = self.db.get(Dish, dish_id, with_for_update={"read": True}, populate_existing=True)
+        if dish is None:
+            raise Conflict("dish_missing")
+        if (
+            not self.row.restaurant_id or self.row.restaurant_id == restaurant_id
+            or dish.restaurant_id != restaurant_id
+        ):
+            raise Conflict("cart_changed")
+        return self.replace_contents({dish_id: quantity}, limits)
+
+    def replace_contents(self, items: dict[str, int], limits: Limits) -> Basket:
+        """Import into the locked cart. The caller commits only after every check succeeds."""
+        if not items:
+            raise Conflict("empty_cart")
+        self.db.execute(delete(CartItem).where(
+            CartItem.cart_id == self.row.id, CartItem.user_id == self.ctx.uid,
+        ))
+        self.row.restaurant_id = None
+        # Keep the existing request restrictions and use normal add validation.
+        for dish_id, quantity in items.items():
+            result = self._edit(Change(dish_id=dish_id, quantity=quantity, limits=limits), dish_id)
+        return result
+
+    def reorder_items(
+        self, restaurant_id: str, items: dict[str, int], mode: str, limits: Limits
+    ) -> Basket:
+        """Atomically reorder verified items from one restaurant. Caller owns the transaction."""
+        if not items:
+            raise Conflict("empty_cart")
+        for dish_id in sorted(items):
+            dish = self.db.get(
+                Dish, dish_id, with_for_update={"read": True}, populate_existing=True
+            )
+            if dish is None:
+                raise Conflict("dish_missing")
+            if dish.restaurant_id != restaurant_id:
+                raise Conflict("different_restaurant")
+        if mode == "replace":
+            return self.replace_contents(items, limits)
+        if self.row.restaurant_id and self.row.restaurant_id != restaurant_id:
+            raise Conflict("different_restaurant")
+        for dish_id, quantity in items.items():
+            result = self._edit(Change(dish_id=dish_id, quantity=quantity, limits=limits), dish_id)
+        return result
+
     def invalidate(self):
         self.db.execute(
             update(Confirmation)

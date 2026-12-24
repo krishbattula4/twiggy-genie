@@ -1,7 +1,8 @@
 """Transport-independent turn execution. Only the gateway can access commerce."""
 
 import re
-from uuid import UUID, uuid5
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4, uuid5
 
 from ..commerce.contracts import MESSAGES
 from . import consent, store
@@ -249,7 +250,7 @@ class Controller:
             return await self.find(plan, rid, focus=focus)
         await self.edit(plan, pending, basket=basket)
 
-    async def find(self, plan, rid=None, exclude=None, focus=None, spice=None):
+    async def find(self, plan, rid=None, exclude=None, focus=None, spice=None, allow_switch=False):
         self.memory["cards"] = []
         args = dict(self.memory["limits"], **plan.filters, limit=30)
         if plan.query:
@@ -268,6 +269,8 @@ class Controller:
             and (not plan.merchant_lookup or m.restaurant.name.casefold() == plan.query.casefold())
             and (not cap or m.dish.price * 100 * (plan.quantity or 1) <= cap)
         ]
+        if not items and rid and allow_switch:
+            return await self.find(plan, focus=focus)
         # Safe single retry for simple trailing plurals (e.g., "biryanis" -> "biryani").
         if not items and not rid and not plan.merchant_lookup and plan.query:
             singular = re.sub(r"\b([a-z]{4,}[aiou])s\b", r"\1", plan.query)
@@ -449,7 +452,10 @@ class Controller:
             return
         if op == "swap" or not line:
             if plan.query and pending != "swap":
-                await self.find(plan, basket.restaurant.id if basket.restaurant else None)
+                rid = (
+                    basket.restaurant.id if basket.restaurant and not plan.merchant_lookup else None
+                )
+                await self.find(plan, rid, allow_switch=op == "add")
                 if self.memory["cards"]:
                     raise Ask("dish")
                 return
@@ -468,6 +474,25 @@ class Controller:
             quantity = line.quantity - quantity if plan.quantity else 0
             if quantity < 0:
                 raise Ask("quantity")
+        if (
+            op == "add" and not line and basket.restaurant
+            and choice["restaurant"]["id"] != basket.restaurant.id
+        ):
+            self.memory["cart_switch"] = {
+                "action": str(uuid4()),
+                "expires_at": (datetime.now(UTC) + timedelta(minutes=5)).isoformat(),
+                "cart_id": str(basket.cart_id), "cart_version": basket.version,
+                "from_restaurant": basket.restaurant.name,
+                "item_count": sum(line.quantity for line in basket.lines),
+                "to_restaurant": choice["restaurant"]["name"],
+                "restaurant_id": choice["restaurant"]["id"],
+                "dish_name": choice["dish"]["name"], "dish_id": dish, "quantity": quantity,
+            }
+            await self.say(
+                "Your cart has items from another restaurant. Review the cart switch to continue.",
+                "Cart mein doosre restaurant ke items hain. Switch karne se pehle review karein.",
+            )
+            return
         params = dict(
             dish_id=dish,
             quantity=quantity,

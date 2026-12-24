@@ -174,3 +174,12 @@ def test_revoked_invite_city_isolation_and_existing_owner_cart():
         assert basket["total_paise"] == 20000
         assert send(http, owner, g, "preview").status_code == 409
         assert http.get("/api/cart", headers=owner).json()["total_paise"] == 20000
+        replacement = {"cart_id": basket["cart_id"], "expected_version": basket["version"]}
+        assert send(http, owner, g, "preview", replace_cart=replacement | {
+            "expected_version": basket["version"] - 1,
+        }).status_code == 409
+        assert http.get("/api/cart", headers=owner).json() == basket
+        reviewed = send(http, owner, g, "preview", replace_cart=replacement).json()
+        assert reviewed["state"] == "LOCKED"
+        assert reviewed["review"]["quote"]["cart"]["total_paise"] == 10000
+        assert not http.get("/api/orders", headers=owner).json()

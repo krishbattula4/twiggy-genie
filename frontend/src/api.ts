@@ -123,7 +123,13 @@ export type Cart = {
   restaurant: Restaurant | null
   total_paise: number
   additional_fees_paise?: number
-  constraints?: { max_total_paise: number | null }
+  constraints?: {
+    max_total_paise: number | null
+    diet?: string
+    allergens?: string[]
+    unresolved?: string[]
+    max_eta_minutes?: number | null
+  }
   blockers: string[]
   eta: Estimate | null
   lines: { dish: Dish; quantity: number; unit_paise: number; subtotal_paise: number; blockers: string[] }[]
@@ -176,6 +182,7 @@ export const formatEta = (value?: Estimate | null) =>
 
 export function account(path: '/auth/logout', method: 'POST', token: string): Promise<void>
 export function account<T>(path: '/genie', method: 'GET' | 'DELETE', token: string, body?: object): Promise<T>
+export function account<T>(path: '/genie/cart-switch', method: 'POST', token: string, body: object): Promise<T>
 export function account<T>(path: '/genie/cloudflare-consent', method: 'PUT' | 'DELETE', token: string, body?: object): Promise<T>
 export function account<T>(
   path:

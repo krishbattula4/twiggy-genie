@@ -15,8 +15,11 @@ from pydantic import Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
+from ..commerce.cart import ActiveCart
+from ..commerce.contracts import Conflict, Limits
+from ..commerce_api import Work
 from ..inputs import Input
-from ..models import CloudflareConsent, User
+from ..models import CloudflareConsent, Conversation, User
 from ..security import DB, Owner
 from . import store
 from .cloudflare import WorkersAI
@@ -41,6 +44,11 @@ class Turn(Revision):
 
 class Consent(Input):
     notice: Literal["workers-ai-v1"]
+    accepted: bool
+
+
+class CartSwitchDecision(Revision):
+    action: UUID = Field(strict=False)
     accepted: bool
 
 
@@ -144,6 +152,33 @@ async def turn(payload: Turn, request: Request, owner: Owner):
         media_type="text/event-stream",
         headers={"X-Accel-Buffering": "no"},
     )
+
+
+@router.post("/cart-switch")
+def decide_cart_switch(payload: CartSwitchDecision, ctx: Work):
+    row = ctx.db.scalar(select(Conversation).filter_by(user_id=ctx.uid).with_for_update())
+    now = datetime.now(UTC)
+    if (row is None or row.id != payload.session or row.revision != payload.revision
+            or (row.busy_until and row.busy_until > now)):
+        raise Conflict("cart_changed")
+    memory = dict(row.memory)
+    proposal = memory.pop("cart_switch", None)
+    if not store.public_switch(proposal) or proposal["action"] != str(payload.action):
+        raise Conflict("cart_changed")
+    result = None
+    if payload.accepted:
+        cart = ActiveCart(ctx)
+        cart.check_snapshot(UUID(proposal["cart_id"]), proposal["cart_version"])
+        result = cart.switch_restaurant(
+            proposal["dish_id"], proposal["restaurant_id"], proposal["quantity"],
+            Limits.model_validate(memory["limits"]),
+        )
+        memory.update(cart_ref=[str(result.cart_id), result.version], cart_lines=len(result.lines),
+                      last=proposal["dish_id"], units=1)
+        row.review = None
+    row.memory = memory
+    row.revision += 1
+    return {"cart": result, "revision": row.revision}
 
 
 async def stream(state, uid, auth, payload, token_id):

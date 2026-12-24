@@ -1,4 +1,11 @@
 # Requirements and evidence
+
+## P12-E source verification
+
+On `9587970`, Antigravity reported 72 targeted backend tests and eight P12 browser scenarios passing with disposable PostgreSQL, plus dataset verification, Ruff, frontend typecheck, lint and build. Coverage includes rollback on a later blocked reorder line, budget enforcement, stale snapshots, restaurant-switch consent across four entry points, and simulator tracking.
+
+Independent review reused those results. One new PostgreSQL test passed for concurrent duplicate and competing reorder keys, single application and changed-payload conflict. Three focused browser scenarios passed after the memory filter and screenshot corrections, covering switch consent, delayed opt-out, stream recovery, history and reorder. TypeScript and focused backend lint passed. Desktop and mobile captures show simulated transit with a pending delivery step. Progress uses the dispatch event and simulated travel estimate. Delivery requires a server status update.
+
 ## P12 production defect correction and completeness review, 2026-12-24
 
 Baseline `f7cbe2dc95fe0ae1d402a9ce660b63bef751dd10`. The original dataset README requirements and prior P7/P9 UI and bonus roadmap evidence were reviewed. The complete organizer dashboard rubric remains unavailable. The eight MCP names, evaluation-token endpoint, catalog records, server constraints, approvals and provider quota controls are preserved.

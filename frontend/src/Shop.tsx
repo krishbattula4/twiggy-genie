@@ -25,6 +25,8 @@ import {
   formatRupees,
   type Address,
   type Cart,
+  type Dish,
+  type Restaurant,
   type OrderReceipt,
   type Page,
   type Preview,
@@ -32,6 +34,7 @@ import {
 } from './api'
 import type { Session } from './Account'
 import { Drawer } from './components/Drawer'
+import { CartSwitchDialog } from './components/CartSwitchDialog'
 import { DestinationForm, type DestinationPin } from './components/DestinationForm'
 import { FoodCard } from './components/FoodCard'
 import { FoodPhoto } from './components/FoodPhoto'
@@ -238,6 +241,7 @@ export function Shop({
   const centerRef = useRef<HTMLDivElement>(null)
   const [page, setPage] = useState<Page>()
   const [cart, setCart] = useState<Cart>()
+  const [switchChoice, setSwitchChoice] = useState<{ cart: Cart; dish: Dish; restaurant: Restaurant }>()
   const [addresses, setAddresses] = useState<Address[]>([])
   const [quote, setQuote] = useState<Preview>()
   const [addingDestination, setAddingDestination] = useState(false)
@@ -422,6 +426,27 @@ export function Shop({
     })
   }
 
+  function addDish(dish: Dish, restaurant: Restaurant) {
+    if (!cart || cartLoading) return
+    if (cart.restaurant && cart.lines.length && cart.restaurant.id !== restaurant.id) {
+      setSwitchChoice({ cart, dish, restaurant })
+    } else {
+      edit('POST', dish.id)
+    }
+  }
+
+  async function switchCart() {
+    if (!switchChoice) return
+    const next = await account<Cart>('/cart/switch', 'POST', token, {
+      cart_id: switchChoice.cart.cart_id, expected_version: switchChoice.cart.version,
+      idempotency_key: crypto.randomUUID(), dish_id: switchChoice.dish.id, restaurant_id: switchChoice.restaurant.id,
+    })
+    applyCartUpdate(next)
+    setSwitchChoice(undefined)
+    if (desktop) setCartOpen(true)
+    else setCartDrawerOpen(true)
+  }
+
   function destination(pin: DestinationPin) {
     void run(async () => {
       await account('/addresses', 'POST', token, { city: profile.city, ...pin, make_default: true })
@@ -598,6 +623,7 @@ export function Shop({
           </div>
         </div>
 
+        {cart?.restaurant && <p className="cart-restaurant"><strong>{cart.restaurant.name}</strong><span className="muted-copy"> · One restaurant per cart</span></p>}
         <BudgetMeter totalPaise={cart?.total_paise ?? 0} capPaise={cart?.constraints ? cart.constraints.max_total_paise : profile.budget != null ? profile.budget * 100 : null} profileBudget={profile.budget} />
 
         {error && (
@@ -785,6 +811,12 @@ export function Shop({
 
   return (
     <>
+      {switchChoice?.cart.restaurant && <CartSwitchDialog
+        from={switchChoice.cart.restaurant.name}
+        count={switchChoice.cart.lines.reduce((total, line) => total + line.quantity, 0)}
+        destination={`${switchChoice.dish.name} from ${switchChoice.restaurant.name}`}
+        confirm={switchCart} cancel={() => setSwitchChoice(undefined)}
+      />}
       <div className={`workspace view-${activeView} ${showDesktopRightRail ? 'has-right-rail' : ''}`}>
         <nav className="left-rail" aria-label="Workspace navigation">
           <SidebarNav
@@ -901,7 +933,7 @@ export function Shop({
                             type="button"
                             className="btn-primary"
                             disabled={!orderable || !cart || cartLoading}
-                            onClick={() => edit('POST', dish.id)}
+                            onClick={() => addDish(dish, restaurant)}
                           >
                             {orderable ? 'Add ' + dish.name : 'Unavailable'}
                           </button>
@@ -937,6 +969,7 @@ export function Shop({
 
           <OrderTracker
             token={token}
+            cart={cartLoading ? undefined : cart}
             activeOrderId={activeView === 'chat' ? chatOrderId ?? activeOrderId : activeOrderId}
             refreshKey={ordersRefresh}
             hidden={activeView !== 'orders'}
@@ -945,6 +978,15 @@ export function Shop({
             onTrackingChange={setTracking}
             onSelectOrder={setActiveOrderId}
             onCancelled={() => setOrdersRefresh(n => n + 1)}
+            onCartReplaced={next => {
+              applyCartUpdate(next, true)
+              if (!desktop) setCartDrawerOpen(true)
+            }}
+            onOpenCart={() => {
+              if (desktop) setCartOpen(true)
+              else setCartDrawerOpen(true)
+            }}
+            onRefreshCart={refresh}
             onGoToChat={() => navigateTo('chat')}
           />
 
@@ -954,13 +996,13 @@ export function Shop({
               profile={profile}
               orders={orders}
               cart={cart}
-              onAddDish={dishId => edit('POST', dishId, 1)}
+              onAddDish={addDish}
             />
 
           {activeView === 'account' && (
             <section id="account-section" className="view-surface view-narrow" aria-label="Account and preferences">
               {accountPanel}
-              <GroupOrder key={token} token={token} onCommerceChange={() => {
+              <GroupOrder key={token} token={token} cart={cartLoading ? undefined : cart} onCommerceChange={() => {
                 void run(async () => applyCartUpdate(await account<Cart>('/cart', 'GET', token)))
                 setOrdersRefresh(n => n + 1)
               }} />

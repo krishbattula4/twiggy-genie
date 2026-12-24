@@ -94,6 +94,36 @@ def test_history_retains_recognized_question_but_omits_private_and_unknown_text(
     assert history_text("budget 500 my 12345") is None
 
 
+def test_cart_switch_requires_its_own_explicit_decision(demo):
+    before = demo.http.post(
+        "/api/cart/items", headers=demo.headers, json={"dish_id": "D9001"}
+    ).json()
+    demo.run("show veg food")
+    demo.run("add 2 second option", forbidden=WRITES)
+    state = demo.read()
+    proposal = state["cart_switch"]
+    assert proposal["from_restaurant"] == "Demo % Kitchen"
+    assert proposal["to_restaurant"] == "Test Kitchen"
+    assert proposal["quantity"] == 2
+    assert demo.http.get("/api/cart", headers=demo.headers).json() == before
+    decision = dict(session=state["session"], revision=state["revision"], action=proposal["action"])
+    path = "/api/genie/cart-switch"
+
+    def decide(accepted, headers=demo.headers):
+        return demo.http.post(path, headers=headers, json=dict(decision, accepted=accepted))
+
+    assert decide(True, issue(demo.http)).status_code == 409
+    assert decide(False).status_code == 200
+    assert decide(True).status_code == 409
+    assert demo.http.get("/api/cart", headers=demo.headers).json() == before
+    demo.run("add 2 second option", forbidden=WRITES)
+    state = demo.read()
+    decision.update(revision=state["revision"], action=state["cart_switch"]["action"])
+    switched = decide(True).json()["cart"]
+    assert switched["restaurant"]["id"] == "R902" and switched["lines"][0]["quantity"] == 2
+    assert not demo.http.get("/api/orders", headers=demo.headers).json()
+
+
 def review(demo, quantity=1):
     demo.run("show veg food")
     demo.run(f"add {quantity} first option")
