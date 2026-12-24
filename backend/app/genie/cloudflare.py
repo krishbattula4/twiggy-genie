@@ -34,52 +34,74 @@ def unique_keys(pairs):
     return result
 
 
+def invalid_usage(stats, reason):
+    # Only fixed internal labels enter the attempt record, never upstream values.
+    stats.update(usage_invalid=True, failure_reason=reason)
+    raise ValueError
+
+
 def record_usage(usage, stats):
-    """Preserve conservative counts even when optional usage fields disagree."""
-    if not isinstance(usage, dict):
-        stats["usage_invalid"] = True
-        raise ValueError
-    prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    """Merge cumulative snapshots for a single choice without refunding prior usage."""
 
     def valid(value, ceiling=131072):
         return type(value) is int and 0 <= value <= ceiling
 
+    if not isinstance(usage, dict):
+        invalid_usage(stats, "usage_shape")
+    prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
+    previous_input, previous_output = stats.get("input"), stats.get("output", 0)
+    if valid(prompt):
+        stats["input"] = max(previous_input or 0, prompt)
+    if valid(completion):
+        stats["output"] = max(previous_output, completion)
+    total = usage.get("total_tokens")
     if not valid(prompt) or not valid(completion):
-        stats["usage_invalid"] = True
-        raise ValueError
-    output = completion
-    total = usage.get("total_tokens", prompt + completion)
-    inconsistent = not valid(total, 262144) or total != prompt + completion
-    if valid(total, 262144):
-        # Charge any unclassified tokens at the more expensive output rate.
-        output = max(output, total - prompt)
+        if valid(total, 262144):
+            stats["output"] = max(stats.get("output", 0), total)
+        invalid_usage(stats, "usage_counts")
+
+    failure = None
+    if "total_tokens" in usage and (not valid(total, 262144) or total != prompt + completion):
+        if valid(total, 262144):
+            stats["output"] = max(stats["output"], total - prompt)
+        failure = "usage_total"
+
     details = usage.get("completion_tokens_details")
     if details is not None:
         reasoning = details.get("reasoning_tokens", 0) if isinstance(details, dict) else None
         if not valid(reasoning):
-            inconsistent = True
+            failure = "usage_reasoning"
         elif reasoning > completion:
-            # Completion normally includes reasoning; conflicting details get no discount.
-            output = max(output, completion + reasoning)
-            inconsistent = True
-    stats.update(
-        input=max(stats.get("input", 0), prompt), output=max(stats.get("output", 0), output)
-    )
-    if inconsistent:
-        stats["usage_invalid"] = True
-        raise ValueError
+            # Ambiguous breakdown: retain both at output rates and fence dispatch.
+            stats["output"] = max(stats["output"], completion + reasoning)
+            failure = "usage_reasoning_excess"
+    if failure:
+        invalid_usage(stats, failure)
+    if previous_input is not None and previous_input != prompt:
+        invalid_usage(stats, "usage_prompt_changed")
+    if completion < previous_output:
+        invalid_usage(stats, "usage_regression")
 
 
 def read_call(body, names, stats=None):
     """Process complete SSE records. Never forward provider text or reasoning."""
+    usage_stats = stats if stats is not None else {}
+    try:
+        return parse_stream(body, names, usage_stats)
+    except (ValueError, AttributeError, TypeError, IndexError, KeyError, RecursionError):
+        usage_stats.setdefault("failure_reason", "stream_format")
+        raise ValueError("invalid_proposal") from None
+
+
+def parse_stream(body, names, usage_stats):
     raw = body.decode("utf-8").replace("\r\n", "\n")
     records = raw.split("\n\n")
     if records.pop().strip():
         raise ValueError
     name = call_id = ""
     arguments = []
-    finished = done = usage_seen = False
-    usage_stats = stats if stats is not None else {}
+    finished = done = trailer = False
+    reasoning_seen = 0
     for record in records:
         lines = record.splitlines()
         data = "\n".join(line[5:].lstrip(" ") for line in lines if line.startswith("data:"))
@@ -89,19 +111,23 @@ def read_call(body, names, stats=None):
             raise ValueError
         if data == "[DONE]":
             if not finished:
+                usage_stats["failure_reason"] = "missing_finish"
                 raise ValueError
             done = True
             continue
         chunk = json.loads(data, object_pairs_hook=unique_keys)
         if "error" in chunk:
+            usage_stats["failure_reason"] = "stream_error"
             raise ValueError
         if (usage := chunk.get("usage")) is not None:
             record_usage(usage, usage_stats)
-            if usage_seen:
-                usage_stats["usage_invalid"] = True
-                raise ValueError
-            usage_seen = True
-            if finished and chunk["choices"] == []:
+            details = usage.get("completion_tokens_details")
+            if details and "reasoning_tokens" in details:
+                if details["reasoning_tokens"] < reasoning_seen:
+                    invalid_usage(usage_stats, "usage_reasoning_regression")
+                reasoning_seen = details["reasoning_tokens"]
+            if finished and chunk["choices"] == [] and not trailer:
+                trailer = True
                 continue
         if finished or len(chunk["choices"]) != 1:
             raise ValueError
@@ -132,12 +158,19 @@ def read_call(body, names, stats=None):
             arguments.append(function.get("arguments", ""))
         if choice.get("finish_reason") is not None:
             if choice["finish_reason"] != "tool_calls":
+                usage_stats["failure_reason"] = "finish_reason"
                 raise ValueError
             finished = True
-    if not done or not call_id or not name:
+    if not done:
+        usage_stats["failure_reason"] = "missing_done"
+        raise ValueError
+    usage_stats["failure_reason"] = "tool_validation"
+    if not call_id or not name:
         raise ValueError
     args = json.loads("".join(arguments), object_pairs_hook=unique_keys)
-    return validate(Proposal(name, args), names)
+    proposal = validate(Proposal(name, args), names)
+    usage_stats.pop("failure_reason", None)
+    return proposal
 
 
 @dataclass
@@ -247,11 +280,13 @@ class WorkersAI:
                     stats["chunks"] += 1
                 proposal = read_call(body, names, stats)
                 if exceeds_bound(stats):
+                    stats["failure_reason"] = "token_bound"
                     stats["outcome"] = "usage_limit"
                     raise store.CloudflareExhausted
                 stats.update(outcome="ok", function=proposal.name)
                 return proposal
         except (ValueError, AttributeError, TypeError, IndexError, KeyError, RecursionError):
+            stats.setdefault("failure_reason", "response_format")
             stats["outcome"] = "invalid_proposal"
             raise ValueError("invalid_proposal") from None
         except (httpx.HTTPError, TimeoutError):
