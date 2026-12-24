@@ -2,13 +2,15 @@ import json
 import secrets
 from datetime import UTC, datetime, timedelta
 from functools import partial
+from time import monotonic
 from uuid import uuid4
 
 import pytest
 from market_helpers import Customer
 
 from app.commerce.checkout import place
-from app.commerce.contracts import Receipt
+from app.commerce.contracts import Conflict, Receipt
+from app.commerce_api import TrackingStream
 from app.db import build_engine
 from fixtures_catalog import synthetic
 from testing import disposable, migrate
@@ -178,9 +180,17 @@ def test_stream_concurrent_admission_limits(client, market):
     buyer = Customer(client, market)
     order = _place_order(buyer)
     state = client.app.state
-    state.order_stream_owners[buyer.uid] = 2
-    response = buyer.request("GET", f"/orders/{order.order_id}/stream")
-    assert response.status_code == 429
+    # Two unrelated live tabs. A third is refused until the older one must have ended.
+    tabs = [TrackingStream(uuid4(), monotonic() + left) for left in (20, 80)]
+    state.order_stream_owners[buyer.uid] = list(tabs)
+    for headers in ({}, {"X-Tracking-Connection": str(uuid4())}):
+        response = client.get(
+            f"/api/orders/{order.order_id}/stream", headers={**buyer.headers, **headers}
+        )
+        assert response.status_code == 429
+        assert 18 <= int(response.headers["Retry-After"]) <= 20
+    assert state.order_stream_owners[buyer.uid] == tabs
+    assert not any(tab.replaced.is_set() for tab in tabs)
     assert state.order_stream_slots._value == 16
     state.order_stream_owners.clear()
     state.order_stream_slots._value = 0
@@ -226,3 +236,111 @@ def test_stream_slow_consumer_deadline_releases_admission(client, market, monkey
         assert client.app.state.order_stream_slots._value == 16
 
     asyncio.run(exercise())
+
+
+def _open_stream(client, buyer, order, connection=None):
+    """Drive the endpoint in the test's loop, like a proxy that never reports a disconnect."""
+    import asyncio
+
+    from starlette.requests import Request
+
+    from app import commerce_api
+
+    sent = []
+
+    async def run():
+        scope = {
+            "type": "http", "method": "GET", "path": "/api/orders/stream",
+            "headers": [(b"authorization", buyer.headers["Authorization"].encode())],
+            "client": ("127.0.0.1", 1234), "app": client.app, "asgi": {"spec_version": "2.4"},
+        }
+
+        async def send(message):
+            sent.append(message.get("body", b""))
+
+        async def receive():
+            await asyncio.Event().wait()
+
+        response = await commerce_api.stream_order(
+            order.order_id, Request(scope, receive), connection
+        )
+        return asyncio.create_task(response(scope, receive, send))
+
+    return run(), lambda: [name for name, _ in _parse_sse(b"".join(sent).decode())]
+
+
+def test_reconnecting_tab_replaces_only_its_own_stale_stream(client, market, monkeypatch):
+    import asyncio
+
+    from fastapi import HTTPException
+
+    from app import commerce_api
+
+    buyer, other = Customer(client, market), Customer(client, market)
+    order, foreign = _place_order(buyer), _place_order(other)
+    monkeypatch.setattr(commerce_api, "STREAM_POLL_SECONDS", 0.05)
+    state = client.app.state
+
+    async def refused(connection, who=buyer, target=order):
+        coroutine, _ = _open_stream(client, who, target, connection)
+        with pytest.raises((HTTPException, Conflict)) as error:
+            await coroutine
+        return error.value
+
+    async def exercise():
+        tab, second, theirs = uuid4(), uuid4(), uuid4()
+        opened = []
+        for who, target, connection in (
+            (buyer, order, tab), (buyer, order, second), (other, foreign, theirs)
+        ):
+            coroutine, names = _open_stream(client, who, target, connection)
+            opened.append((await coroutine, names))
+        try:
+            # Eight abrupt drops that the proxy hides. Each reconnect reuses the same slot.
+            for _ in range(8):
+                coroutine, names = _open_stream(client, buyer, order, tab)
+                stale, stale_names = opened[0]
+                opened[0] = (await coroutine, names)
+                await asyncio.wait_for(stale, 2)
+                assert stale_names()[-1] == "replaced"
+            assert len(state.order_stream_owners[buyer.uid]) == 2
+            assert state.order_stream_slots._value == 13
+            # The other tab and the other customer were never touched.
+            await asyncio.sleep(0.2)
+            assert not opened[1][0].done() and not opened[2][0].done()
+            assert "replaced" not in opened[1][1]() + opened[2][1]()
+            # A third tab waits. Another customer's connection ID gives it nothing.
+            for connection in (uuid4(), theirs, None):
+                busy = await refused(connection)
+                assert busy.status_code == 429
+                assert 1 <= int(busy.headers["Retry-After"]) <= 95
+            # A guessed ID cannot close a stream through an order the caller does not own.
+            assert (await refused(tab, other, order)).code == "order_missing"
+            assert (await refused(tab, buyer, foreign)).code == "order_missing"
+            await asyncio.sleep(0.1)
+            assert not any(task.done() for task, _ in opened)
+        finally:
+            for task, _ in opened:
+                task.cancel()
+            await asyncio.gather(*(task for task, _ in opened), return_exceptions=True)
+        assert state.order_stream_owners == {}
+        assert state.order_stream_slots._value == 16
+
+    state.limiter.windows.clear()
+    asyncio.run(exercise())
+
+
+def test_reconnects_stay_rate_limited_and_ids_are_validated(client, market):
+    buyer = Customer(client, market)
+    order = _place_order(buyer)
+    assert buyer.request("POST", f"/orders/{order.order_id}/cancel").status_code == 200
+    url = f"/api/orders/{order.order_id}/stream"
+    client.app.state.limiter.windows.clear()
+    bad = client.get(url, headers={**buyer.headers, "X-Tracking-Connection": "not-a-uuid"})
+    assert bad.status_code == 422
+    headers = {**buyer.headers, "X-Tracking-Connection": str(uuid4())}
+    codes = [client.get(url, headers=headers) for _ in range(31)]
+    assert [response.status_code for response in codes] == [200] * 30 + [429]
+    assert codes[-1].headers["Retry-After"] == "60"
+    assert client.app.state.order_stream_owners == {}
+    assert client.app.state.order_stream_slots._value == 16

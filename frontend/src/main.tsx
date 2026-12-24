@@ -190,7 +190,7 @@ function App() {
           </span>
           <span className="brand-stack">
             <span className="brand-wordmark">
-              Twiggy <em className="brand-accent">+ Genie</em>
+              Twiggy <em className="brand-accent">Genie</em>
             </span>
             <span className="brand-tagline">You crave. Genie takes care.</span>
           </span>
@@ -216,7 +216,7 @@ function App() {
       </main>
       <footer className="site-footer">
         <Health />
-        <p className="footer-note">Twiggy + Genie · You crave. Genie takes care. · Simulated ordering only</p>
+        <p className="footer-note">Twiggy Genie · You crave. Genie takes care. · Simulated ordering only</p>
       </footer>
     </div>
   )

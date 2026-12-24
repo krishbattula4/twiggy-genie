@@ -110,3 +110,10 @@ provider traffic and deployment remain separate decisions.
 
 - The owner asked for manual checkout without switching to Genie. This supersedes the earlier P4 choice of no public placement route. The cart calls the existing shared approval service, so MCP, group and cart orders keep one set of rules.
 - Orders, Memory and Account keep their uncluttered layout. Their cart opens as a drawer on request.
+
+## P12-I tracking, visuals and naming, 2026-12-24
+
+- The owner confirmed the official name "Twiggy Genie". Repository name, URLs, the token audience, database names and MCP names stay unchanged because clients and deployments depend on them.
+- Reconnecting trackers replace their own hidden stream. Raising the per-customer limit was rejected because repeated drops would still exhaust it.
+- MCP stays on the Render address. A Vercel rewrite was considered and left out. See the [deployment plan](deployment-plan.md#p12-i-tracking-and-mcp-routing-2026-12-24).
+- The bike appears only while an order is on the way. A plain marker shows progress in the other stages.

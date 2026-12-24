@@ -316,7 +316,7 @@ test('legacy transcript is honest and voice playback reads every chunk in select
   await expect(page.getByRole('button', { name: 'Play last reply' })).toBeEnabled()
 })
 
-test('tracker reconnects after expiry, renews once and stops on rate limit', async ({ page }) => {
+test('tracker reconnects after expiry, renews once and bounds automatic recovery', async ({ page }) => {
   const signedIn = Date.now()
   await page.clock.setFixedTime(signedIn)
   let renewals = 0
@@ -331,6 +331,7 @@ test('tracker reconnects after expiry, renews once and stops on rate limit', asy
   let connects = 0
   let limited = false
   let failing = false
+  let retryAfter = '1'
   await page.route('**/api/genie', route => route.fulfill({ json: {
     session: 'test', revision: 1, ai: false, busy: false, cards: [], order: id,
     history: [{ request_id: 'placed-turn', intent: 'approval', user_text: 'confirm', replies: ['Checking your request…', 'Simulated order placed.'], tools: [] }],
@@ -338,7 +339,7 @@ test('tracker reconnects after expiry, renews once and stops on rate limit', asy
   await page.route('**/api/orders?*', route => route.fulfill({ json: [order] }))
   await page.route('**/api/orders/*/stream', route => {
     connects++
-    if (limited) return route.fulfill({ status: 429, headers: { 'Retry-After': '1' }, json: { error: 'rate_limited' } })
+    if (limited) return route.fulfill({ status: 429, headers: { 'Retry-After': retryAfter }, json: { error: 'rate_limited' } })
     if (failing) return route.fulfill({ status: 503, json: { error: 'unavailable' } })
     if (connects === 1) return route.fulfill({ status: 503, json: { error: 'unavailable' } })
     if (connects <= 7) return route.fulfill({ contentType: 'text/event-stream', body: `event: order_status\ndata: ${JSON.stringify(order)}\n\nevent: reconnect\ndata: {}\n\n` })
@@ -374,11 +375,11 @@ test('tracker reconnects after expiry, renews once and stops on rate limit', asy
   expect(connects).toBe(chatConnections)
   limited = true
   await tracker.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await expect(tracker.getByText('Tracking is rate limited. Wait before refreshing.')).toBeVisible()
+  await expect(tracker.getByText('Live tracking is busy.', { exact: false })).toBeVisible()
+  await expect(tracker.getByRole('alert')).toHaveCount(0)
   const count = connects
   await page.waitForTimeout(1500)
   expect(connects).toBe(count)
-  // Date.now is fixed for this regression. Advance beyond the server's Retry-After.
   await page.clock.setFixedTime(signedIn + 19 * 60_000)
   // Disable memory while its actual menu revalidation is pending. The delayed
   // response must not repopulate suggestions after consent is withdrawn.
@@ -403,8 +404,46 @@ test('tracker reconnects after expiry, renews once and stops on rate limit', asy
   failing = true
   const beforeFailures = connects
   await page.getByRole('button', { name: /Orders/ }).click()
-  await expect(tracker.getByText('Live tracking disconnected. Click refresh to reconnect.')).toBeVisible({ timeout: 22000 })
-  expect(connects - beforeFailures).toBe(5)
+  // Real backoff for the first retries, then jump the browser's timers to the bound.
+  await expect.poll(() => connects - beforeFailures, { timeout: 12000 }).toBe(4)
+  await expect(tracker.getByText('Connection interrupted. Reconnecting to live updates…')).toBeVisible()
+  const disconnected = tracker.getByText('Live tracking disconnected. Click refresh to reconnect.')
+  for (let i = 0; i < 8 && !await disconnected.isVisible(); i++) {
+    await page.clock.fastForward(31_000)
+    await page.waitForTimeout(250)
+  }
+  await expect(disconnected).toBeVisible()
+  expect(connects - beforeFailures).toBe(9)
+  await page.clock.fastForward(300_000)
+  await page.waitForTimeout(250)
+  expect(connects - beforeFailures).toBe(9)
+  // Coming back online restarts tracking without a manual refresh.
+  failing = false
+  await page.evaluate(() => window.dispatchEvent(new Event('online')))
+  await expect(tracker.getByText('Complete', { exact: true })).toBeVisible()
+
+  // Refusals are bounded too, and each one waits at least the server's Retry-After.
+  limited = true
+  retryAfter = '30'
+  const beforeRefusals = connects
+  await tracker.getByRole('button', { name: 'Refresh', exact: true }).click()
+  const exhausted = tracker.getByText('Live tracking is still busy. Your order is unaffected. Refresh to try again.')
+  for (let i = 0; i < 16 && !await exhausted.isVisible(); i++) {
+    await page.clock.fastForward(61_000)
+    await page.waitForTimeout(250)
+  }
+  await expect(exhausted).toBeVisible()
+  expect(connects - beforeRefusals).toBeLessThanOrEqual(13)
+  // Giving up does not discard the last wait. Refresh still holds until it has passed.
+  limited = false
+  const afterRefusals = connects
+  await tracker.getByRole('button', { name: 'Refresh', exact: true }).click()
+  await expect(tracker.getByText('Live tracking is busy.', { exact: false })).toBeVisible()
+  await page.waitForTimeout(1500)
+  expect(connects).toBe(afterRefusals)
+  await page.clock.fastForward(30_000)
+  await expect(tracker.getByText('Complete', { exact: true })).toBeVisible()
+  expect(connects).toBe(afterRefusals + 1)
 })
 
 test('an expired live stream resumes once and a revoked session returns to login', async ({ page }) => {
@@ -615,7 +654,7 @@ test('order history filters, simulator scooter/steam, one-shot celebration, reor
   // Re-opening/re-selecting must NOT replay celebration once dismissed or refreshed
   await tracker.locator('.order-list-item').first().click()
   await tracker.getByRole('button', { name: 'Refresh', exact: true }).click()
-  await page.waitForTimeout(3700)
+  await page.waitForTimeout(8100)
   await expect(tracker.locator('.order-celebration')).toHaveCount(0)
   await tracker.locator('.order-list-item').filter({ hasText: 'Delivered' }).first().click()
   await expect(tracker.locator('.order-celebration')).toHaveCount(0)

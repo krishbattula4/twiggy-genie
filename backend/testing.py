@@ -46,7 +46,8 @@ def migrate(engine, action=command.upgrade, *args):
 
 
 # Real orders cross every simulator stage by moving a test-only commerce clock.
-CLOCKED = "checkout.spec.ts"
+# Tracking also shortens the stream window so held connections expire within the test.
+CLOCKED = {"checkout.spec.ts": {}, "tracking.spec.ts": {"SIMULATOR_STREAM_SECONDS": "12"}}
 
 
 def browser_suite(args=()):
@@ -57,8 +58,8 @@ def browser_suite(args=()):
     # Each batch has a fresh disposable API and database; production limits
     # remain active for every browser test.
     existing = [path.name for path in sorted((web / "tests").glob("*.spec.ts"))
-                if path.name not in {"p12.spec.ts", CLOCKED}]
-    batches = [list(args)] if args else [existing, ["p12.spec.ts"], [CLOCKED]]
+                if path.name not in {"p12.spec.ts", *CLOCKED}]
+    batches = [list(args)] if args else [existing, ["p12.spec.ts"], *([name] for name in CLOCKED)]
     result = 0
     for batch in batches:
         code = run_browser_batch(web, batch, synthetic)
@@ -68,6 +69,7 @@ def browser_suite(args=()):
 
 
 def run_browser_batch(web, args, synthetic):
+    clocked = [name for name in CLOCKED if name in args]
     with disposable() as settings, tempfile.TemporaryDirectory() as scratch:
         clock = Path(scratch, "simulator-clock")
         clock.write_text("0")
@@ -86,7 +88,8 @@ def run_browser_batch(web, args, synthetic):
                 "POSTGRES_DB": settings.database,
                 "AI_ENABLED": "false",
                 "JWT_SECRET": secrets.token_hex(48),
-                **({"SIMULATOR_CLOCK_FILE": str(clock)} if CLOCKED in args else {}),
+                **({"SIMULATOR_CLOCK_FILE": str(clock)} if clocked else {}),
+                **{key: value for name in clocked for key, value in CLOCKED[name].items()},
             },
             check=False,
         )

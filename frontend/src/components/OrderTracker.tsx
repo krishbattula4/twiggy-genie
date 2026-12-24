@@ -64,7 +64,20 @@ function formatOrderWhen(iso: string) {
 }
 
 type StatusFilter = 'all' | 'active' | 'delivered' | 'cancelled'
-type StreamState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'ended' | 'error'
+type StreamState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'waiting' | 'ended' | 'error'
+
+// Automatic recovery is bounded. A stream that stays up this long clears earlier failures.
+const DROP_RETRIES = 8
+const BUSY_RETRIES = 12
+const STABLE_MS = 10_000
+// The server sends a keepalive every 15 seconds. Longer silence means a dead connection.
+const SILENT_MS = 40_000
+
+/** Retry-After as milliseconds. Dates and seconds are both valid. Capped to survive bad clocks. */
+function retryDelay(header: string | null) {
+  const wait = header && /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header ?? '') - Date.now()
+  return Number.isFinite(wait) ? Math.min(300_000, Math.max(1000, wait)) : 60_000
+}
 export type TrackingStatus = { orderId?: string; state: StreamState; error: string }
 
 type PendingReorder = {
@@ -136,7 +149,10 @@ export function OrderTracker({
   onOrdersLoadedRef.current = onOrdersLoaded
   const streamAbortRef = useRef<AbortController | null>(null)
   const loadGeneration = useRef(0)
-  const rateLimitedUntil = useRef(0)
+  // Monotonic. Shared by every order here because the limit belongs to the account.
+  const busyUntil = useRef(0)
+  // Random per tracker. The server may replace only this tracker's own stale stream.
+  const connectionId = useRef(crypto.randomUUID())
   const activeOrderRef = useRef(activeOrderId)
   activeOrderRef.current = activeOrderId
   const seenStatusesRef = useRef<Map<string, string> | null>(null)
@@ -178,9 +194,9 @@ export function OrderTracker({
     if (!celebration) return
     const timer = window.setTimeout(() => {
       setCelebration(current => (current?.at === celebration.at ? null : current))
-    }, hidden ? 8000 : 3600)
+    }, 8000)
     return () => window.clearTimeout(timer)
-  }, [celebration, hidden])
+  }, [celebration])
 
   useEffect(() => { onOrdersLoadedRef.current?.(orders) }, [orders])
   useEffect(() => {
@@ -274,21 +290,74 @@ export function OrderTracker({
       return
     }
     let cancelled = false
-    let retryCount = 0
+    let drops = 0
+    let refusals = 0
+    let rotating = false
     let resumedAfterExpiry = false
     let reconnectTimer: number | undefined
     let controller: AbortController | null = null
 
-    async function connect() {
-      if (cancelled || !selectedId) return
-      if (Date.now() < rateLimitedUntil.current) {
+    function schedule(delay: number) {
+      window.clearTimeout(reconnectTimer)
+      reconnectTimer = window.setTimeout(() => { void connect() }, delay)
+    }
+
+    function applyReceipt(receipt: OrderReceipt) {
+      inspectTransitions([receipt])
+      setTracked(previous => previous?.order_id === receipt.order_id && previous.events.length > receipt.events.length ? previous : receipt)
+      setOrders(prev => prev.some(item => item.order_id === receipt.order_id)
+        ? prev.map(item => item.order_id === receipt.order_id && item.events.length <= receipt.events.length ? receipt : item)
+        : [receipt, ...prev])
+    }
+
+    /** The server refused a stream. Wait as told, then read the order once before asking again. */
+    function waitForSlot(delay: number) {
+      refusals += 1
+      if (refusals > BUSY_RETRIES) {
+        // A manual Refresh must still respect the last wait the server asked for.
+        busyUntil.current = performance.now() + delay
         setStreamState('error')
-        setError('Tracking is rate limited. Wait before refreshing.')
+        setError('Live tracking is still busy. Your order is unaffected. Refresh to try again.')
         return
       }
-      controller = new AbortController()
-      streamAbortRef.current = controller
-      setStreamState(retryCount === 0 ? 'connecting' : 'reconnecting')
+      // Retry-After is the minimum. Repeated refusals back off further, slightly apart per tab.
+      const pause = Math.max(delay, Math.min(60_000, 1000 * 2 ** refusals)) + Math.random() * 500
+      busyUntil.current = performance.now() + pause
+      setStreamState('waiting')
+      window.clearTimeout(reconnectTimer)
+      reconnectTimer = window.setTimeout(() => { busyUntil.current = 0; void catchUp() }, pause)
+    }
+
+    async function catchUp() {
+      try {
+        const receipt = await account<OrderReceipt>(`/orders/${encodeURIComponent(selectedId!)}`, 'GET', token)
+        if (cancelled) return
+        applyReceipt(receipt)
+        if (TERMINAL.has(receipt.status)) {
+          setStreamState('ended')
+          return
+        }
+      } catch { /* The stream reports its own failure. */ }
+      void connect()
+    }
+
+    async function connect() {
+      if (cancelled || !selectedId) return
+      const held = busyUntil.current - performance.now()
+      if (held > 0) {
+        setStreamState('waiting')
+        window.clearTimeout(reconnectTimer)
+        reconnectTimer = window.setTimeout(() => { busyUntil.current = 0; void catchUp() }, held)
+        return
+      }
+      controller?.abort()
+      const own = controller = new AbortController()
+      let stableTimer: number | undefined
+      let silentTimer: number | undefined
+      streamAbortRef.current = own
+      // A planned 90-second rotation is not an interruption worth announcing.
+      if (!rotating) setStreamState(drops === 0 ? 'connecting' : 'reconnecting')
+      rotating = false
       try {
         const response = await token.request(`/orders/${encodeURIComponent(selectedId)}/stream`, {
           method: 'GET',
@@ -297,8 +366,9 @@ export function OrderTracker({
           redirect: 'error',
           headers: {
             Accept: 'text/event-stream',
+            'X-Tracking-Connection': connectionId.current,
           },
-          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(100000)]),
+          signal: AbortSignal.any([own.signal, AbortSignal.timeout(100000)]),
         })
         if (response.status === 401) {
           if (!cancelled) {
@@ -315,13 +385,7 @@ export function OrderTracker({
           return
         }
         if (response.status === 429) {
-          if (!cancelled) {
-            const retry = response.headers.get('Retry-After')
-            const delay = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : retry ? Date.parse(retry) - Date.now() : 60000
-            rateLimitedUntil.current = Date.now() + (Number.isFinite(delay) ? Math.max(1000, delay) : 60000)
-            setStreamState('error')
-            setError('Tracking is rate limited. Wait before refreshing.')
-          }
+          if (!cancelled) waitForSlot(retryDelay(response.headers.get('Retry-After')))
           return
         }
         if (!response.ok || !response.body) {
@@ -332,11 +396,15 @@ export function OrderTracker({
           setError('')
         }
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
+        stableTimer = window.setTimeout(() => { drops = 0; refusals = 0 }, STABLE_MS)
         let buffer = ''
         let currentEvent = ''
         let finished = false
         while (!cancelled) {
+          window.clearTimeout(silentTimer)
+          silentTimer = window.setTimeout(() => { void reader.cancel().catch(() => undefined) }, SILENT_MS)
           const chunk = await reader.read()
+          window.clearTimeout(silentTimer)
           if (chunk.done) break
           buffer += chunk.value
           const lines = buffer.split('\n')
@@ -352,11 +420,7 @@ export function OrderTracker({
               if (cancelled) return
               if (currentEvent === 'order_status' && payload.order_id === selectedId) {
                 resumedAfterExpiry = false
-                inspectTransitions([payload])
-                setTracked(previous => previous?.order_id === payload.order_id && previous.events.length > payload.events.length ? previous : payload)
-                setOrders(prev => prev.some(item => item.order_id === payload.order_id)
-                  ? prev.map(item => item.order_id === payload.order_id && item.events.length <= payload.events.length ? payload : item)
-                  : [payload, ...prev])
+                applyReceipt(payload)
                 if (TERMINAL.has(payload.status)) {
                   finished = true
                 }
@@ -364,9 +428,11 @@ export function OrderTracker({
                 finished = true
                 setStreamState('ended')
               } else if (currentEvent === 'reconnect') {
-                retryCount = 0
-                controller?.abort()
-                reconnectTimer = window.setTimeout(() => { void connect() }, 500)
+                drops = 0
+                refusals = 0
+                rotating = true
+                own.abort()
+                schedule(500)
                 return
               } else if (currentEvent === 'error') {
                 // A tab suspended mid-stream can resume after the server has closed
@@ -375,8 +441,8 @@ export function OrderTracker({
                   resumedAfterExpiry = true
                   if (await token.resumeTracking()) {
                     if (cancelled) return
-                    controller?.abort()
-                    reconnectTimer = window.setTimeout(() => { void connect() }, 500)
+                    own.abort()
+                    schedule(500)
                     return
                   }
                 }
@@ -396,27 +462,45 @@ export function OrderTracker({
             throw new Error('stream_closed')
           }
         }
-      } catch {
-        if (cancelled || controller?.signal.aborted) return
-        if (retryCount >= 4) {
+      } catch (failure) {
+        if (cancelled || own.signal.aborted) return
+        own.abort()
+        if (failure instanceof AccountError && failure.status === 401) {
+          setStreamState('error')
+          setError('Session expired. Sign in again to resume live tracking.')
+          return
+        }
+        if (failure instanceof AccountError && failure.status === 429) {
+          waitForSlot(failure.retryAfterMs)
+          return
+        }
+        if (drops >= DROP_RETRIES) {
           setStreamState('error')
           setError('Live tracking disconnected. Click refresh to reconnect.')
           return
         }
-        retryCount += 1
+        drops += 1
         setStreamState('reconnecting')
-        const delayMs = Math.min(8000, 1000 * 2 ** (retryCount - 1))
-        controller?.abort()
-        reconnectTimer = window.setTimeout(() => {
-          void connect()
-        }, delayMs)
+        schedule(Math.min(30_000, 1000 * 2 ** (drops - 1)))
+      } finally {
+        window.clearTimeout(stableTimer)
+        window.clearTimeout(silentTimer)
       }
     }
 
+    // Back online: skip the remaining backoff, but never a wait the server asked for.
+    function online() {
+      if (busyUntil.current > performance.now() || drops === 0) return
+      drops = 0
+      schedule(0)
+    }
+
+    window.addEventListener('online', online)
     void connect()
     return () => {
       cancelled = true
-      if (reconnectTimer !== undefined) window.clearTimeout(reconnectTimer)
+      window.removeEventListener('online', online)
+      window.clearTimeout(reconnectTimer)
       controller?.abort()
       if (streamAbortRef.current === controller) streamAbortRef.current = null
     }
@@ -796,7 +880,7 @@ export function OrderTracker({
                       <span>
                         {streamState === 'live'
                           ? 'SSE live'
-                          : streamState === 'reconnecting'
+                          : streamState === 'reconnecting' || streamState === 'waiting'
                             ? 'Reconnecting…'
                             : streamState === 'connecting'
                               ? 'Connecting…'
@@ -835,7 +919,15 @@ export function OrderTracker({
                 {!hidden && celebration?.orderId === current.order_id && celebrationBanner}
 
                 <OrderProgress order={current} active={!hidden} />
+                {(streamState === 'waiting' || streamState === 'reconnecting') && (
+                  <p className="muted-copy stream-note" role="status">
+                    {streamState === 'waiting'
+                      ? 'Live tracking is busy. Your order is unaffected and updates resume by themselves.'
+                      : 'Connection interrupted. Reconnecting to live updates…'}
+                  </p>
+                )}
 
+                <div className="tracker-body">
                 <ol className="lifecycle-steps" aria-label="Order status timeline">
                   {current.status === 'CANCELLED' ? (
                     <>
@@ -878,6 +970,7 @@ export function OrderTracker({
                   )}
                 </ol>
 
+                <div className="tracker-receipt">
                 <div className="tracker-items" aria-label="Ordered items">
                   <h4 className="tracker-subhead">Items in this order</h4>
                   <ul className="tracker-item-list">
@@ -930,6 +1023,8 @@ export function OrderTracker({
                       Reordering replaces your current cart from {cart.restaurant.name} only after confirmation.
                     </p>
                   )}
+                </div>
+                </div>
                 </div>
               </div>
             )}

@@ -1,79 +1,10 @@
-import { randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import path from 'node:path'
-import { expect, test, type Locator, type Page } from '@playwright/test'
-
-// Orders here are real rows created through the interface. Only the simulator clock moves.
-const shots = path.resolve('..', '.cache', 'p12-h-journeys')
-const DESKTOP = { width: 1366, height: 900 }
-const MOBILE = { width: 390, height: 844 }
-
-async function advance(page: Page, seconds: number) {
-  writeFileSync(process.env.SIMULATOR_CLOCK_FILE!, String(seconds))
-  await page.clock.setFixedTime(Date.now() + seconds * 1000)
-}
+import { expect, test } from '@playwright/test'
+import { addFromCatalog, advance, button, capture, DESKTOP, left, MOBILE, moves, register, setSimulator, settle, shots, WIDE } from './journey'
 
 test.beforeAll(() => { mkdirSync(shots, { recursive: true }) })
-test.beforeEach(() => { writeFileSync(process.env.SIMULATOR_CLOCK_FILE!, '0') })
-
-const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })
-
-async function register(page: Page, budget: string) {
-  const email = randomUUID() + '@example.org'
-  const password = randomUUID()
-  await page.goto('/')
-  await button(page, 'Create account').click()
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
-  await page.getByLabel('City').selectOption('Pune')
-  await page.getByLabel('Diet').selectOption('veg')
-  await page.getByLabel('Default budget').fill(budget)
-  await button(page, 'Create account').click()
-  await expect(page.getByRole('alert')).toContainText('Account created')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
-  await button(page, 'Sign in').click()
-  await expect(page.getByLabel('Message Genie')).toBeEnabled()
-}
-
-/** Let theme colours finish fading. Steam, scooter and spark animations keep running. */
-const settle = (page: Page) => page.evaluate(async () => {
-  await Promise.all(document.getAnimations()
-    .filter(a => a instanceof CSSTransition && !['left', 'width'].includes(a.transitionProperty))
-    .map(a => a.finished.catch(() => undefined)))
-})
-
-/** Capture what a customer sees without scrolling, in both themes and layouts. */
-async function capture(page: Page, name: string, subject: Locator, sizes = [DESKTOP, MOBILE]) {
-  for (const size of sizes) {
-    await page.setViewportSize(size)
-    for (const theme of ['light', 'dark']) {
-      await page.getByLabel('Theme').selectOption(theme)
-      await settle(page)
-      await expect(subject).toBeInViewport({ ratio: 0.9 })
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size.width)
-      await page.screenshot({ path: path.join(shots, `${name}-${size.width}-${theme}.png`) })
-    }
-  }
-  await page.setViewportSize(DESKTOP)
-}
-
-/** True only when the browser is changing the element's rendered style over time. */
-async function moves(target: Locator) {
-  const read = () => target.evaluate(node => { const s = getComputedStyle(node); return `${s.opacity} ${s.transform}` })
-  const first = await read()
-  await expect.poll(read).not.toBe(first)
-}
-
-const left = (target: Locator) => target.evaluate(node => parseFloat((node as HTMLElement).style.left))
-
-async function addFromCatalog(page: Page, dish: string) {
-  await button(page, 'Catalog').click()
-  const cards = page.locator('.food-card')
-  await cards.filter({ has: page.getByRole('heading', { name: 'Demo % Kitchen', exact: true }) })
-    .getByRole('button', { name: 'View menu' }).click()
-  await button(page, `Add ${dish}`).click()
-}
+test.beforeEach(() => setSimulator(0))
 
 test('customer checks out from the cart and follows a real order to delivery without Genie', async ({ page }) => {
   test.setTimeout(120000)
@@ -89,6 +20,29 @@ test('customer checks out from the cart and follows a real order to delivery wit
   await button(tracker, 'Browse catalog').click()
   await addFromCatalog(page, 'Garden')
   await capture(page, '01-food-cards', page.locator('.food-card').first(), [DESKTOP])
+  // Labels stay readable whatever the photograph behind them.
+  for (const theme of ['light', 'dark']) {
+    await page.getByLabel('Theme').selectOption(theme)
+    await settle(page)
+    const ratios = await page.locator('.food-visual-top .badge').evaluateAll(nodes => nodes.map(node => {
+      const style = getComputedStyle(node)
+      const context = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+      const paint = (...colors: string[]) => {
+        context.clearRect(0, 0, 1, 1)
+        for (const color of colors) { context.fillStyle = color; context.fillRect(0, 0, 1, 1) }
+        return [...context.getImageData(0, 0, 1, 1).data]
+      }
+      const luminance = (rgb: number[]) => rgb.slice(0, 3).map(v => v / 255)
+        .map(v => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0)
+      const base = paint(style.backgroundColor, style.backgroundImage.match(/rgba?\([^)]+\)/)![0])
+      if (paint(style.backgroundColor)[3] !== 255) return 0
+      const [a, b] = [luminance(paint(style.color)), luminance(base)].sort((x, y) => y - x)
+      return (a + 0.05) / (b + 0.05)
+    }))
+    expect(ratios.length).toBeGreaterThan(1)
+    expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5)
+  }
   const card = page.locator('.food-card').first()
   await page.mouse.move(0, 0)
   await expect(card).toHaveCSS('transform', 'none')
@@ -128,11 +82,17 @@ test('customer checks out from the cart and follows a real order to delivery wit
   const celebration = tracker.locator('.order-celebration')
   await expect(celebration).toContainText('Simulated order placed!')
   await moves(celebration.locator('.celebration-burst i').first())
+  expect(await page.locator('.confetti i').count()).toBeGreaterThan(50)
+  await moves(page.locator('.confetti i').nth(30))
+  await page.waitForTimeout(900)
   await page.screenshot({ path: path.join(shots, '03-placed-burst.png') })
   await capture(page, '03-placed', celebration)
   expect(confirms).toEqual([200])
   const progress = tracker.getByRole('group', { name: 'Simulated delivery progress' })
   const scooter = progress.locator('.sim-scooter')
+  const marker = progress.locator('.sim-marker')
+  const remaining = progress.locator('.sim-remaining strong')
+  const confetti = page.locator('.confetti i')
   await expect(progress).toContainText('Waiting for kitchen acceptance')
   await expect(button(tracker, 'Cancel simulated order')).toBeEnabled()
 
@@ -143,27 +103,43 @@ test('customer checks out from the cart and follows a real order to delivery wit
   await advance(page, 301 + 60)
   await expect(progress).toContainText('Cooking in the kitchen')
   for (const wisp of ['.steam-wisp-1', '.steam-wisp-2', '.steam-wisp-3']) await moves(progress.locator(wisp))
-  const early = await left(scooter)
-  await advance(page, 301 + 6 * 60)
-  await expect.poll(() => left(scooter)).toBeGreaterThan(early)
-  await capture(page, '05-preparing-steam', progress)
+  // Food is still in the kitchen. No bike may be on the road yet.
+  await expect(scooter).toHaveCount(0)
+  const early = await left(marker)
+  const minutes = async () => Number((await remaining.textContent())!.match(/^(\d+) min left$/)![1])
+  const before = await minutes()
+  // Exactly five minutes on the page's own clock, whatever real time the screenshots took.
+  const shown = await page.evaluate(() => Date.now())
+  setSimulator(301 + 6 * 60)
+  await page.clock.setFixedTime(shown + 5 * 60_000)
+  await expect.poll(() => left(marker)).toBeGreaterThan(early)
+  await expect.poll(minutes).toBe(before - 5)
+  await capture(page, '05-preparing-steam', progress, [DESKTOP, WIDE, MOBILE])
 
   await advance(page, 301 + 10 * 60 + 30)
   await expect(progress).toContainText('On the way')
-  await moves(scooter)
+  await expect(progress.locator('.steam-wisp')).toHaveCount(0)
+  for (const part of ['.bike-body', '.bike-wheel >> nth=0', '.scene-road']) await moves(progress.locator(part))
   const depart = await left(scooter)
   const eta = Number((await progress.getByText(/Estimated \d+ min/).textContent())!.match(/\d+/)![0])
   await advance(page, 301 + Math.round((10 + (eta - 10) * 0.7) * 60))
   await expect.poll(() => left(scooter)).toBeGreaterThan(depart)
-  await capture(page, '06-on-the-way-scooter', progress)
+  await capture(page, '06-on-the-way-scooter', progress, [DESKTOP, WIDE, MOBILE])
+  await advance(page, 301 + eta * 60 - 40)
+  await expect(remaining).toHaveText('Under 1 min left')
 
   await advance(page, 301 + eta * 60 + 20)
   await expect(celebration).toContainText('Simulated order delivered!')
+  expect(await confetti.count()).toBeGreaterThan(80)
+  await moves(confetti.nth(40))
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: path.join(shots, '07-delivered-confetti-1366.png') })
   await capture(page, '07-delivered', celebration)
   await expect(progress).toContainText('Delivered (simulated)')
-  await expect(celebration).toHaveCount(0)
+  await expect(celebration).toHaveCount(0, { timeout: 10000 })
   await button(tracker, 'Refresh').click()
   await expect(celebration).toHaveCount(0)
+  await expect(confetti).toHaveCount(0)
 
   // History, reorder with a reachable cart, then delivered-order memory.
   await button(tracker, 'Delivered (1)').click()
@@ -247,6 +223,7 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   const receipt = chat.getByRole('article', { name: 'Live simulated order' })
   const toast = page.locator('.celebration-toast')
   await expect(toast).toContainText('Simulated order placed!')
+  expect(await page.locator('.confetti i').count()).toBeGreaterThan(50)
   await page.getByLabel('Theme').selectOption('dark')
   await expect(toast).toHaveCSS('background-color', 'rgb(26, 25, 23)')
   await button(toast, 'Dismiss order update').click()
@@ -257,14 +234,15 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   await expect(progress).toContainText('Cooking in the kitchen')
   await moves(progress.locator('.steam-wisp-1'))
   await progress.scrollIntoViewIfNeeded()
-  await capture(page, '11-genie-preparing', progress, [DESKTOP])
+  await capture(page, '11-genie-preparing', progress, [DESKTOP, WIDE])
   const eta = Number((await progress.getByText(/Estimated \d+ min/).textContent())!.match(/\d+/)![0])
   await advance(page, Math.round((10 + (eta - 10) / 2) * 60))
   await expect(progress).toContainText('On the way')
-  await moves(progress.locator('.sim-scooter'))
+  await moves(progress.locator('.bike-body'))
   await capture(page, '12-genie-on-the-way', progress, [DESKTOP])
   await advance(page, eta * 60 + 20)
   await expect(toast).toContainText('Simulated order delivered!')
+  await moves(page.locator('.confetti i').nth(40))
   await capture(page, '13-genie-delivered', toast)
   const [note, send] = [await toast.boundingBox(), await button(chat, 'Send').boundingBox()]
   expect(note!.y + note!.height).toBeLessThanOrEqual(send!.y)

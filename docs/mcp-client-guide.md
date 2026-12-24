@@ -1,8 +1,10 @@
-# Twiggy MCP client guide
+# Twiggy Genie MCP client guide
 
 ## Endpoint and credentials
 
-Run PostgreSQL, upgrade, verify and seed as in the [README](../README.md). Start FastAPI on 127.0.0.1 port 8000. Use Streamable HTTP directly at `http://127.0.0.1:8000/mcp`. For an approved future HTTPS deployment use `https://<approved-host>/mcp` and configure the server with the exact matching MCP_ORIGIN without a path. No deployment exists in P5.
+Hosted endpoint: `https://twiggy-genie-api-3bm4.onrender.com/mcp`. Issue its evaluation token from `https://twiggy-genie-api-3bm4.onrender.com/api/eval/token`. Connect to this Render address directly. The Vercel website address answers `/mcp` with 405.
+
+For local use, run PostgreSQL, upgrade, verify and seed as in the [README](../README.md). Start FastAPI on 127.0.0.1 port 8000. Use Streamable HTTP directly at `http://127.0.0.1:8000/mcp`. Every deployment must set MCP_ORIGIN to its exact public origin without a path.
 
 Use the [README token command](../README.md#test-mcp) to create a fresh isolated evaluation user with an empty cart, read-only profile and simulated city destination for one hour. A regular account uses POST /api/auth/login with its email and password for a 15-minute token. Set an active address through the [account API](api-contracts.md) before regular checkout. Send `Authorization: Bearer <token>` on every MCP request. The entire Twiggy backend is one resource server. Never send the bearer to another host, model, URL parameter or trace. Logout at POST /api/auth/logout revokes all tokens for that account.
 

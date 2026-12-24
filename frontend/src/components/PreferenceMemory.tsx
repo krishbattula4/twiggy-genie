@@ -220,7 +220,7 @@ export function PreferenceMemory({
         <div>
           <h1 className="view-title">Preference memory</h1>
           <p className="muted-copy">
-            Opt-in suggestions from delivered simulated orders. Personal details stay within Twiggy.
+            Opt-in suggestions from delivered simulated orders. Personal details stay within Twiggy Genie.
           </p>
           {cart?.restaurant && <p className="muted-copy">Current cart · {cart.restaurant.name}</p>}
         </div>

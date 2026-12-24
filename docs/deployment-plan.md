@@ -5,7 +5,8 @@ eligibility gate](p11-a-readiness.md). P11-C.2 advances the expected schema to
 `0006` and prepares Cloudflare session self-service and production quotas.
 The Render and deployment templates select Cloudflare production with AI disabled.
 Follow the [Workers AI activation requirements](p11-c-workers-ai.md) and ledger
-runbook before separately approved traffic. P10 hosting,
+runbook before separately approved traffic. The current application requires
+revision `0007`. P10 hosting,
 data-rights, proxy, TLS and SSE gates still apply.
 
 ## P6
@@ -96,3 +97,11 @@ Expired evaluation identities persist after logout. The handoff cleanup SQL was 
 ### Local audit evidence
 
 Full local backend suite: 171 passed in 120.77 s before the final CA-path correction; focused final deployment/TLS tests: 7 passed in 0.56 s. Ruff, pip check, config validation, Alembic 0003/no drift, six source/four report hashes, frontend typecheck/lint/build and 10 browser tests (31.1 s) passed. Local synthetic remote-smoke driver negotiated both protocols, discovered eight tools and verified fail-closed placement plus PLACED/CANCELLED lifecycle (1,078 / 859 ms). Installed libpq 16 rejected the proposed system-CA configuration; corrected to the locked Certifi bundle with a focused regression. No new dependency installation was needed; existing locks unchanged. Prior unchanged Compose/dependency-install evidence was reused. No deployed Render/Vercel/Neon service, hosted SSE, cold-start duration, proxy isolation or January uptime has been measured. P9 remains excluded from publication. P8 is finalized separately with its HTTP 503 retained and 17 lifetime attempts remaining; no new Gemini requests were made in P10.
+
+## P12-I tracking and MCP routing, 2026-12-24
+
+Hosted finding: after a browser connection drops, Vercel can keep its connection to Render open for about 90 to 95 seconds. Render still counts that stream, so two quick drops used both of a customer's slots and the next request got 429. The old page then stopped tracking. The change is [described in the API contract](api-contracts.md#p7-order-status-stream). It is implemented and tested locally and is not deployed. Deploy backend and frontend from the same commit. If one is briefly older, tracking still works but a refused page may wait longer.
+
+MCP clients use `https://twiggy-genie-api-3bm4.onrender.com/mcp`. Hosted acceptance confirmed that an unauthenticated request gets 401 and an authenticated one initializes and lists all eight tools. The Vercel address returns 405 for `/mcp` because no rewrite exists, and `scripts/validate_deploy_config.py` rejects one. This stays unchanged. A rewrite would pass bearer tokens through a second provider and make every client share Vercel's addresses in the per-peer limit. It has not been tested. Reconsider only if the organizer requires MCP on the website address.
+
+After the next approved deployment, repeat on hosted: a delivery on a phone-sized page with at least two forced connection drops, one session renewal, two tabs, and the eight MCP tools.

@@ -1,4 +1,4 @@
-# Twiggy + Genie
+# Twiggy Genie
 
 ## P6
 
@@ -14,14 +14,14 @@ Revision 0002 adds six commerce tables. The [REST adapter](backend/app/commerce_
 
 P5 adds [an exact ASGI route](backend/app/mcp_transport.py) at /mcp. FastAPI creates a fresh official SDK StreamableHTTPSessionManager per lifespan and shuts it down before disposing the engine. The transport is stateless with JSON responses. Every request authenticates before dispatch. The [eight bindings](backend/app/mcp_tools.py) validate typed inputs, offload a short synchronous transaction to a worker thread and return typed results. The authentication connection is released before tool execution. No model has database access.
 
-The external placement adapter records host attestations under the same profile and quote locks and calls the shared placement service. The internal signed verifier remains separate. Only tests provision a signer. REST purchases end at preview. Revision 0003 persists owner-scoped conversations, request claims and the shared provider ledger. The agent reads the current basket through MCP. For edits, it binds the version read before model dispatch. Reference-based edits also check the cart last displayed to the user.
+The external placement adapter records host attestations under the same profile and quote locks and calls the shared placement service. The internal signed verifier remains separate. Only tests provision a signer. The customer cart places orders through `POST /api/orders/confirm`, which calls the same service and requires the same second approval above ₹2,000. Revision 0003 persists owner-scoped conversations, request claims and the shared provider ledger. The agent reads the current basket through MCP. For edits, it binds the version read before model dispatch. Reference-based edits also check the cart last displayed to the user.
 
 ## Context
 
 ```mermaid
 flowchart LR
   U[Customer] --> W[React web]
-  W --> T[Twiggy plus Genie]
+  W --> T[Twiggy Genie]
   E[Evaluator] -->|fresh token| T
   X[External MCP client] -->|bearer over HTTPS| T
   T -->|minimal context| G[Gemini]

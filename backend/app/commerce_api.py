@@ -2,11 +2,15 @@
 
 import asyncio
 import json
+from contextlib import suppress
+from dataclasses import dataclass, field
+from itertools import chain
+from math import ceil
 from types import SimpleNamespace
 from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
@@ -205,6 +209,22 @@ TERMINAL_STATUSES = frozenset({"DELIVERED", "CANCELLED"})
 STREAM_POLL_SECONDS = 1.5
 STREAM_HEARTBEAT_SECONDS = 15.0
 STREAM_MAX_SECONDS = 90.0
+STREAM_CLOSE_SECONDS = 5.0
+
+
+@dataclass(eq=False)
+class TrackingStream:
+    """One admitted stream. A proxy can keep it open after its browser has gone."""
+
+    connection: UUID | None
+    deadline: float
+    replaced: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+def _stream_busy(streams, now: float) -> HTTPException:
+    """Refuse until the oldest of these streams must have ended, never past its deadline."""
+    wait = min((item.deadline for item in streams), default=now + 60) - now
+    return HTTPException(429, headers={"Retry-After": str(max(1, ceil(wait)))})
 
 
 def _authorize_and_track(request: Request, engine, order_id: UUID):
@@ -232,25 +252,39 @@ def _sse(event: str, payload: dict, seq: int | None = None) -> str:
 
 
 @commerce.get("/orders/{order_id:uuid}/stream")
-async def stream_order(order_id: UUID, request: Request):
+async def stream_order(
+    order_id: UUID,
+    request: Request,
+    connection: Annotated[UUID | None, Header(alias="X-Tracking-Connection")] = None,
+):
     state = request.app.state
+    now = asyncio.get_running_loop().time
     engine = state.engine
     peer = request.client.host if request.client else "unknown"
-    if not state.limiter.allow(("order_stream", peer), 60) or state.order_stream_slots.locked():
+    if not state.limiter.allow(("order_stream", peer), 60):
         raise HTTPException(429, headers={"Retry-After": "60"})
+    if state.order_stream_slots.locked():
+        raise _stream_busy(chain.from_iterable(state.order_stream_owners.values()), now())
     await state.order_stream_slots.acquire()
     owner_id = None
     try:
         owner_ref, initial = await asyncio.to_thread(
             _authorize_and_track, request, engine, order_id
         )
-        if (
-            not state.limiter.allow(("track", owner_ref.id), 30)
-            or state.order_stream_owners.get(owner_ref.id, 0) >= 2
-        ):
+        if not state.limiter.allow(("track", owner_ref.id), 30):
             raise HTTPException(429, headers={"Retry-After": "60"})
         owner_id = owner_ref.id
-        state.order_stream_owners[owner_id] = state.order_stream_owners.get(owner_id, 0) + 1
+        streams = state.order_stream_owners.get(owner_id, [])
+        # The caller is authenticated and owns this order. It may supersede only its own
+        # connection ID. Other tabs keep their slots and are never closed on its behalf.
+        stale = [item for item in streams if connection and item.connection == connection]
+        if len(streams) - len(stale) >= 2:
+            raise _stream_busy(streams, now())
+        for item in stale:
+            streams.remove(item)
+            item.replaced.set()
+        lease = TrackingStream(connection, now() + STREAM_MAX_SECONDS + STREAM_CLOSE_SECONDS)
+        state.order_stream_owners[owner_id] = [*streams, lease]
     except BaseException:
         state.order_stream_slots.release()
         raise
@@ -270,7 +304,11 @@ async def stream_order(order_id: UUID, request: Request):
         while loop.time() - started < STREAM_MAX_SECONDS:
             if await request.is_disconnected():
                 return
-            await asyncio.sleep(STREAM_POLL_SECONDS)
+            with suppress(TimeoutError):
+                await asyncio.wait_for(lease.replaced.wait(), STREAM_POLL_SECONDS)
+            if lease.replaced.is_set():
+                yield _sse("replaced", {"order_id": str(order_id)})
+                return
             if await request.is_disconnected():
                 return
             try:
@@ -305,17 +343,20 @@ async def stream_order(order_id: UUID, request: Request):
         async def __call__(self, scope, receive, send):
             try:
                 # Bound slow consumers too, including time blocked writing a chunk.
-                async with asyncio.timeout(STREAM_MAX_SECONDS + 5):
+                async with asyncio.timeout(STREAM_MAX_SECONDS + STREAM_CLOSE_SECONDS):
                     await super().__call__(scope, receive, send)
             except TimeoutError:
                 pass
             finally:
                 state.order_stream_slots.release()
-                remaining = state.order_stream_owners[owner_id] - 1
+                remaining = [
+                    item for item in state.order_stream_owners.get(owner_id, [])
+                    if item is not lease
+                ]
                 if remaining:
                     state.order_stream_owners[owner_id] = remaining
                 else:
-                    del state.order_stream_owners[owner_id]
+                    state.order_stream_owners.pop(owner_id, None)
 
     return BoundedStream(
         events(),

@@ -253,3 +253,15 @@ drawer, a changed group message was restored, and new tests exposed missing dark
 exposed a translucent toast and a toast covering Send. All were fixed and the browser suites rerun.
 The owner then authorized source publication only. Claude Code reviewed the new endpoint and reused these test
 results. No deployment, migration, provider call or production write.
+
+P12-I: The owner authorized a local fix for hosted tracking and asked for stronger visuals, the official name and
+document corrections. Claude Code traced the fault to dropped connections that Vercel kept open, and implemented
+stream replacement and bounded reconnection. It also redrew the progress scenes and favicon as original SVG artwork,
+wrote the new tests and reviewed screenshots. Failures during the work: early reconnect attempts shared one abort
+controller and were separated, the first bike could overlap the house, and Genie tests on alternate ports first
+failed because the test server's MCP address did not match. Two logging tests failed only when files were run out of
+their normal order, because Uvicorn's logging setup hid messages from them. The tests now restore propagation. The new drop test was run against the previous build and failed
+there as expected. The Vercel `/mcp` route was left unchanged. The owner then authorized a final
+review and source publication. The review found that Refresh could skip the last Retry-After once automatic retries
+had ended, and that the placement celebration was sparse. Both were fixed. A new countdown check failed once because
+it depended on elapsed real time and was made exact. No deployment, migration, provider call or production write.

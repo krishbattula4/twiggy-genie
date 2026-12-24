@@ -1,4 +1,4 @@
-"""CLI and programmatic runner for Twiggy + Genie reproducible evaluations.
+"""CLI and programmatic runner for Twiggy Genie reproducible evaluations.
 
 Defaults to deterministic offline execution against a disposable PostgreSQL database.
 Live Gemini mode is strictly gated behind explicit double opt-in flags and shares

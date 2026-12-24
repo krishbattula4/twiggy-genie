@@ -26,3 +26,4 @@ def shifted():
 context.Context.__init__.__kwdefaults__["clock"] = shifted
 context.transaction.__wrapped__.__kwdefaults__["clock"] = shifted
 commerce_api.STREAM_POLL_SECONDS = 0.5
+commerce_api.STREAM_MAX_SECONDS = float(os.environ.get("SIMULATOR_STREAM_SECONDS", 90))

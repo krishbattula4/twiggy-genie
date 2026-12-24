@@ -38,6 +38,10 @@ The account and MCP endpoints form one Twiggy resource server with audience twig
 
 Allow exactly the configured Host and matching Origin if present, with SDK DNS rebinding protection also enabled. Default to http://127.0.0.1:8000. Reject duplicates, null or foreign origins and supplied session IDs. Limit each direct peer to 600 MCP requests per minute and each verified principal to 180. Request bodies are bounded at 16 KiB and ten seconds. Precheck JSON depth before SDK decoding. Commerce SQL uses local five-second statement and two-second lock timeouts. The shared engine allows three connections with five-second pool and connect timeouts. Limit discovery to 50 rows and each compact tool payload to 128 KiB before text duplication. No cross-origin browser access is enabled. Process-local limits and unverified proxy topology still require deployment review.
 
+## Tracking stream replacement
+
+A reconnecting tracker can replace only its own earlier stream. The server matches the authenticated owner first and the random tracker UUID second, after the ownership check on the order. The UUID is not a credential: it grants no access and is meaningless to other customers. It stays in page memory. Replacement does not raise the limits of two streams per customer and sixteen per process, and every attempt still counts toward the request throttles.
+
 ## Future boundaries
 
 - Authenticate at REST and MCP boundaries. Use short-lived audience-scoped bearer tokens with issuer, expiry, scope and revocation checks. For browser sessions use Secure, HttpOnly, SameSite cookies, origin checks and CSRF protection. Validate host and origin on MCP connections. Rate-limit issuance and calls per principal and source.

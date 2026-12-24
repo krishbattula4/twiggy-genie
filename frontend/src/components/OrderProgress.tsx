@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Ban, Clock, PackageCheck, Sparkles, Truck, X } from 'lucide-react'
-import { formatEta, type OrderReceipt } from '../api'
+import { Ban, X } from 'lucide-react'
+import type { OrderReceipt } from '../api'
 
 type Stage = 'placed' | 'accepted' | 'preparing' | 'transit' | 'delivered' | 'cancelled'
 
@@ -34,50 +34,149 @@ function computeSimulatedProgress(order: OrderReceipt, now: number): { percent: 
     const ratio = prepMinutes == null
       ? null : elapsedRatio(at('PREPARING'), Date.parse(order.placed_at) + prepMinutes * 60_000, now)
     // Preparing stop (36%) up to, but never reaching, the on-the-way stop (68%).
-    return { percent: Math.round(36 + (ratio ?? 0) * 28), label: 'Cooking in the kitchen (simulated)', stage: 'preparing' }
+    return { percent: 36 + (ratio ?? 0) * 28, label: 'Cooking in the kitchen (simulated)', stage: 'preparing' }
   }
   const travelMinutes = order.cart.eta?.travel_minutes
   const out = at('OUT_FOR_DELIVERY')
   const ratio = travelMinutes == null ? null : elapsedRatio(out, out + travelMinutes * 60_000, now)
   if (ratio == null) return { percent: 68, label: 'On the way · simulated progress (no ETA)', stage: 'transit' }
   return {
-    percent: Math.round(68 + ratio * 26),
-    label: `On the way · simulated progress (${Math.round(ratio * 100)}% of ${travelMinutes} min est.)`,
+    percent: 68 + ratio * 26,
+    label: 'On the way · simulated progress',
     stage: 'transit',
   }
 }
 
-function CookingPotSvg() {
+/** Time left on the simulated estimate. The server advances every stage on this same schedule. */
+function remainingEta(order: OrderReceipt, now: number) {
+  const total = order.cart.eta?.total_minutes
+  const placed = Date.parse(order.placed_at)
+  if (total == null || !Number.isFinite(placed) || order.status === 'DELIVERED' || order.status === 'CANCELLED') return null
+  const arrival = placed + total * 60_000
+  // A wrong device clock must not promise more than the original estimate.
+  const left = Math.min(total * 60_000, arrival - now)
+  return {
+    text: left <= 0 ? 'Arriving now' : left <= 60_000 ? 'Under 1 min left' : `${Math.ceil(left / 60_000)} min left`,
+    arrival: new Date(arrival).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }),
+  }
+}
+
+function KitchenScene() {
   return (
-    <span className="sim-kitchen-pot is-cooking" aria-hidden="true">
-      <svg width="34" height="34" viewBox="0 0 36 36" fill="none" focusable="false">
-        <path className="steam-wisp steam-wisp-1" d="M12.5 14C11.2 11.5 13.8 9.8 12.6 7" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <path className="steam-wisp steam-wisp-2" d="M18 13.5C16.7 10.6 19.4 8.6 18.1 5.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <path className="steam-wisp steam-wisp-3" d="M23.5 14C22.2 11.5 24.8 9.8 23.6 7" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <rect x="8.5" y="16.5" width="19" height="11.5" rx="4.5" fill="var(--surface)" stroke="currentColor" strokeWidth="2" />
-        <path d="M5.5 19.5H8.5M27.5 19.5H30.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        <path d="M12.5 16.5H23.5" stroke="var(--accent)" strokeWidth="2.4" strokeLinecap="round" />
-        <path d="M10.5 31H25.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" opacity="0.45" />
+    <span className="sim-kitchen-pot is-cooking">
+      <svg viewBox="0 0 160 132" fill="none" focusable="false">
+        <g className="steam" strokeLinecap="round">
+          <path className="steam-wisp steam-wisp-1" d="M52 58C44 48 60 40 52 26" />
+          <path className="steam-wisp steam-wisp-2" d="M80 56C70 44 90 34 80 16" />
+          <path className="steam-wisp steam-wisp-3" d="M108 58C100 48 116 40 108 26" />
+          <path className="steam-wisp steam-wisp-4" d="M66 58C60 48 72 42 66 32" />
+          <path className="steam-wisp steam-wisp-5" d="M94 58C88 48 100 42 94 32" />
+        </g>
+        <g className="pot-lid">
+          <path d="M42 68C42 60 118 60 118 68Z" fill="var(--accent-fill)" />
+          <circle cx="80" cy="58.5" r="4.5" fill="var(--accent-fill)" />
+        </g>
+        <path d="M40 72H120V96C120 106 112 112 102 112H58C48 112 40 106 40 96Z" fill="var(--pot)" />
+        <path d="M50 80V96C50 101 53 104 58 104" stroke="#fff" strokeOpacity=".35" strokeWidth="4" strokeLinecap="round" />
+        <path d="M40 80H28M120 80H132" stroke="var(--pot)" strokeWidth="7" strokeLinecap="round" />
+        <path d="M36 70H124" stroke="var(--pot)" strokeWidth="6" strokeLinecap="round" />
+        <g className="pot-flames">
+          <path d="M58 128C52 121 61 119 59 113C67 117 68 124 64 128Z" fill="var(--flame)" />
+          <path d="M77 129C70 121 81 118 79 111C89 116 90 124 84 129Z" fill="var(--flame-core)" />
+          <path d="M98 128C92 121 101 119 99 113C107 117 108 124 104 128Z" fill="var(--flame)" />
+        </g>
+        <path d="M18 130H142" stroke="var(--edge-strong)" strokeWidth="3" strokeLinecap="round" />
       </svg>
     </span>
   )
 }
 
-function ScooterSvg() {
+function BikeSvg() {
   return (
-    <svg width="34" height="24" viewBox="0 0 38 26" fill="none" focusable="false" aria-hidden="true">
-      <circle cx="9" cy="20" r="4" fill="var(--surface)" stroke="currentColor" strokeWidth="2.1" />
-      <circle cx="9" cy="20" r="1.4" fill="var(--accent)" />
-      <circle cx="29" cy="20" r="4" fill="var(--surface)" stroke="currentColor" strokeWidth="2.1" />
-      <circle cx="29" cy="20" r="1.4" fill="var(--accent)" />
-      <path d="M13 20H21L24.5 13.5H27.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M7.5 15.5C9.5 12.2 14.2 12 17.8 14L20.5 18.5H9.5" fill="var(--accent-soft)" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-      <rect x="5" y="6.5" width="9.5" height="7" rx="2" fill="var(--accent-fill)" />
-      <path d="M8 9.2H11.5" stroke="var(--accent-ink)" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M23.5 9.5L26 10.5L28 16.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="30" cy="11.5" r="2.2" fill="var(--warn)" />
-      <path className="scooter-puff" d="M2.2 19.5H4.2M1 16.8H3.4" stroke="var(--quiet)" strokeWidth="1.5" strokeLinecap="round" opacity="0.65" />
+    <svg viewBox="0 0 120 88" fill="none" focusable="false">
+      <g className="scooter-puff" fill="var(--quiet)">
+        <circle cx="9" cy="70" r="5" opacity=".5" /><circle cx="2" cy="64" r="3.5" opacity=".32" />
+      </g>
+      <rect x="16" y="26" width="32" height="27" rx="5" fill="var(--accent-fill)" />
+      <path d="M16 36H48" stroke="var(--accent-ink)" strokeOpacity=".55" strokeWidth="3" />
+      <path d="M24 60H66C70 60 74 57 76 52L82 34" stroke="var(--bike)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M22 58H54L50 70H26Z" fill="var(--bike)" />
+      <path d="M82 34L98 68" stroke="var(--bike)" strokeWidth="6" strokeLinecap="round" />
+      <path d="M76 32H90" stroke="var(--ink)" strokeWidth="4.5" strokeLinecap="round" />
+      <circle cx="92" cy="42" r="4.5" fill="var(--flame-core)" />
+      {/* Rider */}
+      <path d="M56 54L60 34" stroke="var(--success)" strokeWidth="13" strokeLinecap="round" />
+      <path d="M61 34L79 34" stroke="var(--success)" strokeWidth="6" strokeLinecap="round" />
+      <path d="M57 55L70 57L68 68" stroke="var(--ink)" strokeWidth="7" strokeLinecap="round" strokeLinejoin="round" />
+      <circle cx="63" cy="17" r="9.5" fill="var(--mascot-light)" />
+      <path d="M52.5 17C52.5 3 74 3 74 15L75.5 17.5Z" fill="var(--accent-fill)" />
+      {[28, 98].map(x => (
+        <g key={x} className="bike-wheel">
+          <circle cx={x} cy="73" r="11.5" fill="var(--surface)" stroke="var(--ink)" strokeWidth="5" />
+          <path d={`M${x} 65V81M${x - 8} 73H${x + 8}`} stroke="var(--quiet)" strokeWidth="2" />
+        </g>
+      ))}
     </svg>
+  )
+}
+
+function HouseSvg({ delivered = false }: { delivered?: boolean }) {
+  return (
+    <svg viewBox="0 0 84 84" fill="none" focusable="false">
+      <path d="M8 40L42 11L76 40" stroke="var(--accent-fill)" strokeWidth="8" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M17 38V78H67V38L42 17Z" fill="var(--house)" />
+      <rect x="34" y="50" width="17" height="28" rx="2" fill="var(--bike)" />
+      <circle cx="42" cy="37" r="5.5" fill="var(--flame-core)" />
+      {delivered && <g className="doorstep-parcel"><rect x="52" y="60" width="24" height="18" rx="3" fill="var(--accent-fill)" /><path d="M64 60V78" stroke="var(--accent-ink)" strokeOpacity=".7" strokeWidth="3" /></g>}
+    </svg>
+  )
+}
+
+function SuccessMark() {
+  return (
+    <span className="success-mark" aria-hidden="true">
+      <svg viewBox="0 0 52 52" fill="none" focusable="false">
+        <circle cx="26" cy="26" r="24" fill="currentColor" />
+        <path className="success-tick" d="M15 27L23 35L38 18" pathLength="1" stroke="var(--surface)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  )
+}
+
+/** Decorative. Each stage has its own picture and only the travelling stage shows the bike. */
+function StageScene({ stage, percent }: { stage: Stage; percent: number }) {
+  return (
+    <div className={`sim-scene scene-${stage}`} aria-hidden="true">
+      {(stage === 'placed' || stage === 'accepted') && (
+        <span className="scene-ticket">
+          <svg viewBox="0 0 84 92" fill="none" focusable="false">
+            <path d="M12 6H72V84L62 77L52 84L42 77L32 84L22 77L12 84Z" fill="var(--house)" stroke="var(--edge-strong)" strokeWidth="2" strokeLinejoin="round" />
+            <path d="M24 24H60M24 36H60M24 48H44" stroke="var(--quiet)" strokeWidth="4.5" strokeLinecap="round" />
+            <circle cx="60" cy="60" r="14" fill={stage === 'accepted' ? 'var(--success)' : 'var(--accent-fill)'} />
+            <path d={stage === 'accepted' ? 'M53 60L58 65L67 55' : 'M60 52V60L66 63'} stroke="var(--surface)" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+        </span>
+      )}
+      {stage === 'preparing' && <KitchenScene />}
+      {stage === 'transit' && (
+        <>
+          <span className="scene-skyline" />
+          <span className="scene-road" />
+          <span className="scene-house"><HouseSvg /></span>
+          {/* The travel stage covers 68–94% of the route. Spread it across the whole street. */}
+          <span className="sim-scooter is-moving" style={{ ['--travel' as string]: Math.min(1, Math.max(0, (percent - 68) / 26)) }}>
+            <span className="bike-body"><BikeSvg /></span>
+          </span>
+        </>
+      )}
+      {stage === 'delivered' && (
+        <>
+          <span className="scene-road is-still" />
+          <span className="scene-house is-arrived"><HouseSvg delivered /></span>
+          <SuccessMark />
+        </>
+      )}
+    </div>
   )
 }
 
@@ -86,7 +185,7 @@ export function OrderProgress({ order, active }: { order: OrderReceipt; active: 
   const [now, setNow] = useState(Date.now())
   const { status } = order
   useEffect(() => {
-    if (!active || (status !== 'PREPARING' && status !== 'OUT_FOR_DELIVERY')) return
+    if (!active || status === 'DELIVERED' || status === 'CANCELLED') return
     setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
@@ -94,45 +193,39 @@ export function OrderProgress({ order, active }: { order: OrderReceipt; active: 
 
   const progress = computeSimulatedProgress(order, now)
   const step = STEP_INDEX[status] ?? -1
+  const remaining = remainingEta(order, now)
   return (
     <div className={`sim-route-card sim-${progress.stage}`} role="group" aria-label="Simulated delivery progress">
       <div className="sim-route-head">
-        <span className="sim-route-status">
-          {progress.stage === 'preparing' ? <CookingPotSvg />
-            : progress.stage === 'delivered' ? <PackageCheck aria-hidden size={18} className="sim-delivered-icon" />
-              : progress.stage === 'transit' ? <Truck aria-hidden size={17} className="sim-transit-icon" />
-                : progress.stage === 'cancelled' ? <Ban aria-hidden size={18} className="sim-cancelled-icon" />
-                  : <Clock aria-hidden size={16} />}
-          <span>{progress.label}</span>
-        </span>
-        <span className="sim-badge">Simulated · no GPS</span>
+        <div className="sim-route-status">
+          <strong>{progress.stage === 'cancelled' && <Ban aria-hidden size={18} className="sim-cancelled-icon" />}{progress.label}</strong>
+          <span className="sim-badge">Simulated · no GPS</span>
+        </div>
+        {remaining && (
+          <p className="sim-remaining tabular">
+            <strong>{remaining.text}</strong>
+            <span>Arrives about {remaining.arrival}</span>
+          </p>
+        )}
       </div>
       {progress.stage !== 'cancelled' && (
-        <div className="sim-track-stage" aria-hidden="true">
-          <div className="sim-track-rail">
-            <div className="sim-track-fill" style={{ width: `${progress.percent}%` }} />
+        <>
+          <StageScene stage={progress.stage} percent={progress.percent} />
+          <div className="sim-track-stage" aria-hidden="true">
+            <div className="sim-track-rail">
+              <div className="sim-track-fill" style={{ width: `${progress.percent}%` }} />
+            </div>
+            <div className="sim-track-stops">
+              {([[0, 4, 'Kitchen'], [2, 36, 'Preparing'], [3, 68, 'On the way'], [4, 96, 'Delivered']] as const).map(([from, left, label]) => (
+                <span key={left} className={`sim-stop ${step >= from ? 'is-lit' : ''}`} style={{ left: `${left}%` }}><small>{label}</small></span>
+              ))}
+              <span className="sim-marker" style={{ left: `${Math.min(96, Math.max(4, progress.percent))}%` }} />
+            </div>
           </div>
-          <div className="sim-track-stops">
-            {[[0, 4], [2, 36], [3, 68], [4, 96]].map(([from, left]) => (
-              <span key={left} className={`sim-stop ${step >= from ? 'is-lit' : ''}`} style={{ left: `${left}%` }} />
-            ))}
-          </div>
-          <div
-            className={`sim-scooter ${progress.stage === 'transit' ? 'is-moving' : ''} ${progress.stage === 'delivered' ? 'is-arrived' : ''}`}
-            style={{ left: `${Math.min(96, Math.max(4, progress.percent))}%` }}
-          >
-            <ScooterSvg />
-          </div>
-          <div className="sim-track-labels">
-            <span>Kitchen</span>
-            <span>Preparing</span>
-            <span>On the way</span>
-            <span>Delivered</span>
-          </div>
-        </div>
+        </>
       )}
-      {order.cart.eta && progress.stage !== 'cancelled' && progress.stage !== 'delivered' && (
-        <p className="muted-copy sim-eta-note tabular">{formatEta(order.cart.eta)}</p>
+      {remaining && order.cart.eta && (
+        <p className="muted-copy sim-eta-note tabular">Estimated {order.cart.eta.total_minutes} min when ordered · simulated</p>
       )}
     </div>
   )
@@ -140,7 +233,28 @@ export function OrderProgress({ order, active }: { order: OrderReceipt; active: 
 
 export type Celebration = { orderId: string; kind: 'placed' | 'delivered'; restaurant: string; at: number }
 
-const SPARK_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315]
+const SPARK_ANGLES = Array.from({ length: 12 }, (_, i) => i * 30)
+const CONFETTI_COLORS = ['#f97316', '#22c55e', '#facc15', '#ec4899', '#38bdf8', '#a78bfa']
+
+/** Mounted only for a status change this page observed. Never intercepts input. */
+function Confetti({ count, at }: { count: number; at: number }) {
+  // Moving between views remounts the banner. Do not replay an effect that already ran.
+  const [pieces] = useState(() => Date.now() - at > 1500 || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? [] : Array.from({ length: count }, (_, i) => ({
+    left: `${(i + Math.random()) * 100 / count}%`,
+    width: `${7 + Math.random() * 6}px`,
+    height: `${i % 4 === 0 ? 8 : 12 + Math.random() * 7}px`,
+    borderRadius: i % 4 === 0 ? '999px' : '2px',
+    background: CONFETTI_COLORS[i % CONFETTI_COLORS.length],
+    animationDelay: `${Math.random() * 0.9}s`,
+    animationDuration: `${2.6 + Math.random() * 1.8}s`,
+    ['--sway' as string]: `${Math.random() * 160 - 80}px`,
+    ['--spin' as string]: `${360 + Math.random() * 900}deg`,
+  })))
+  return createPortal(
+    <div className="confetti" aria-hidden="true">{pieces.map((style, i) => <i key={i} style={style} />)}</div>,
+    document.body,
+  )
+}
 
 /** Inline inside Orders. A toast over every other view, so the moment is never lost. */
 export function OrderCelebration({ celebration, toast, onView, onDismiss }: {
@@ -155,7 +269,7 @@ export function OrderCelebration({ celebration, toast, onView, onDismiss }: {
       <span className="celebration-burst" aria-hidden="true">
         {SPARK_ANGLES.map(angle => <i key={angle} style={{ ['--spark-angle' as string]: `${angle}deg` }} />)}
       </span>
-      <Sparkles aria-hidden size={18} className="celebration-icon" />
+      <SuccessMark />
       <div>
         <strong>{delivered ? 'Simulated order delivered!' : 'Simulated order placed!'}</strong>
         <p className="muted-copy">
@@ -170,5 +284,8 @@ export function OrderCelebration({ celebration, toast, onView, onDismiss }: {
       </div>}
     </div>
   )
-  return toast ? createPortal(banner, document.body) : banner
+  return <>
+    <Confetti key={celebration.at} count={delivered ? 110 : 70} at={celebration.at} />
+    {toast ? createPortal(banner, document.body) : banner}
+  </>
 }

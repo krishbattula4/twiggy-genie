@@ -1,12 +1,14 @@
-# Twiggy + Genie
+# Twiggy Genie
 
-India AI Open 2026 · Sitanshu · P8
+India AI Open 2026 · Sitanshu
 
-Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. This tree expects schema revision 0006. AI_ENABLED defaults to false. See the [Genie guide](docs/genie.md), [P11-A ledger readiness](docs/p11-a-readiness.md) and [P11-C.2 Workers AI consent and limits](docs/p11-c-workers-ai.md) for configuration, optional assistance and verification. No model traffic or deployment is enabled by these migrations.
+Sign in to browse the catalog or chat with Genie. Genie uses authenticated MCP tools to edit the cart, show a quote, collect approvals and track simulated orders. Customers can also check out from the cart without Genie: review the order, approve it, and approve again above ₹2,000. All ordering is simulated. This tree expects schema revision 0007. AI_ENABLED defaults to false. See the [Genie guide](docs/genie.md), [P11-A ledger readiness](docs/p11-a-readiness.md) and [P11-C.2 Workers AI consent and limits](docs/p11-c-workers-ai.md) for configuration, optional assistance and verification. No model traffic or deployment is enabled by these migrations.
 
 The [P6-R verification record](docs/requirements-checklist.md#p6-r-verification) covers live Gemini function calls, atomic substitutions and both approval paths. Developer smoke runs use a disposable synthetic catalog and the persistent project quota ledger.
 
 ## Test MCP
+
+The hosted MCP endpoint is `https://twiggy-genie-api-3bm4.onrender.com/mcp` (Streamable HTTP, bearer required). Use this Render address directly. The Vercel website address does not serve MCP and answers `/mcp` with 405. For the hosted service set `$base = 'https://twiggy-genie-api-3bm4.onrender.com'` in the token command below and send MCP requests to `$base/mcp`. A sleeping free instance can take about a minute to answer the first request.
 
 After the [local checks](#local-checks), run `& $python backend/mcp_smoke.py` for a disposable live server, synthetic PostgreSQL catalog and official Python client. With verified private data add `--official`. For interactive use [seed the catalog](#reproduce-p1-locally), [start FastAPI](#run-the-shell) and obtain a test token in PowerShell without printing it.
 
@@ -17,7 +19,7 @@ $issued = Invoke-RestMethod -Method Post -Uri "$base/api/eval/token" -ContentTyp
 $headers = @{Authorization = ('Bearer ' + $issued.token)}
 ```
 
-Use the private header value on every Streamable HTTP request to `http://127.0.0.1:8000/mcp`. Each issuance creates a separate one-hour evaluation identity. A regular login bearer also works. Never paste credentials into chat or a command line. Revoke with `Invoke-RestMethod -Method Post -Uri "$base/api/auth/logout" -Headers $headers`.
+Use the private header value on every Streamable HTTP request to `$base/mcp`, which is `http://127.0.0.1:8000/mcp` locally. Each issuance creates a separate one-hour evaluation identity. A regular login bearer also works. Never paste credentials into chat or a command line. Revoke with `Invoke-RestMethod -Method Post -Uri "$base/api/auth/logout" -Headers $headers`.
 
 Discover search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order. Present the actual preview before placing. A deliberate authenticated placement with the valid confirmation_id attests to host approval. Above ₹2,000 ask again before sending second_challenge. The server cannot observe the human interaction. See the [client guide and schemas](docs/mcp-client-guide.md), [verification](docs/requirements-checklist.md#p5-verification) and [Genie host contract](docs/mcp-integration.md).
 
@@ -62,7 +64,7 @@ The container binds to loopback only. GET /api/health is process liveness. GET /
 
 ## Try the local commerce flow
 
-For a new, isolated development database, set POSTGRES_DB explicitly and run `& $python -m alembic -c backend/alembic.ini upgrade head`. An existing permanent ledger requires the separately approved [cutover procedure](docs/p11-a-readiness.md). Follow [catalog acquisition](#reproduce-p1-locally) before browsing. Sign up, sign in and choose a menu. Add an item and adjust the quantity. If the cart has no destination, supply your own label and pin for the selected city. Coordinates are unverified. Preview shows the simulated total, estimate, approval count and expiry. A changed profile may block the cart. Remove affected items or clear the cart to recover.
+For a new, isolated development database, set POSTGRES_DB explicitly and run `& $python -m alembic -c backend/alembic.ini upgrade head`. An existing permanent ledger requires the separately approved [cutover procedure](docs/p11-a-readiness.md). Follow [catalog acquisition](#reproduce-p1-locally) before browsing. Sign up, sign in and choose a menu. Add an item and adjust the quantity. If the cart has no destination, supply your own label and pin for the selected city. Coordinates are unverified. Preview shows the simulated total, estimate, approval count and expiry. Place the simulated order from the cart after reviewing it. Totals above ₹2,000 open a separate second approval. Orders then shows live simulated progress until delivery. A changed profile may block the cart. Remove affected items or clear the cart to recover.
 
 The [evaluation API](docs/api-contracts.md) uses an isolated simulated city destination. Leave the internal approval key unset. Run the private catalog exercise with `& $python -m pytest backend/tests/test_official_commerce.py -q -s` after acquiring the data. It exercises the complete simulated lifecycle through cancellation in a disposable database. See [local evidence and timings](docs/requirements-checklist.md#p4-verification).
 
@@ -90,4 +92,4 @@ The importer runs verification again before insertion. It compares all stored ca
 
 ## Project records
 
-Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). P7 and P8 audit/source publication were owner-authorized. See the [P8 audit](docs/p8-evaluation.md); live P8 requests and P9/P10 remain outside this release.
+Start with the [requirements and evidence](docs/requirements-checklist.md), [architecture](ARCHITECTURE.md), [API](docs/api-contracts.md), [database](docs/database-design.md), [security](docs/security-design.md) and [UI](docs/ui-design-system.md). See [publication gates](docs/deployment-plan.md), [AI usage](docs/ai-usage-log.md) and [decisions](docs/decision-log.md). See the [P8 audit](docs/p8-evaluation.md) for the reproducible evaluation. Current status and remaining gaps are at the end of the requirements record.

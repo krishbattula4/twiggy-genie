@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -105,6 +106,9 @@ def test_later_snapshot_cannot_hide_overage():
     ],
 )
 def test_mock_transport_keeps_reservation_and_cooldown(monkeypatch, caplog, delay, hours, reason):
+    # Uvicorn's logging setup, run by earlier tests in the process, stops propagation to caplog.
+    monkeypatch.setattr(logging.getLogger("uvicorn"), "propagate", True)
+    monkeypatch.setattr(logging.getLogger("uvicorn.error"), "propagate", True)
     reserve, settle = Mock(), Mock()
     monkeypatch.setattr(store, "reserve", reserve)
     monkeypatch.setattr(store, "settle", settle)

@@ -19,3 +19,15 @@ test('uptime YAML parses and remote execution is manual and default off', () => 
   expect(data.jobs.smoke.if).toContain("github.event_name == 'workflow_dispatch'")
   expect(data.jobs.smoke.if).toContain('inputs.approved == true')
 })
+
+test('the page is branded Twiggy Genie and serves real icons', async ({ page, request }) => {
+  await page.goto('/')
+  await expect(page).toHaveTitle('Twiggy Genie — You crave. Genie takes care.')
+  await expect(page.locator('.brand-wordmark')).toHaveText('Twiggy Genie')
+  await expect(page.locator('.footer-note')).toContainText('Twiggy Genie')
+  await expect(page.locator('body')).not.toContainText('Twiggy +')
+  for (const icon of await page.locator('link[rel*="icon"]').evaluateAll(nodes => nodes.map(node => node.getAttribute('href')!))) {
+    const response = await request.get(icon)
+    expect(response.headers()['content-type'], icon).toMatch(/^image\//)
+  }
+})

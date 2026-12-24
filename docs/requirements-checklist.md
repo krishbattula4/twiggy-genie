@@ -508,3 +508,50 @@ identities and approval flags are rejected. As with MCP, a compromised bearer co
 
 Limits: the synthetic catalog has no matching food photos, so local card images show the fallback. The hosted
 journeys were not exercised with a production account, to avoid production writes.
+
+## P12-I tracking recovery, visuals and naming, 2026-12-24
+
+Implemented on top of `f6e4435`. The owner authorized source publication only. Not deployed. No migration, live
+inference or cooldown change.
+
+Hosted P12-H.1 found that two quick connection drops through Vercel ended live tracking. Vercel kept the dropped
+streams open on Render for about 90 to 95 seconds, so both customer slots stayed in use and the page gave up on 429.
+
+| Requirement | Local result |
+| --- | --- |
+| Recover from drops and 429 without a refresh | Passed. Real orders tracked through a proxy that hides dropped connections, as Vercel does. The drop test fails on the `f6e4435` build |
+| Respect Retry-After | Passed. A manual Refresh cannot skip the wait, including after automatic retries have ended |
+| Keep limits, ownership and other tabs | Passed. Two streams per customer and sixteen per process are unchanged. A third tab waits, the other two stay connected, and all three reach delivery |
+| Session renewal during an outage | Passed. One renewal, then delivery shown |
+| Bounded recovery | Passed. At most 8 retries after drops and 12 after refusals, then Refresh is offered |
+| Steam, moving bike, confetti, success mark, remaining time | Passed by measured movement and screenshot review in both themes at 1366, 1920 and 390 px |
+| Reduced motion | Passed. No confetti or movement. Pictures, text and updates remain |
+| Dietary labels | At least 4.5:1 contrast in both themes |
+| Name and icon | "Twiggy Genie" in the interface and documents. New original favicon |
+
+| Check | Result |
+| --- | --- |
+| Backend, disposable PostgreSQL 17 | 308 passed, 34 subtests passed, including all MCP and evaluation token tests |
+| Browser, disposable databases | 49 passed in four batches. The nine tests affected by the final review were rerun and passed |
+| Two logging tests that failed when files ran out of order | Fixed by restoring log propagation in the test. Assertions unchanged. Passed in the order that failed |
+| Ruff, type check, lint, build, deployment config, dataset hashes | Passed |
+| Evidence | `.cache/p12-i`, kept private |
+
+### Competition requirements
+
+Confirmed by the supplied dataset README: the name, seeding from the supplied files with their IDs, ETA from preparation
+plus travel, no orders from closed restaurants, descriptions treated as data, and at least 25 intents run end to end.
+
+Stated on the public [organizer page](https://acciojob.com/aiopen) and [listing](https://internshala.com/competitions/india-ai-open/),
+read 2026-12-24: submit a repository or document plus a live link, then give a walkthrough. The organizer page says hidden
+test questions are used, one failure must be handled well, and AI use must be explained. The Round 2 end date differs:
+27 December on the organizer page and 26 December on the listing.
+
+Recorded earlier from the owner's brief, without a local copy of that brief: `POST /api/eval/token`, the eight tool names
+and the second approval above ₹2,000.
+
+Still unknown: scoring weights, exact submission time, walkthrough format, the organizer's MCP client, permission to
+publish catalog data, and the meaning of spice zero.
+
+Open: hosted tracking stays unfixed until an approved deployment. The last recorded offline evaluation passed 32 of 40
+official intents. It was not repeated here, and hosted live AI has not been evaluated.

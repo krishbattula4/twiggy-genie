@@ -1,4 +1,4 @@
-# Render Free blueprint for Twiggy + Genie FastAPI/MCP backend.
+# Render Free blueprint for Twiggy Genie FastAPI/MCP backend.
 # Keep autoDeploy false: no deployments are authorized without explicit owner approval.
 services:
   - type: web
