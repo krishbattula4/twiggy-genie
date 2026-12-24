@@ -21,6 +21,7 @@ from .config import DatabaseSettings, load_local, signing_key
 from .db import build_engine
 from .genie.api import router as genie
 from .genie.cloudflare import WorkersAI
+from .genie.eligibility import cf_startup_gates
 from .genie.provider import Gemini
 from .mcp_transport import Endpoint, check_body, manager
 from .p9.api import router as groups
@@ -48,6 +49,15 @@ async def lifespan(app: FastAPI):
             )
             if provider:
                 app.state.provider = provider(app.state.engine)
+        if os.getenv("AI_PROVIDER") == "cloudflare" or "CF_REVIEW_FROM" in os.environ:
+            try:
+                gates = await asyncio.wait_for(
+                    asyncio.to_thread(cf_startup_gates, app.state.engine), timeout=5
+                )
+            except Exception:
+                gates = {"diagnostic_completed": False}
+            gates["adapter_loaded"] = isinstance(app.state.provider, WorkersAI)
+            logger.info("Cloudflare startup gates %s", gates)
         async with app.state.mcp.run():
             yield
     finally:

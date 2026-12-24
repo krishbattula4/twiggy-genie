@@ -64,23 +64,81 @@ def cf_scope():
     )
 
 
-def cf_policy_current(now=None):
+def cf_policy_gates(now=None):
     now = now or datetime.now(UTC)
+    account = os.getenv("CF_ACCOUNT_ID", "")
+    gates = {
+        "enabled": os.getenv("AI_ENABLED", "false").lower() == "true",
+        "provider_selected": os.getenv("AI_PROVIDER") == "cloudflare",
+        "quota_valid": cf_scope() is not None,
+        "account_valid": bool(re.fullmatch("[0-9a-f]{32}", account)),
+        "token_present": bool(os.getenv("CF_API_TOKEN", "").strip()),
+        "account_matches": bool(account and os.getenv("CF_REVIEW_ACCOUNT_ID") == account),
+        "free_reviewed": os.getenv("CF_FREE_ACCOUNT_REVIEWED") == "true",
+    }
+
+    def review_date(key):
+        try:
+            value = datetime.fromisoformat(os.environ[key])
+            return value if value.utcoffset() is not None else None
+        except (KeyError, ValueError, OverflowError):
+            return None
+
+    start = review_date("CF_REVIEW_FROM")
+    until = review_date("CF_REVIEW_UNTIL")
+    gates.update(
+        start_valid=start is not None,
+        end_valid=until is not None,
+        started=False,
+        unexpired=False,
+        duration_valid=False,
+    )
     try:
-        start = datetime.fromisoformat(os.environ["CF_REVIEW_FROM"])
-        until = datetime.fromisoformat(os.environ["CF_REVIEW_UNTIL"])
-        return (
-            start <= now < until <= start + timedelta(days=30)
-            and os.getenv("AI_ENABLED", "false").lower() == "true"
-            and os.getenv("AI_PROVIDER") == "cloudflare"
-            and cf_scope() is not None
-            and bool(re.fullmatch("[0-9a-f]{32}", os.getenv("CF_ACCOUNT_ID", "")))
-            and bool(os.getenv("CF_API_TOKEN", "").strip())
-            and os.getenv("CF_REVIEW_ACCOUNT_ID") == os.getenv("CF_ACCOUNT_ID")
-            and os.getenv("CF_FREE_ACCOUNT_REVIEWED") == "true"
-        )
-    except (KeyError, TypeError, ValueError):
-        return False
+        gates["started"] = start is not None and start <= now
+        gates["unexpired"] = until is not None and now < until
+        if start and until:
+            gates["duration_valid"] = timedelta(0) < until - start <= timedelta(days=30)
+    except (TypeError, OverflowError):
+        pass
+    return gates
+
+
+def cf_policy_current(now=None):
+    return all(cf_policy_gates(now).values())
+
+
+def cf_startup_gates(engine):
+    from sqlalchemy.orm import Session
+
+    gates = cf_policy_gates()
+    try:
+        pin = UUID(os.getenv("PROVIDER_LEDGER_ID", ""))
+    except ValueError:
+        pin = None
+    gates["pin_valid"] = pin is not None
+    gates.update(
+        consent_schema=False, ledger_present=False, ledger_active=False, pin_matches=False,
+        source_present=False, transfer_present=False, frozen=False, snapshot_positive=False,
+        digest_present=False, ledger_accepts=False, database_checked=False,
+    )
+    try:
+        with Session(engine) as db:
+            gates["consent_schema"] = cf_consent_schema(db)
+            ledger = db.get(ProviderLedger, 1)
+            gates["ledger_present"] = ledger is not None
+            gates["source_present"] = bool(ledger and ledger.source_id)
+            gates["transfer_present"] = bool(ledger and ledger.transfer_id)
+            gates["frozen"] = bool(ledger and ledger.frozen_at)
+            gates["snapshot_positive"] = bool(ledger and (ledger.snapshot_count or 0) > 0)
+            gates["digest_present"] = bool(ledger and ledger.snapshot_digest)
+            gates["ledger_active"] = bool(ledger and ledger.state == "active")
+            gates["pin_matches"] = bool(ledger and pin and ledger.instance_id == pin)
+            gates["ledger_accepts"] = bool(ledger and pin and ledger.accepts_provider(pin))
+            gates["database_checked"] = True
+    except Exception:
+        # Diagnostics must neither expose connection errors nor prevent local fallback.
+        gates["database_checked"] = False
+    return gates
 
 
 def cf_configured(db):
