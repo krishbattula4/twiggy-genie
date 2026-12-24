@@ -122,6 +122,8 @@ export type Cart = {
   cart_id: string
   restaurant: Restaurant | null
   total_paise: number
+  additional_fees_paise?: number
+  constraints?: { max_total_paise: number | null }
   blockers: string[]
   eta: Estimate | null
   lines: { dish: Dish; quantity: number; unit_paise: number; subtotal_paise: number; blockers: string[] }[]

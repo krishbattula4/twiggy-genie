@@ -2,6 +2,7 @@ import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { MapPin, ShieldCheck, Trash2, User } from 'lucide-react'
 import { account, AccountError, waitForReady, type Address, type Profile } from './api'
 import { clearStoredMemoryPreference } from './components/PreferenceMemory'
+import { DestinationForm, type DestinationPin } from './components/DestinationForm'
 
 const cities = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
 const diets = ['veg', 'jain', 'eggetarian', 'nonveg']
@@ -81,6 +82,7 @@ function SavedAddresses({
   const [list, setList] = useState<Address[]>([])
   const [busyId, setBusyId] = useState<string | null>(null)
   const [note, setNote] = useState('')
+  const [adding, setAdding] = useState(false)
 
   const load = useCallback(async () => {
     try {
@@ -124,6 +126,16 @@ function SavedAddresses({
     }
   }
 
+  async function save(pin: DestinationPin) {
+    setBusyId('new'); setNote('')
+    try {
+      await account('/addresses', 'POST', token, { city: profileCity, ...pin, make_default: true })
+      setAdding(false)
+      await load(); onChange?.()
+    } catch { setNote('Could not save destination. Refresh before retrying.') }
+    finally { setBusyId(null) }
+  }
+
   return (
     <div className="saved-addresses">
       <h3 className="sub-heading">
@@ -131,9 +143,17 @@ function SavedAddresses({
         <span>Saved destinations</span>
       </h3>
       <p className="muted-copy">
-        Coordinates are user-supplied and unverified. Add a destination from the cart when missing.
+        Choose a saved pin or an explicit city simulation. Add a location or manual pin here or in the cart.
       </p>
-      {note && <p className="inline-warn">{note}</p>}
+      <button type="button" className="btn-soft" disabled={busyId !== null} onClick={() => { void (async () => {
+        setBusyId('simulated'); setNote('')
+        try { await account<Address>('/addresses/simulated', 'POST', token); await load(); onChange?.() }
+        catch { setNote('Could not select a simulated destination.') }
+        finally { setBusyId(null) }
+      })() }}>Use simulated {profileCity} destination</button>
+      {!adding && <button type="button" className="btn-soft" disabled={busyId !== null} onClick={() => setAdding(true)}>Add destination</button>}
+      {adding && <fieldset disabled={busyId !== null}><DestinationForm key={profileCity} city={profileCity} onSave={pin => void save(pin)} onCancel={() => setAdding(false)} /></fieldset>}
+      {note && <p className="inline-warn" role="alert">{note}</p>}
       {!list.length ? (
         <p className="muted-copy">No saved destinations in {profileCity}.</p>
       ) : (
@@ -153,7 +173,7 @@ function SavedAddresses({
                   <button
                     type="button"
                     className="btn-soft"
-                    disabled={busyId === addr.id}
+                    disabled={busyId !== null}
                     onClick={() => void setDefault(addr.id)}
                   >
                     Set default
@@ -162,7 +182,7 @@ function SavedAddresses({
                 <button
                   type="button"
                   className="btn-ghost"
-                  disabled={busyId === addr.id}
+                  disabled={busyId !== null}
                   onClick={() => void remove(addr.id)}
                   aria-label={`Remove ${addr.address_text ?? 'destination'}`}
                 >

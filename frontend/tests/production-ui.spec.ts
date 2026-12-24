@@ -68,6 +68,7 @@ async function mockApi(page: Page, options: {
         return route.fulfill({ status: 204 })
       case '/api/cart': return route.fulfill({ json: options.cart ?? emptyCart })
       case '/api/addresses': return route.fulfill({ json: [] })
+      case '/api/groups': return route.fulfill({ json: [] })
       case '/api/orders': return route.fulfill({ json: [] })
       case '/api/orders/preview':
         calls.preview++
@@ -311,7 +312,32 @@ test('out-of-coverage ETA is unavailable and preview is disabled', async ({ page
   await signIn(page)
   await expectSignedIn(page)
   await page.getByRole('button', { name: 'Toggle cart' }).click()
-  await expect(page.getByText(/Choose or add a destination within Pune's catalog coverage/)).toBeVisible()
+  const photo = page.locator('.cart-line-photo img')
+  await expect(photo).toHaveAttribute('src', '/food/masala-dosa.webp')
+  await expect.poll(() => photo.evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(300)
+  await expect(page.getByText('Choose a destination within the catalog coverage.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Preview order' })).toBeDisabled()
   expect(calls.preview).toBe(0)
+})
+
+test('cart preview remains available when catalog discovery fails', async ({ page }) => {
+  const cart = { ...emptyCart, restaurant, total_paise: 10000, eta: { total_minutes: 10, destination_type: 'simulated_city' },
+    lines: [{ dish: dishes[0], quantity: 1, unit_paise: 10000, subtotal_paise: 10000, blockers: [] }] }
+  await mockApi(page, { cart })
+  await page.route('**/api/restaurants?*', route => route.fulfill({ status: 503, json: { error: 'unavailable' } }))
+  await page.route('**/api/addresses', route => route.fulfill({ json: [{ id: 'sim', city: 'Pune', source: 'simulated', address_text: null, is_default: true }] }))
+  let previews = 0
+  await page.route('**/api/orders/preview', route => {
+    previews++
+    expect(route.request().postDataJSON().expected_version).toBe(cart.version)
+    return route.fulfill({ json: { cart, destination: { city: 'Pune', source: 'simulated', address_text: null }, approvals_required: 1, expires_at: new Date(Date.now() + 300000).toISOString() } })
+  })
+  await signIn(page)
+  await expectSignedIn(page)
+  await page.getByRole('button', { name: 'Toggle cart' }).click()
+  const preview = page.getByRole('button', { name: 'Preview order' })
+  await expect(preview).toBeEnabled()
+  await preview.click()
+  await expect(page.getByText('Simulated preview · ₹100')).toBeVisible()
+  expect(previews).toBe(1)
 })

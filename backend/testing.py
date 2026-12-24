@@ -3,6 +3,7 @@
 import os
 import secrets
 import subprocess
+import sys
 from contextlib import contextmanager
 from dataclasses import replace
 from uuid import uuid4
@@ -42,9 +43,25 @@ def migrate(engine, action=command.upgrade, *args):
         action(config, *(args or (("head",) if action == command.upgrade else ())))
 
 
-def browser_suite():
+def browser_suite(args=()):
     from fixtures_catalog import synthetic
 
+    web = ROOT / "frontend"
+    # Separate the P12 registration-heavy scenarios from the existing suite.
+    # Each batch has a fresh disposable API and database; production limits
+    # remain active for every browser test.
+    existing = [path.name for path in sorted((web / "tests").glob("*.spec.ts"))
+                if path.name != "p12.spec.ts"]
+    batches = [list(args)] if args else [existing, ["p12.spec.ts"]]
+    result = 0
+    for batch in batches:
+        code = run_browser_batch(web, batch, synthetic)
+        if code and not result:
+            result = code
+    return result
+
+
+def run_browser_batch(web, args, synthetic):
     with disposable() as settings:
         engine = build_engine(settings)
         try:
@@ -53,9 +70,8 @@ def browser_suite():
                 synthetic(conn)
         finally:
             engine.dispose()
-        web = ROOT / "frontend"
         result = subprocess.run(
-            ["node", str(web / "node_modules/@playwright/test/cli.js"), "test"],
+            ["node", str(web / "node_modules/@playwright/test/cli.js"), "test", *args],
             cwd=web,
             env={
                 **os.environ,
@@ -69,4 +85,4 @@ def browser_suite():
 
 
 if __name__ == "__main__":
-    raise SystemExit(browser_suite())
+    raise SystemExit(browser_suite(sys.argv[1:]))

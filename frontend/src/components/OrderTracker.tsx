@@ -35,13 +35,16 @@ function StepIcon({ status }: { status: string }) {
 }
 
 type StreamState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'ended' | 'error'
+export type TrackingStatus = { orderId?: string; state: StreamState; error: string }
 
 export function OrderTracker({
   token,
   activeOrderId,
   refreshKey,
   hidden = false,
+  followInChat = false,
   onOrdersLoaded,
+  onTrackingChange,
   onSelectOrder,
   onCancelled,
   onGoToChat,
@@ -50,7 +53,9 @@ export function OrderTracker({
   activeOrderId?: string
   refreshKey: number
   hidden?: boolean
+  followInChat?: boolean
   onOrdersLoaded?: (orders: OrderReceipt[]) => void
+  onTrackingChange?: (value: TrackingStatus) => void
   onSelectOrder?: (orderId: string) => void
   onCancelled?: (receipt: OrderReceipt) => void
   onGoToChat?: () => void
@@ -63,41 +68,69 @@ export function OrderTracker({
   const [cancelling, setCancelling] = useState(false)
   const [error, setError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
+  const [visible, setVisible] = useState(document.visibilityState === 'visible')
+  const [now, setNow] = useState(Date.now())
+  const shouldTrack = visible && (!hidden || followInChat)
   const onOrdersLoadedRef = useRef(onOrdersLoaded)
   onOrdersLoadedRef.current = onOrdersLoaded
   const streamAbortRef = useRef<AbortController | null>(null)
+  const loadGeneration = useRef(0)
+  const rateLimitedUntil = useRef(0)
+  const activeOrderRef = useRef(activeOrderId)
+  activeOrderRef.current = activeOrderId
+
+  useEffect(() => { onOrdersLoadedRef.current?.(orders) }, [orders])
+  useEffect(() => {
+    function visibilityChanged() { setVisible(document.visibilityState === 'visible') }
+    document.addEventListener('visibilitychange', visibilityChanged)
+    return () => document.removeEventListener('visibilitychange', visibilityChanged)
+  }, [])
+  useEffect(() => {
+    onTrackingChange?.({ orderId: selectedId, state: streamState, error })
+  }, [selectedId, streamState, error, onTrackingChange])
 
   useEffect(() => {
     if (activeOrderId) setSelectedId(activeOrderId)
   }, [activeOrderId])
 
   const loadOrders = useCallback(async () => {
+    const generation = ++loadGeneration.current
     setLoading(true)
     setError('')
     try {
       const list = await account<OrderReceipt[]>('/orders?limit=20&offset=0', 'GET', token)
-      setOrders(list)
-      onOrdersLoadedRef.current?.(list)
+      if (generation !== loadGeneration.current) return
+      setOrders(previous => {
+        const merged = list.map(item => {
+          const latest = previous.find(known => known.order_id === item.order_id)
+          return latest && latest.events.length > item.events.length ? latest : item
+        })
+        const selected = previous.find(item => item.order_id === activeOrderRef.current)
+        if (selected && !merged.some(item => item.order_id === selected.order_id)) merged.unshift(selected)
+        return merged
+      })
       setSelectedId(current => {
+        if (activeOrderRef.current) return activeOrderRef.current
         if (current && list.some(item => item.order_id === current)) return current
         return list[0]?.order_id
       })
     } catch (err) {
+      if (generation !== loadGeneration.current) return
       setError(err instanceof AccountError && err.status === 401
         ? 'Sign in again to view orders.'
         : 'Unable to load order history.')
     } finally {
-      setLoading(false)
+      if (generation === loadGeneration.current) setLoading(false)
     }
   }, [token])
 
   useEffect(() => {
     void loadOrders()
-  }, [loadOrders, refreshKey, reloadTick])
+    return () => { loadGeneration.current++ }
+  }, [loadOrders, refreshKey, reloadTick, shouldTrack])
 
   useEffect(() => {
-    if (!selectedId) {
-      setTracked(undefined)
+    if (!selectedId || !shouldTrack) {
       setStreamState('idle')
       return
     }
@@ -108,6 +141,11 @@ export function OrderTracker({
 
     async function connect() {
       if (cancelled || !selectedId) return
+      if (Date.now() < rateLimitedUntil.current) {
+        setStreamState('error')
+        setError('Tracking is rate limited. Wait before refreshing.')
+        return
+      }
       controller = new AbortController()
       streamAbortRef.current = controller
       setStreamState(retryCount === 0 ? 'connecting' : 'reconnecting')
@@ -137,11 +175,22 @@ export function OrderTracker({
           }
           return
         }
+        if (response.status === 429) {
+          if (!cancelled) {
+            const retry = response.headers.get('Retry-After')
+            const delay = retry && /^\d+$/.test(retry) ? Number(retry) * 1000 : retry ? Date.parse(retry) - Date.now() : 60000
+            rateLimitedUntil.current = Date.now() + (Number.isFinite(delay) ? Math.max(1000, delay) : 60000)
+            setStreamState('error')
+            setError('Tracking is rate limited. Wait before refreshing.')
+          }
+          return
+        }
         if (!response.ok || !response.body) {
           throw new Error('stream_unavailable')
         }
         if (!cancelled) {
           setStreamState('live')
+          setError('')
         }
         const reader = response.body.pipeThrough(new TextDecoderStream()).getReader()
         let buffer = ''
@@ -163,8 +212,10 @@ export function OrderTracker({
               const payload = JSON.parse(jsonText) as OrderReceipt & { code?: string; message?: string; status?: string }
               if (cancelled) return
               if (currentEvent === 'order_status' && payload.order_id === selectedId) {
-                setTracked(payload)
-                setOrders(prev => prev.map(item => (item.order_id === payload.order_id ? payload : item)))
+                setTracked(previous => previous?.order_id === payload.order_id && previous.events.length > payload.events.length ? previous : payload)
+                setOrders(prev => prev.some(item => item.order_id === payload.order_id)
+                  ? prev.map(item => item.order_id === payload.order_id && item.events.length <= payload.events.length ? payload : item)
+                  : [payload, ...prev])
                 if (TERMINAL.has(payload.status)) {
                   finished = true
                 }
@@ -172,7 +223,11 @@ export function OrderTracker({
                 finished = true
                 setStreamState('ended')
               } else if (currentEvent === 'reconnect') {
-                throw new Error('reconnect_requested')
+                // The server deliberately rotates healthy 90-second windows.
+                retryCount = 0
+                controller?.abort()
+                reconnectTimer = window.setTimeout(() => { void connect() }, 500)
+                return
               } else if (currentEvent === 'error') {
                 setError(payload.message || 'Live tracking stopped.')
                 setStreamState('error')
@@ -214,7 +269,7 @@ export function OrderTracker({
       controller?.abort()
       if (streamAbortRef.current === controller) streamAbortRef.current = null
     }
-  }, [selectedId, token, reloadTick])
+  }, [selectedId, token, reloadTick, refreshKey, shouldTrack])
 
   async function cancelOrder(orderId: string) {
     setCancelling(true)
@@ -234,11 +289,18 @@ export function OrderTracker({
     }
   }
 
-  const current = tracked?.order_id === selectedId
-    ? tracked
-    : orders.find(item => item.order_id === selectedId)
+  const listed = orders.find(item => item.order_id === selectedId)
+  const current = tracked && tracked.order_id === selectedId && (!listed || tracked.events.length >= listed.events.length)
+    ? tracked : listed
   const eventMap = new Map(current?.events.map(item => [item.status, item.occurred_at]) ?? [])
   const currentStepIndex = current ? STEPS.indexOf(current.status as (typeof STEPS)[number]) : -1
+  const cancelSeconds = current?.status === 'PLACED' ? Math.max(0, Math.ceil((Date.parse(current.placed_at) + 15000 - now) / 1000)) : 0
+  useEffect(() => {
+    if (current?.status !== 'PLACED' || hidden) return
+    setNow(Date.now())
+    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    return () => window.clearInterval(timer)
+  }, [current?.status, current?.placed_at, hidden])
 
   return (
     <section
@@ -398,14 +460,14 @@ export function OrderTracker({
                   <strong>{formatRupees(current.cart.total_paise)}</strong>
                 </p>
                 {current.status === 'PLACED' && (
-                  <button
+                  <><p className="muted-copy">{cancelSeconds > 0 ? `Cancel available for about ${cancelSeconds}s` : 'Cancellation window may have ended. Status is checked by the server.'}</p><button
                     type="button"
                     className="btn-danger-outline"
                     disabled={cancelling}
                     onClick={() => void cancelOrder(current.order_id)}
                   >
                     {cancelling ? 'Cancelling…' : 'Cancel simulated order'}
-                  </button>
+                  </button></>
                 )}
               </div>
             </div>

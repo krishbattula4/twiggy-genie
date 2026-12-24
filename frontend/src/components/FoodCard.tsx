@@ -64,7 +64,7 @@ export function FoodCard({
   const ratingValue = isMenuView ? dish.rating : restaurant.rating
   const ratingLabel = `${isMenuView ? "Dish" : "Restaurant"} rating ${ratingValue ?? "unavailable"}`
   const heading = isMenuView ? dish.name : restaurant.name
-  const subtitle = isMenuView ? dish.id : `${restaurant.cuisine} · ${restaurant.id}`
+  const subtitle = isMenuView ? restaurant.name : restaurant.cuisine
 
   if (compact) {
     return (
@@ -152,7 +152,7 @@ export function FoodCard({
         <div className="food-card-meta">
           {!isMenuView && (
             <span className="dish-preview">
-              {dish.name} <span className="muted-code">({dish.id})</span>
+              {dish.name}
             </span>
           )}
           <SpiceMeter level={dish.spice_level} />

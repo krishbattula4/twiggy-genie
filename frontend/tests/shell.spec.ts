@@ -25,8 +25,12 @@ test('system theme, keyboard access and saved choice', async ({ page }) => {
 
 test('mobile recovery from API failure', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 740 })
-  await page.route('**/api/health', r => r.fulfill({ status: 503 }))
+  let release!: () => void
+  const checking = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/health', async r => { await checking; await r.fulfill({ status: 503 }) })
   await page.goto('/')
+  await expect(page.locator('.health-dot')).toHaveClass(/is-checking/)
+  release()
   await expect(page.getByRole('status')).toHaveText('API process unavailable')
   await page.route('**/api/health', r => r.fulfill({ json: { status: 'ok' } }))
   await page.getByRole('button', { name: 'Retry' }).click()

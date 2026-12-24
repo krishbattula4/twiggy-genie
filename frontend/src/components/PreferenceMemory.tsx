@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ShieldAlert, Sparkles, Trash2 } from 'lucide-react'
 import {
   account,
+  type Cart,
   type Dish,
   type OrderReceipt,
   type Page,
@@ -38,14 +39,14 @@ export function PreferenceMemory({
   hidden = false,
   profile,
   orders,
-  cartVersion,
+  cart,
   onAddDish,
 }: {
   token: string
   hidden?: boolean
   profile: Profile
   orders: OrderReceipt[]
-  cartVersion?: number
+  cart?: Cart
   onAddDish: (dishId: string) => void
 }) {
   const [enabled, setEnabled] = useState(false)
@@ -55,8 +56,10 @@ export function PreferenceMemory({
   const [error, setError] = useState('')
 
   const persist = useCallback((nextEnabled: boolean, nextCleared: string | null) => {
+    generation.current += 1
     setEnabled(nextEnabled)
     setClearedAt(nextCleared)
+    setLoading(false)
     clearStoredMemoryPreference()
   }, [])
 
@@ -74,6 +77,7 @@ export function PreferenceMemory({
     setError('')
     try {
       const relevant = orders.filter(order => {
+        if (order.status !== 'DELIVERED') return false
         if (!clearedAt) return true
         return Date.parse(order.placed_at) > Date.parse(clearedAt)
       })
@@ -156,6 +160,13 @@ export function PreferenceMemory({
         if (profile.budget != null && match.dish.price > profile.budget) {
           return { ...item, status: 'blocked', reason: `Above saved budget (₹${profile.budget}).`, price: match.dish.price }
         }
+        if (cart?.restaurant && cart.restaurant.id !== rest.id) {
+          return { ...item, status: 'blocked', reason: 'Clear the current restaurant cart before switching restaurants.', price: match.dish.price }
+        }
+        const cap = cart?.constraints ? cart.constraints.max_total_paise : (profile.budget == null ? null : profile.budget * 100)
+        if (cap != null && (cart?.total_paise ?? 0) + match.dish.price * 100 > cap) {
+          return { ...item, status: 'blocked', reason: 'Would exceed the effective cart budget.', price: match.dish.price }
+        }
         if (!match.orderable) {
           return { ...item, status: 'blocked', reason: 'Currently not orderable with active constraints.', price: match.dish.price }
         }
@@ -174,7 +185,7 @@ export function PreferenceMemory({
     } finally {
       if (generation.current === requestGeneration) setLoading(false)
     }
-  }, [enabled, orders, clearedAt, token, profile])
+  }, [enabled, orders, clearedAt, token, profile, cart])
 
   useEffect(() => {
     void revalidate()
@@ -187,7 +198,7 @@ export function PreferenceMemory({
         <div>
           <h1 className="view-title">Preference memory</h1>
           <p className="muted-copy">
-            Opt-in suggestions from your actual past orders. Personal details never leave for Gemini.
+            Opt-in suggestions from delivered simulated orders. Personal details stay within Twiggy.
           </p>
         </div>
         <div className="memory-controls">
@@ -230,7 +241,7 @@ export function PreferenceMemory({
           </span>
           <h3>Private reorder suggestions</h3>
           <p className="muted-copy">
-            Memory suggestions are off. Enable to compute revalidated reorder ideas strictly from your owned order history — zero personal data is sent to Gemini.
+            Memory suggestions are off. Enable to compute revalidated reorder ideas from your owned order history. No personal data is sent to external AI providers.
           </p>
         </div>
       )}
@@ -264,7 +275,7 @@ export function PreferenceMemory({
                   {item.price != null && <span className="tabular">₹{item.price.toLocaleString('en-IN')}</span>}
                 </div>
                 <p className="muted-copy">
-                  {item.restaurantName} · {item.dishId} · Ordered {item.count}×
+                  {item.restaurantName} · Ordered {item.count}×
                 </p>
                 <p className="memory-check">
                   {item.status === 'eligible' ? (
@@ -279,10 +290,10 @@ export function PreferenceMemory({
                 <button
                   type="button"
                   className="btn-soft"
-                  disabled={cartVersion === undefined}
+                  disabled={!cart}
                   onClick={() => onAddDish(item.dishId)}
                 >
-                  Add {item.dishId}
+                  Add {item.dishName}
                 </button>
               )}
             </li>

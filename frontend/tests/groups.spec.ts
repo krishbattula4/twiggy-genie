@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
 import { expect, test } from '@playwright/test'
 
 test('group owner creates basket and shares then revokes an invitation', async ({ page }) => {
@@ -20,13 +22,52 @@ test('group owner creates basket and shares then revokes an invitation', async (
   const panel = page.getByRole('region', { name: 'Group ordering' })
   await panel.getByRole('button', { name: 'Create group', exact: true }).click()
   await expect(panel).toContainText('OPEN')
-  await panel.getByLabel('Catalog dish ID').fill('D9001')
+  await panel.getByLabel('Search group catalog').fill('Garden')
+  await panel.getByRole('button', { name: 'Search dishes' }).click()
+  await panel.getByRole('button', { name: 'Choose Garden', exact: true }).first().click()
   await panel.getByRole('button', { name: 'Update my items' }).click()
-  await expect(panel).toContainText('D9001 × 1')
+  await expect(panel).toContainText('Garden × 1')
   // Regular accounts must choose an actual destination through Account before preview.
   await expect(panel.getByRole('button', { name: 'Lock and review group' })).toBeVisible()
   await panel.getByRole('button', { name: 'Create invitation', exact: true }).click()
   await expect(panel.getByLabel('Copy this invitation once')).toHaveValue(/#group=/)
+  const invite = await panel.getByLabel('Copy this invitation once').inputValue()
+  const guestContext = await page.context().browser()!.newContext()
+  try {
+    const guest = await guestContext.newPage()
+    const guestEmail = randomUUID() + '@example.org'
+    await guest.goto(invite)
+    await guest.getByRole('button', { name: 'Create account', exact: true }).click()
+    await guest.getByLabel('Email').fill(guestEmail)
+    await guest.getByLabel('Password').fill(password)
+    await guest.getByLabel('City').selectOption('Pune')
+    await guest.getByLabel('Diet').selectOption('veg')
+    await guest.getByRole('button', { name: 'Create account', exact: true }).click()
+    await expect(guest.getByRole('alert')).toContainText('Account created')
+    await guest.getByLabel('Email').fill(guestEmail)
+    await guest.getByLabel('Password').fill(password)
+    await guest.getByRole('button', { name: 'Sign in', exact: true }).click()
+    const guestPanel = guest.getByRole('region', { name: 'Group ordering' })
+    await guestPanel.getByRole('button', { name: 'Join group', exact: true }).click()
+    await expect(guestPanel.getByText(/Guest 1 \(you\)/)).toBeVisible()
+    await expect(guestPanel.getByRole('button', { name: 'Lock and review group' })).toHaveCount(0)
+    await panel.getByRole('button', { name: 'Refresh group', exact: true }).click()
+    await expect(panel.getByText('Guest 1', { exact: true })).toBeVisible()
+  } finally { await guestContext.close() }
   await panel.getByRole('button', { name: 'Revoke invitation' }).click()
   await expect(panel.getByLabel('Copy this invitation once')).toHaveCount(0)
+  const screenshots = path.resolve('..', '.cache', 'p12-screenshots')
+  mkdirSync(screenshots, { recursive: true })
+  await panel.screenshot({ path: path.join(screenshots, 'desktop-populated-group.png'), animations: 'disabled' })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByLabel('Theme').selectOption('dark')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  await panel.screenshot({ path: path.join(screenshots, 'mobile-dark-populated-group.png'), animations: 'disabled' })
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.getByRole('button', { name: 'Use simulated Pune destination' }).click()
+  await expect(page.getByText('Simulated destination', { exact: true })).toBeVisible()
+  await panel.getByRole('button', { name: 'Lock and review group' }).click()
+  await expect(panel.getByRole('button', { name: 'Confirm simulated group order' })).toBeVisible()
+  await panel.getByRole('button', { name: 'Confirm simulated group order' }).click()
+  await expect(panel.getByText('Simulated group order placed. Track it from Orders.')).toBeVisible()
 })

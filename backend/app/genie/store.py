@@ -101,7 +101,7 @@ def public(review):
         return {"quote": review["quote"], "stage": review["stage"], "action": review["action"]}
 
 
-def conversation(engine, owner, turn=None, reset=False):
+def conversation(engine, owner, turn=None, reset=False, record=None):
     with Session(engine, expire_on_commit=False) as db, db.begin():
         db.execute(insert(Conversation).values(user_id=owner).on_conflict_do_nothing())
         row = db.scalar(select(Conversation).filter_by(user_id=owner).with_for_update())
@@ -119,6 +119,7 @@ def conversation(engine, owner, turn=None, reset=False):
                 review=public(row.review),
                 cards=row.memory.get("cards", []),
                 order=row.memory.get("order"),
+                active_budget_paise=row.memory.get("limits", {}).get("max_total_paise"),
             )
         if busy or row.id != turn.session or row.revision != turn.revision:
             raise Busy
@@ -130,6 +131,8 @@ def conversation(engine, owner, turn=None, reset=False):
         db.add(GenieRequest(session_id=row.id, request_id=turn.request_id))
         row.revision += 1
         row.busy_until = now + timedelta(seconds=60)
+        if record is not None:
+            row.history = row.history[-19:] + [dict(record, pending=True)]
         # Burn the old action before any network I/O, including on process death.
         previous, row.review = row.review, None
         return row.memory, previous
@@ -145,7 +148,8 @@ def finish(engine, owner, turn, memory, review, record):
         if row:
             row.busy_until = None
             row.memory, row.review = memory, review
-            row.history = row.history[-19:] + [record]
+            history = [h for h in row.history if h.get("request_id") != record["request_id"]]
+            row.history = history[-19:] + [record]
 
 
 def reserve(

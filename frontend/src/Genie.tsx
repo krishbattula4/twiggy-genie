@@ -19,6 +19,7 @@ import {
   formatEta,
   formatRupees,
   type Cart,
+  type OrderReceipt,
   type Page,
   type Preview,
   type TraceEntry,
@@ -26,12 +27,16 @@ import {
 import { FoodCard } from './components/FoodCard'
 import { GenieMascot } from './components/GenieMascot'
 import { VoiceControls } from './components/VoiceControls'
+import { ConfirmDialog } from './components/ConfirmDialog'
+import type { TrackingStatus } from './components/OrderTracker'
 
 export type HistoryRecord = {
   request_id: string
   at?: string
   replies: string[]
   intent: string
+  user_text?: string | null
+  pending?: boolean
   error?: string
   tools: TraceEntry[]
 }
@@ -44,12 +49,12 @@ type State = {
   cloudflare_offer?: boolean
   cloudflare_consented?: boolean
   busy: boolean
+  active_budget_paise?: number | null
   history: HistoryRecord[]
   cards: Page['matches']
   review?: Review
   order?: string
 }
-type Receipt = { order_id: string; status: string; cart: Cart }
 type Update = TraceEntry & {
   type: string
   seq: number
@@ -59,7 +64,7 @@ type Update = TraceEntry & {
   cart: Cart
   text: string
   message: string
-  receipt: Receipt
+  receipt: OrderReceipt
 }
 
 const PROMPTS = [
@@ -90,6 +95,8 @@ export function Genie({
   token,
   onCart,
   cart,
+  orders = [],
+  tracking,
   contextVersion,
   hidden = false,
   headerControls,
@@ -97,26 +104,34 @@ export function Genie({
   onTraceUpdate,
   onHistoryChange,
   onOrderEvent,
+  onChatOrderChange,
+  onRefreshTracking,
 }: {
   token: string
   onCart: (value: Cart) => void
   contextVersion?: string
   cart?: Cart
+  orders?: OrderReceipt[]
+  tracking?: TrackingStatus
   hidden?: boolean
   headerControls?: ReactNode
   onInspectTrace?: () => void
   onTraceUpdate?: (entries: TraceEntry[], live: boolean) => void
   onHistoryChange?: (items: HistoryRecord[], ai: boolean) => void
   onOrderEvent?: (orderId: string, status?: string) => void
+  onChatOrderChange?: (orderId?: string) => void
+  onRefreshTracking?: () => void
 }) {
   const [data, setData] = useState<State>()
   const [input, setInput] = useState('')
   const [now, setNow] = useState(Date.now())
   const [voiceStatus, setVoiceStatus] = useState('')
+  const [deleteOpen, setDeleteOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [events, setEvents] = useState<string[]>([])
-  const [receipt, setReceipt] = useState<Receipt>()
+  const [pending, setPending] = useState<{ id: string; text: string; unrecorded?: boolean }>()
+  const [receipt, setReceipt] = useState<OrderReceipt>()
   const stop = useRef<AbortController | null>(null)
   const transcript = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -125,6 +140,16 @@ export function Genie({
   traceCallbackRef.current = onTraceUpdate
   const historyCallbackRef = useRef(onHistoryChange)
   historyCallbackRef.current = onHistoryChange
+
+  const chatOrderId = receipt?.order_id ?? data?.order
+  const trackedOrder = orders.find(item => item.order_id === chatOrderId)
+  const liveReceipt = trackedOrder && (!receipt || trackedOrder.events.length >= receipt.events.length)
+    ? trackedOrder : receipt
+  const currentTracking = tracking?.orderId === chatOrderId ? tracking : undefined
+  const terminal = liveReceipt?.status === 'DELIVERED' || liveReceipt?.status === 'CANCELLED'
+  const placed = liveReceipt?.status === 'PLACED'
+
+  useEffect(() => { onChatOrderChange?.(chatOrderId) }, [chatOrderId, onChatOrderChange])
 
   const load = () => account<State>('/genie', 'GET', token)
 
@@ -181,7 +206,7 @@ export function Genie({
   useEffect(() => {
     const box = transcript.current
     if (box) box.scrollTop = box.scrollHeight
-  }, [data, events, receipt, reviewVisibleKey(data?.review, data?.cards?.length)])
+  }, [data, events, pending, receipt, reviewVisibleKey(data?.review, data?.cards?.length)])
 
   function reviewVisibleKey(rev?: Review, cardsCount = 0) {
     return `${rev?.stage ?? 0}-${cardsCount}`
@@ -198,6 +223,7 @@ export function Genie({
       setData(await load())
       onCart(await account<Cart>('/cart', 'GET', token))
       setEvents([])
+      setPending(undefined)
       if (clear) traceCallbackRef.current?.([], false)
     } catch {
       setError('Unable to sync. Refresh or sign in again.')
@@ -212,10 +238,34 @@ export function Genie({
 
   const review = data?.review
   useEffect(() => {
-    if (!review) return
+    if (!data?.busy || busy) return
+    let active = true
+    const timer = window.setTimeout(async () => {
+      try {
+        const fresh = await account<State>('/genie', 'GET', token)
+        if (!active) return
+        if (!fresh.busy) {
+          const current = await account<Cart>('/cart', 'GET', token)
+          if (!active) return
+          setPending(current => current && !fresh.history.some(item => item.request_id === current.id) ? { ...current, unrecorded: true } : undefined)
+          setEvents([])
+          onCart(current)
+          setError('Conversation and cart synced. Check orders before resubmitting an interrupted request.')
+        }
+        setData(fresh)
+      } catch {
+        if (active) setError('Unable to refresh the turn. Use Refresh conversation.')
+      }
+    }, 2000)
+    return () => { active = false; window.clearTimeout(timer) }
+    // A saved busy state is polled until its bounded server lease expires.
+  }, [data, busy, token])
+  useEffect(() => {
+    if (!review && !placed) return
+    setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
-  }, [review])
+  }, [review, placed])
   const valid =
     review &&
     review.quote.cart.cart_id === cart?.cart_id &&
@@ -223,7 +273,7 @@ export function Genie({
     Date.parse(review.quote.expires_at) > now
 
   async function send(text: string) {
-    if (!data || busy || !text.trim() || stop.current) return
+    if (!data || data.busy || busy || !text.trim() || stop.current) return
     setInput('')
     setBusy(true)
     setError('')
@@ -234,6 +284,7 @@ export function Genie({
     const controller = new AbortController()
     stop.current = controller
     const id = crypto.randomUUID()
+    setPending({ id, text })
     const turnAt = new Date().toISOString()
     try {
       const response = await fetch(endpoint('/genie/turn'), {
@@ -292,7 +343,7 @@ export function Genie({
           }
           if (e.type === 'tool_finished' || e.type === 'tool_failed') {
             setEvents(old => [...old, `${e.name} · ${e.outcome} · ${e.ms} ms`])
-            const runningIdx = liveTraces.findIndex(item => item.running)
+            const runningIdx = liveTraces.findIndex(item => item.running && item.name === e.name)
             const startedMs = startMap.get(e.name) ?? (e.elapsed_ms != null ? Math.max(0, e.elapsed_ms - e.ms) : undefined)
             const finished: TraceEntry = {
               name: e.name,
@@ -323,6 +374,7 @@ export function Genie({
       if (!completed) throw new Error()
       const fresh = await load()
       setData(fresh)
+      setPending(undefined)
       setEvents([])
       const fallbackTurn = [...fresh.history].reverse().find(h => h.tools.length)
       const fallbackTools = fallbackTurn
@@ -330,8 +382,10 @@ export function Genie({
         : []
       traceCallbackRef.current?.(liveTraces.length ? liveTraces : fallbackTools, false)
     } catch {
-      setData(undefined)
-      setError('Stream interrupted. Refresh conversation and check orders before retrying.')
+      // Keep existing history and the submitted text visible until recovery.
+      setData(current => current ? { ...current, busy: true } : current)
+      setEvents([])
+      setError(controller.signal.aborted ? 'Stopped waiting for this turn. Checking conversation, cart and orders before retrying.' : 'Stream interrupted. Checking conversation, cart and orders before retrying.')
       traceCallbackRef.current?.(liveTraces, false)
     } finally {
       stop.current = null
@@ -347,11 +401,6 @@ export function Genie({
     }
     return undefined
   })()
-
-  const formatIntent = (intent: string) => {
-    const clean = intent.replaceAll('_', ' ').trim()
-    return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : 'Request'
-  }
 
   return (
     <section
@@ -388,11 +437,7 @@ export function Genie({
               <button
                 type="button"
                 className="icon-btn icon-btn-sm"
-                onClick={() => {
-                  if (window.confirm('Delete this chat and its pending review? Your cart stays.')) {
-                    void recover(true)
-                  }
-                }}
+                onClick={() => setDeleteOpen(true)}
                 aria-label="Delete chat"
                 title="Delete chat"
               >
@@ -407,19 +452,21 @@ export function Genie({
           </div>
         )}
       </div>
+      {deleteOpen && !hidden && <ConfirmDialog title="Delete chat" message="Delete this chat and its pending review? Your cart stays." confirmLabel="Delete chat" onCancel={() => setDeleteOpen(false)} onConfirm={() => { setDeleteOpen(false); void recover(true) }} />}
 
       <div className="conversation" ref={transcript} aria-live="polite">
         <div className="conversation-inner">
           {(data?.cloudflare_offer || data?.cloudflare_consented) && (
-            <section aria-label="Optional Cloudflare AI" className="review-card">
+            <section aria-label="Optional Cloudflare AI" className="consent-card">
+              <h2 className="sub-heading">Optional Cloudflare AI</h2>
               <p>For this login, Genie can send selected ordering words and tool choices to Cloudflare Workers AI for a suggestion. Your full message, cart, account details and approvals stay here. You can withdraw consent for future turns at any time.</p>
-              <p>Cloudflare may screen requests for abuse and retain operational metrics. By enabling AI, you agree to use it for lawful simulated ordering and follow Cloudflare’s <a href="https://www.cloudflare.com/service-specific-terms-other-terms/#cloudflare-ai-services-acceptable-use-policy">AI acceptable-use and transparency requirements</a>. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/">Data handling</a></p>
+              <p>Cloudflare may screen requests for abuse and retain operational metrics. By enabling AI, you agree to use it for lawful simulated ordering and follow Cloudflare’s <a href="https://www.cloudflare.com/service-specific-terms-other-terms/#cloudflare-ai-services-acceptable-use-policy" target="_blank" rel="noopener noreferrer">AI acceptable-use and transparency requirements ↗</a>. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" target="_blank" rel="noopener noreferrer">Data handling ↗</a></p>
               <button type="button" className="btn-soft" disabled={busy} onClick={() => void changeConsent()}>
                 {data.cloudflare_consented ? 'Withdraw Cloudflare consent' : 'Allow Cloudflare AI for this login'}
               </button>
             </section>
           )}
-          {!data?.history.length && !events.length && (
+          {!data?.history.length && !events.length && !pending && (
             <div className="chat-welcome">
               <GenieMascot size={68} mood="happy" framed />
               <p className="chat-welcome-eyebrow">You crave. Genie takes care.</p>
@@ -451,16 +498,16 @@ export function Genie({
           )}
 
           {data?.history.map(item => (
-            <article key={item.request_id} className="chat-turn">
+            <article key={item.request_id} id={`turn-${item.request_id}`} tabIndex={-1} className="chat-turn">
               <div className="bubble-user-row">
-                <span className="bubble bubble-user">{formatIntent(item.intent)}</span>
+                <span className="bubble bubble-user">{item.user_text ?? (item.user_text === null ? 'Message omitted for privacy' : 'Earlier message not retained')}</span>
               </div>
               <div className="bubble-genie">
                 <span className="bubble-avatar" aria-hidden="true">
                   <GenieMascot size={22} />
                 </span>
                 <div className="bubble-content">
-                  <p className="bubble-text">{item.replies.slice(1).join(' ') || item.error || 'Completed.'}</p>
+                  <p className="bubble-text">{item.replies.slice(1).join(' ') || item.error || (item.pending ? data.busy && data.history.at(-1)?.request_id === item.request_id ? 'Awaiting reply…' : 'Reply was not recorded.' : 'Completed.')}</p>
                   {item.tools.length > 0 && (
                     <div className="bubble-tools">
                       {item.tools.map((call, i) => (
@@ -487,8 +534,12 @@ export function Genie({
             </article>
           ))}
 
+          {pending && !data?.history.some(item => item.request_id === pending.id) && (
+            <div className="bubble-user-row"><span className="bubble bubble-user">{pending.text}{pending.unrecorded && <small className="muted-copy"> · Submission was not recorded</small>}</span></div>
+          )}
+
           {events.length > 0 && (
-            <div className="chat-streaming" aria-live="polite">
+            <div className="chat-streaming">
               <span className="stream-dot" aria-hidden="true" />
               <div className="stream-lines">
                 {events.map((value, i) => (
@@ -502,6 +553,7 @@ export function Genie({
             <div className="choices-block">
               <h2 className="sub-heading">Recommended options</h2>
               <p className="muted-copy">Generated representative images may differ from the actual dish or serving.</p>
+              <p className="muted-copy">Recommendations show estimates at the time of the search. Current ETA is checked in your cart.</p>
               <div className="choices">
                 {data.cards.map(({ restaurant, dish, orderable, eta }, i) => (
                   <FoodCard
@@ -538,28 +590,32 @@ export function Genie({
             </div>
           )}
 
-          {receipt && (
-            <article className={`receipt-card ${receipt.status === 'CANCELLED' ? 'is-cancelled' : ''}`}>
+          {liveReceipt && (
+            <article aria-label="Live simulated order" className={`receipt-card ${liveReceipt.status === 'CANCELLED' ? 'is-cancelled' : ''}`}>
               <div className="section-head">
                 <h2 className="panel-heading">
-                  {receipt.status === 'CANCELLED' ? <Ban aria-hidden size={18} /> : <CheckCircle2 aria-hidden size={18} />}
-                  <span>Simulation · {receipt.status}</span>
+                  {liveReceipt.status === 'CANCELLED' ? <Ban aria-hidden size={18} /> : <CheckCircle2 aria-hidden size={18} />}
+                  <span>Simulation · {liveReceipt.status.replaceAll('_', ' ')}</span>
                 </h2>
-                <span className="muted-code">{receipt.order_id.slice(0, 8)}</span>
+                <span className="muted-code">{liveReceipt.order_id.slice(0, 8)}</span>
               </div>
-              <Summary cart={receipt.cart} />
+              <Summary cart={liveReceipt.cart} />
+              {!terminal && <p className="muted-copy">{currentTracking?.state === 'live' ? 'Live tracking connected' : currentTracking?.state === 'error' ? currentTracking.error || 'Live tracking disconnected.' : currentTracking?.state === 'reconnecting' ? 'Reconnecting to live tracking…' : 'Connecting to live tracking…'}</p>}
+              {!terminal && currentTracking?.state === 'error' && <button type="button" className="btn-soft btn-compact" onClick={onRefreshTracking}>Refresh tracking</button>}
             </article>
           )}
+          {chatOrderId && !liveReceipt && <p className="muted-copy">{currentTracking?.state === 'error' ? currentTracking.error : 'Loading your simulated order status…'}</p>}
 
-          {data?.order && (
+          {chatOrderId && (
             <div className="order-quick-actions">
-              <button type="button" className="btn-soft btn-compact" disabled={busy} onClick={() => send('track ' + data.order)}>
+              <button type="button" className="btn-soft btn-compact" disabled={busy || data?.busy} onClick={() => send('track ' + chatOrderId)}>
                 <Truck aria-hidden size={14} />
                 <span>Track order</span>
               </button>
-              <button type="button" className="btn-danger-outline btn-compact" disabled={busy} onClick={() => send('cancel ' + data.order)}>
+              <button type="button" className="btn-danger-outline btn-compact" disabled={busy || data?.busy || liveReceipt?.status !== 'PLACED'} onClick={() => send('cancel ' + chatOrderId)}>
                 Cancel order
               </button>
+              {placed && <span className="muted-copy">{Math.max(0, Math.ceil((Date.parse(liveReceipt.placed_at) + 15000 - now) / 1000))}s estimated cancel window</span>}
             </div>
           )}
 
@@ -600,6 +656,7 @@ export function Genie({
 
       <div className="composer-dock">
         <div className="composer-inner">
+          {data?.active_budget_paise != null && <p className="muted-copy tabular">Genie request limit {formatRupees(data.active_budget_paise)} · saved profile and cart limits also apply.</p>}
           {error && (
             <p className="inline-alert" role="alert">
               <AlertCircle aria-hidden size={15} />
@@ -616,7 +673,7 @@ export function Genie({
                 value={input}
                 onChange={e => setInput(e.target.value)}
                 aria-label="Message Genie"
-                placeholder="Ask Genie for dishes, changes or preview…"
+                placeholder="Ask Genie…"
                 maxLength={350}
                 autoComplete="off"
                 required

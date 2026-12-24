@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
   AlertCircle,
@@ -32,8 +32,10 @@ import {
 } from './api'
 import type { Session } from './Account'
 import { Drawer } from './components/Drawer'
+import { DestinationForm, type DestinationPin } from './components/DestinationForm'
 import { FoodCard } from './components/FoodCard'
-import { OrderTracker } from './components/OrderTracker'
+import { FoodPhoto } from './components/FoodPhoto'
+import { OrderTracker, type TrackingStatus } from './components/OrderTracker'
 import { PreferenceMemory } from './components/PreferenceMemory'
 import { CartSkeleton, CatalogSkeleton } from './components/Skeletons'
 import { TracePanel } from './components/TracePanel'
@@ -49,6 +51,12 @@ function isDesktopViewport() {
   return typeof window !== 'undefined' && window.matchMedia('(min-width: 68rem)').matches
 }
 
+function viewFromHash(): ViewId {
+  const hash = window.location.hash.slice(1)
+  if (hash.startsWith('group=')) return 'account'
+  return hash === 'catalog' || hash === 'orders' || hash === 'memory' || hash === 'account' ? hash : 'chat'
+}
+
 function warning(error: unknown) {
   if (error instanceof AccountError) {
     return error.status === 401 ? 'Sign in again to continue.' : error.message
@@ -56,18 +64,31 @@ function warning(error: unknown) {
   return 'Connection interrupted. Refresh your cart before retrying.'
 }
 
-function BudgetMeter({ totalPaise, budgetRupees }: { totalPaise: number; budgetRupees: number | null }) {
-  if (budgetRupees == null) {
+const BLOCKER_TEXT: Record<string, string> = {
+  cart_changed: 'Refresh the cart before previewing the order.',
+  destination_missing: 'Choose a saved destination or the simulated city destination.',
+  eta_unknown: 'Choose a destination within the catalog coverage.',
+  over_budget: 'Reduce the quantity or choose a lower-priced dish to meet the effective budget.',
+  too_late: 'Choose a closer restaurant or revise your requested delivery limit with Genie.',
+  closed: 'Remove items from the closed restaurant and choose an open restaurant.',
+  city_conflict: 'Choose a restaurant and destination in your profile city.',
+  diet_conflict: 'Remove dishes that conflict with your diet.',
+  allergen_conflict: 'Remove dishes listing an excluded allergen.',
+  allergen_unknown: 'Clarify unrecognized allergens in your account preferences.',
+  metadata_unknown: 'Remove dishes with incomplete allergen metadata.',
+}
+
+function BudgetMeter({ totalPaise, capPaise, profileBudget }: { totalPaise: number; capPaise: number | null; profileBudget: number | null }) {
+  if (capPaise == null) {
     return (
       <div className="budget-box">
         <span className="budget-label">
           <Wallet aria-hidden size={14} />
-          <span>No default budget saved</span>
+          <span>No effective cart budget limit</span>
         </span>
       </div>
     )
   }
-  const capPaise = budgetRupees * 100
   const ratio = capPaise > 0 ? totalPaise / capPaise : 0
   const pct = Math.min(100, Math.round(ratio * 100))
   const state = ratio > 1 ? 'over' : ratio >= 0.85 ? 'near' : 'ok'
@@ -77,10 +98,10 @@ function BudgetMeter({ totalPaise, budgetRupees }: { totalPaise: number; budgetR
       <div className="budget-row">
         <span className="budget-label">
           <Wallet aria-hidden size={14} />
-          <span>Budget</span>
+          <span>Effective cart budget</span>
         </span>
         <span className="tabular budget-numbers">
-          {formatRupees(totalPaise)} / ₹{budgetRupees.toLocaleString('en-IN')}
+          {formatRupees(totalPaise)} / {formatRupees(capPaise)}
         </span>
       </div>
       <div
@@ -88,8 +109,8 @@ function BudgetMeter({ totalPaise, budgetRupees }: { totalPaise: number; budgetR
         role="progressbar"
         aria-label="Cart budget usage"
         aria-valuemin={0}
-        aria-valuemax={budgetRupees}
-        aria-valuenow={Math.min(budgetRupees, Math.round(totalPaise / 100))}
+        aria-valuemax={capPaise}
+        aria-valuenow={Math.min(capPaise, totalPaise)}
       >
         <span style={{ width: `${pct}%` }} />
       </div>
@@ -100,6 +121,7 @@ function BudgetMeter({ totalPaise, budgetRupees }: { totalPaise: number; budgetR
             ? `${formatRupees(remainingPaise)} remaining (near limit)`
             : `${formatRupees(remainingPaise)} remaining`}
       </p>
+      {profileBudget != null && profileBudget * 100 !== capPaise && <p className="muted-copy">Saved profile budget {formatRupees(profileBudget * 100)}</p>}
     </div>
   )
 }
@@ -167,10 +189,14 @@ function SidebarNav({
                 <button
                   type="button"
                   className="history-item"
-                  onClick={() => onNavigate('chat')}
+                  onClick={() => {
+                    const turn = document.getElementById(`turn-${item.request_id}`)
+                    turn?.scrollIntoView({ block: 'start', behavior: 'auto' })
+                    turn?.focus({ preventScroll: true })
+                  }}
                 >
                   <div className="history-item-top">
-                    <strong className="history-intent">{item.intent}</strong>
+                    <strong className="history-intent">{item.user_text ?? (item.user_text === null ? 'Message omitted for privacy' : 'Earlier message not retained')}</strong>
                     {item.tools.length > 0 && (
                       <span className="muted-code">{item.tools.length}</span>
                     )}
@@ -207,16 +233,29 @@ export function Shop({
   addressRefresh?: number
 }) {
   const { token, profile } = session
-  const [activeView, setActiveView] = useState<ViewId>('chat')
+  const [activeView, setActiveView] = useState<ViewId>(viewFromHash)
+  const [desktop, setDesktop] = useState(isDesktopViewport)
+  const centerRef = useRef<HTMLDivElement>(null)
   const [page, setPage] = useState<Page>()
   const [cart, setCart] = useState<Cart>()
   const [addresses, setAddresses] = useState<Address[]>([])
   const [quote, setQuote] = useState<Preview>()
   const [addingDestination, setAddingDestination] = useState(false)
   const [query, setQuery] = useState('')
+  const [availability, setAvailability] = useState<'all' | 'open' | 'closed'>('open')
+  const availabilityRef = useRef(availability)
+  const workRef = useRef(false)
+  const [timeLabel, setTimeLabel] = useState('')
+  const [closingNotes, setClosingNotes] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
+  const [addressError, setAddressError] = useState('')
   const [busy, setBusy] = useState(false)
   const [initialLoading, setInitialLoading] = useState(true)
+  const [cartLoading, setCartLoading] = useState(true)
+  const [cartLoadFailed, setCartLoadFailed] = useState(false)
+  const cartGeneration = useRef(0)
+  const [catalogLoading, setCatalogLoading] = useState(true)
+  const [catalogError, setCatalogError] = useState('')
   const [reload, setReload] = useState(0)
   const [traceEntries, setTraceEntries] = useState<TraceEntry[]>([])
   const [traceLive, setTraceLive] = useState(false)
@@ -225,6 +264,8 @@ export function Shop({
   const [orders, setOrders] = useState<OrderReceipt[]>([])
   const [ordersRefresh, setOrdersRefresh] = useState(0)
   const [activeOrderId, setActiveOrderId] = useState<string | undefined>()
+  const [chatOrderId, setChatOrderId] = useState<string | undefined>()
+  const [tracking, setTracking] = useState<TrackingStatus>()
 
   // Independently collapsible right panels on desktop & separate drawers on mobile
   const [cartOpen, setCartOpen] = useState(false)
@@ -233,34 +274,64 @@ export function Shop({
   const [traceDrawerOpen, setTraceDrawerOpen] = useState(false)
   const prevCartCountRef = useRef<number | null>(null)
 
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 68rem)')
+    function changed() {
+      setDesktop(media.matches)
+      setCartDrawerOpen(false)
+      setTraceDrawerOpen(false)
+    }
+    media.addEventListener('change', changed)
+    return () => media.removeEventListener('change', changed)
+  }, [])
+
+  useEffect(() => {
+    function update() {
+      setActiveView(viewFromHash())
+      setCartDrawerOpen(false)
+      setTraceDrawerOpen(false)
+    }
+    window.addEventListener('hashchange', update)
+    window.addEventListener('popstate', update)
+    return () => { window.removeEventListener('hashchange', update); window.removeEventListener('popstate', update) }
+  }, [])
+
+  useEffect(() => {
+    centerRef.current?.scrollTo({ top: 0, behavior: 'auto' })
+    window.scrollTo({ top: 0, behavior: 'auto' })
+  }, [activeView])
+
   const refresh = () => {
-    setQuery('')
+    setCartLoading(true)
     setReload(n => n + 1)
   }
 
   useEffect(() => {
     let active = true
-    setBusy(true)
+    const generation = cartGeneration.current
+    setCartLoading(true)
+    setCartLoadFailed(false)
     setQuote(undefined)
     setError('')
     const load = async () => {
       try {
-        const [current, restaurants, savedAddresses] = await Promise.all([
+        const [current, savedAddresses] = await Promise.all([
           account<Cart>('/cart', 'GET', token),
-          account<Page>('/restaurants', 'GET', token),
-          account<Address[]>('/addresses', 'GET', token).catch(() => [] as Address[]),
+          account<Address[]>('/addresses', 'GET', token).catch(() => null),
         ])
         if (active) {
-          setCart(current)
-          prevCartCountRef.current = current.lines.reduce((sum, line) => sum + line.quantity, 0)
-          setPage(restaurants)
-          setAddresses(savedAddresses)
+          if (generation === cartGeneration.current) {
+            setCart(current)
+            prevCartCountRef.current = current.lines.reduce((sum, line) => sum + line.quantity, 0)
+          }
+          if (savedAddresses) { setAddresses(savedAddresses); setAddressError('') }
+          else setAddressError('Could not load saved destinations. Refresh the cart before choosing a destination.')
         }
       } catch (e) {
-        if (active) setError(warning(e))
+        if (active) { setError(warning(e)); setCartLoadFailed(true) }
       } finally {
         if (active) {
-          setBusy(false)
+          setCartLoading(false)
           setInitialLoading(false)
         }
       }
@@ -269,7 +340,21 @@ export function Shop({
     return () => { active = false }
   }, [token, reload, profile.version, addressRefresh])
 
+  useEffect(() => {
+    let active = true
+    setCatalogLoading(true)
+    setCatalogError('')
+    account<Page>(`/restaurants?availability=${availabilityRef.current}`, 'GET', token).then(restaurants => {
+      if (!active) return
+      setPage(restaurants); setQuery(''); setTimeLabel(''); setClosingNotes({})
+    }).catch(() => { if (active) setCatalogError('Could not load the catalog. Search to try again.') })
+      .finally(() => { if (active) setCatalogLoading(false) })
+    return () => { active = false }
+  }, [token, profile.version])
+
   const run = useCallback(async (work: () => Promise<void>) => {
+    if (workRef.current) return
+    workRef.current = true
     setBusy(true)
     setError('')
     setQuote(undefined)
@@ -278,27 +363,48 @@ export function Shop({
     } catch (e) {
       setError(warning(e))
     } finally {
+      workRef.current = false
       setBusy(false)
     }
   }, [])
 
   function browse(menu?: string, offset = 0, text = '') {
     void run(async () => {
-      const args = new URLSearchParams({ query: text, offset: String(offset) })
+      const args = new URLSearchParams({ query: text, offset: String(offset), availability: availabilityRef.current })
       const path = menu ? '/' + menu + '/menu' : ''
       const data = await account<Page>(`/restaurants${path}?${args}`, 'GET', token)
       setPage(data)
+      setCatalogError('')
       setQuery(text)
+      setTimeLabel('')
+      setClosingNotes({})
+      centerRef.current?.scrollTo({ top: 0, behavior: 'auto' })
+      window.scrollTo({ top: 0, behavior: 'auto' })
+    })
+  }
+
+  function suggestNow() {
+    void run(async () => {
+      const data = await account<{ meal_period: string; local_time_iso: string; recommendations: { match: Page['matches'][number]; closing_soon: boolean; minutes_until_close: number | null }[] }>('/recommendations/now', 'GET', token)
+      setPage({ matches: data.recommendations.map(item => item.match), restaurant: null, next_offset: null })
+      setCatalogError('')
+      availabilityRef.current = 'open'
+      setAvailability('open')
+      setQuery('')
+      setClosingNotes(Object.fromEntries(data.recommendations.filter(item => item.closing_soon).map(item => [item.match.dish.id, item.minutes_until_close == null ? 'Catalog closing soon' : `Catalog closes in ${item.minutes_until_close} min`])))
+      setTimeLabel(`${data.meal_period.replaceAll('_', ' ')} · ${new Date(data.local_time_iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })} IST`)
     })
   }
 
   function applyCartUpdate(nextCart: Cart, autoReveal = false) {
+    cartGeneration.current++
+    setCartLoadFailed(false)
     const nextCount = nextCart.lines.reduce((sum, line) => sum + line.quantity, 0)
     const prevCount = prevCartCountRef.current ?? 0
     prevCartCountRef.current = nextCount
     setCart(current => current?.cart_id === nextCart.cart_id && current.version > nextCart.version ? current : nextCart)
     setQuote(undefined)
-    if (autoReveal && nextCount > prevCount && isDesktopViewport()) {
+    if (autoReveal && nextCount > prevCount && desktop) {
       setCartOpen(true)
     }
   }
@@ -316,25 +422,18 @@ export function Shop({
     })
   }
 
-  function destination(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const data = new FormData(event.currentTarget)
-    const latText = String(data.get('lat') ?? '').trim()
-    const lngText = String(data.get('lng') ?? '').trim()
-    const lat = Number(latText)
-    const lng = Number(lngText)
-    if (!latText || !lngText || !Number.isFinite(lat) || !Number.isFinite(lng)
-        || Math.abs(lat) > 90 || Math.abs(lng) > 180) {
-      setError('Enter valid latitude and longitude for your destination.')
-      return
-    }
+  function destination(pin: DestinationPin) {
     void run(async () => {
-      await account('/addresses', 'POST', token, {
-        city: profile.city,
-        address_text: data.get('address'),
-        lat,
-        lng,
-      })
+      await account('/addresses', 'POST', token, { city: profile.city, ...pin, make_default: true })
+      setAddingDestination(false)
+      onAddressChange?.()
+      refresh()
+    })
+  }
+
+  function simulateDestination() {
+    void run(async () => {
+      await account<Address>('/addresses/simulated', 'POST', token)
       setAddingDestination(false)
       onAddressChange?.()
       refresh()
@@ -354,13 +453,11 @@ export function Shop({
     setCartDrawerOpen(false)
     setTraceDrawerOpen(false)
     setActiveView(view)
-    if (typeof window !== 'undefined') {
-      window.scrollTo({ top: 0, behavior: 'smooth' })
-    }
+    if (view !== activeView) window.history.pushState(null, '', `#${view}`)
   }
 
   function toggleCartPanel() {
-    if (isDesktopViewport()) {
+    if (desktop) {
       setCartOpen(open => !open)
     } else {
       setCartDrawerOpen(true)
@@ -368,7 +465,7 @@ export function Shop({
   }
 
   function toggleTracePanel() {
-    if (isDesktopViewport()) {
+    if (desktop) {
       setTraceOpen(open => !open)
     } else {
       setTraceDrawerOpen(true)
@@ -376,7 +473,7 @@ export function Shop({
   }
 
   function openTraceInspector() {
-    if (isDesktopViewport()) {
+    if (desktop) {
       setTraceOpen(true)
     } else {
       setTraceDrawerOpen(true)
@@ -404,6 +501,11 @@ export function Shop({
   const profileSummary = `${profile.city} · ${profile.diet}${profile.budget ? ' · ₹' + profile.budget : ''}`
   const cityAddresses = addresses.filter(addr => addr.city === profile.city)
   const defaultAddress = cityAddresses.find(addr => addr.is_default)
+  const previewBlockers = cart ? [...new Set([
+    ...cart.blockers,
+    ...(cartLoadFailed ? ['cart_changed'] : []),
+    ...(cart.lines.length > 0 && cart.eta?.total_minutes == null && !cart.blockers.includes('destination_missing') ? ['eta_unknown'] : []),
+  ])] : []
 
   const traceOk = traceEntries.filter(item => !item.running && item.outcome === 'ok').length
   const traceErr = traceEntries.filter(item => !item.running && item.outcome !== 'ok').length
@@ -421,7 +523,7 @@ export function Shop({
   const showDesktopRightRail = showDesktopCart || showDesktopTrace
 
   function renderCartButton(ariaLabel = 'Toggle cart') {
-    const isExpanded = isDesktopViewport() ? cartOpen : cartDrawerOpen
+    const isExpanded = desktop ? cartOpen : cartDrawerOpen
     return (
       <button
         type="button"
@@ -441,7 +543,7 @@ export function Shop({
   }
 
   function renderTraceButton() {
-    const isExpanded = isDesktopViewport() ? traceOpen : traceDrawerOpen
+    const isExpanded = desktop ? traceOpen : traceDrawerOpen
     return (
       <button
         type="button"
@@ -476,7 +578,7 @@ export function Shop({
               type="button"
               className="icon-btn icon-btn-sm"
               onClick={refresh}
-              disabled={busy}
+              disabled={busy || cartLoading}
               aria-label="Refresh cart"
               title="Refresh cart"
             >
@@ -496,7 +598,7 @@ export function Shop({
           </div>
         </div>
 
-        <BudgetMeter totalPaise={cart?.total_paise ?? 0} budgetRupees={profile.budget} />
+        <BudgetMeter totalPaise={cart?.total_paise ?? 0} capPaise={cart?.constraints ? cart.constraints.max_total_paise : profile.budget != null ? profile.budget * 100 : null} profileBudget={profile.budget} />
 
         {error && (
           <p className="inline-alert" aria-live="assertive">
@@ -504,10 +606,12 @@ export function Shop({
             <span>{error}</span>
           </p>
         )}
+        {addressError && <p className="inline-alert" role="alert">{addressError}</p>}
 
         {initialLoading && !cart && <CartSkeleton />}
 
-        <fieldset disabled={busy} className="cart-fieldset">
+        {cartLoading && cart && <p className="muted-copy" role="status">Checking current cart and destination…</p>}
+        <fieldset disabled={busy || cartLoading} className="cart-fieldset">
           {cart?.lines.length === 0 && (
             <div className="empty-state cart-empty">
               <span className="empty-icon empty-icon-sm" aria-hidden="true">
@@ -544,8 +648,9 @@ export function Shop({
           {cart?.lines.map(({ dish, quantity, subtotal_paise, blockers }) => (
             <article key={dish.id} className="cart-line">
               <div className="cart-line-top">
+                <div className="cart-line-photo"><FoodPhoto dishName={dish.name} compact /></div>
                 <div>
-                  <h3 className="cart-line-title">{dish.name} · {dish.id}</h3>
+                  <h3 className="cart-line-title">{dish.name}</h3>
                   <p className="muted-copy tabular">
                     {quantity} × ₹{dish.price} = {formatRupees(subtotal_paise)}
                   </p>
@@ -559,7 +664,7 @@ export function Shop({
                   <button
                     type="button"
                     className="stepper-btn"
-                    aria-label={'Decrease ' + dish.id}
+                    aria-label={'Decrease ' + dish.name}
                     disabled={quantity <= 1}
                     onClick={() => edit('PUT', dish.id, quantity - 1)}
                   >
@@ -569,7 +674,7 @@ export function Shop({
                   <button
                     type="button"
                     className="stepper-btn"
-                    aria-label={'Increase ' + dish.id}
+                    aria-label={'Increase ' + dish.name}
                     disabled={quantity >= 99}
                     onClick={() => edit('PUT', dish.id, quantity + 1)}
                   >
@@ -587,19 +692,22 @@ export function Shop({
             </article>
           ))}
 
-          {cart && cart.lines.length > 0 && (
+          {cart && (
             <div className="cart-footer">
+              {cart.lines.length > 0 && <>
               <div className="cart-total-row">
-                <strong>Total {formatRupees(cart.total_paise)}</strong>
+                  <strong>Total {formatRupees(cart.total_paise)}</strong>
                 <span className="muted-copy tabular">{formatEta(cart.eta)}</span>
               </div>
+              <p className="muted-copy tabular">Items {formatRupees(cart.total_paise - (cart.additional_fees_paise ?? 0))} · Additional fees {formatRupees(cart.additional_fees_paise ?? 0)} (simulated)</p>
+              </>}
 
               {defaultAddress && (
                 <div className="cart-dest-pill">
                   <MapPin aria-hidden size={13} />
                   <div>
                     <strong>{defaultAddress.address_text ?? 'Simulated destination'}</strong>
-                    <span>{defaultAddress.city} · Unverified pin</span>
+                    <span>{defaultAddress.city} · {defaultAddress.source === 'simulated' ? 'City simulation' : 'Unverified pin'}</span>
                   </div>
                   {cityAddresses.length > 1 && (
                     <select
@@ -610,57 +718,39 @@ export function Shop({
                     >
                       {cityAddresses.map(addr => (
                         <option key={addr.id} value={addr.id}>
-                          {addr.address_text ?? addr.city}
+                          {addr.address_text ?? `Simulated ${addr.city} destination`}
                         </option>
                       ))}
                     </select>
                   )}
                 </div>
               )}
+              {!defaultAddress && cityAddresses.length > 0 && <label>Choose saved destination<select value="" onChange={e => selectDefaultDestination(e.target.value)}>
+                <option value="" disabled>Select a saved destination</option>
+                {cityAddresses.map(addr => <option key={addr.id} value={addr.id}>{addr.address_text ?? `Simulated ${addr.city} destination`}</option>)}
+              </select></label>}
 
               {defaultAddress && !addingDestination && (
                 <button type="button" className="btn-soft btn-compact" onClick={() => setAddingDestination(true)}>
                   Add destination
                 </button>
               )}
-              {cart.blockers.length > 0 && (
-                <p className="inline-warn">
-                  Check before preview — {cart.blockers.join(', ').replaceAll('_', ' ')}
-                </p>
-              )}
-              {cart.eta?.destination_type === 'outside_catalog_coverage' && (
-                <p className="inline-warn">Choose or add a destination within {profile.city}'s catalog coverage to preview your order.</p>
+              {previewBlockers.length > 0 && <div className="inline-warn" id={inDrawer ? 'drawer-preview-blockers' : 'rail-preview-blockers'} role="status">
+                <strong>Before preview</strong>
+                <ul>{previewBlockers.map(code => <li key={code}>{BLOCKER_TEXT[code] ?? 'Refresh the cart and check its current restrictions.'}</li>)}</ul>
+              </div>}
+
+              {(!inDrawer || !desktop) &&
+                (!defaultAddress || cart.blockers.includes('destination_missing') || addingDestination) && (
+                <DestinationForm key={profile.city} city={profile.city} onSave={destination} onSimulate={simulateDestination} onCancel={defaultAddress ? () => setAddingDestination(false) : undefined} />
               )}
 
-              {(!inDrawer || !isDesktopViewport()) &&
-                (cart.blockers.includes('destination_missing') || addingDestination) && (
-                <form className="destination-form" onSubmit={destination}>
-                  <p className="muted-copy">
-                    Enter your actual latitude and longitude in {profile.city}. Estimates are simulated and available only within catalog coverage.
-                  </p>
-                  <label>
-                    Destination label
-                    <input name="address" placeholder="e.g. Home, Desk, Studio" required maxLength={300} />
-                  </label>
-                  <div className="coord-grid">
-                    <label>
-                      Latitude
-                      <input name="lat" type="number" min={-90} max={90} step="any" required />
-                    </label>
-                    <label>
-                      Longitude
-                      <input name="lng" type="number" min={-180} max={180} step="any" required />
-                    </label>
-                  </div>
-                  <button type="submit" className="btn-soft">Save destination</button>
-                </form>
-              )}
-
-              <div className="cart-actions">
+              {cart.lines.length > 0 && <div className="cart-actions">
                 <button
                   type="button"
                   className="btn-primary"
-                  disabled={cart.blockers.length > 0 || cart.eta?.total_minutes == null}
+                  disabled={previewBlockers.length > 0}
+                  aria-describedby={previewBlockers.length ? inDrawer ? 'drawer-preview-blockers' : 'rail-preview-blockers' : undefined}
                   onClick={() => run(async () => {
                     const result = await account<Preview>('/orders/preview', 'POST', token,
                       { expected_version: cart.version, idempotency_key: crypto.randomUUID() })
@@ -674,7 +764,7 @@ export function Shop({
                   <Trash2 aria-hidden size={14} />
                   <span>Clear cart</span>
                 </button>
-              </div>
+              </div>}
             </div>
           )}
         </fieldset>
@@ -707,11 +797,13 @@ export function Shop({
           />
         </nav>
 
-        <div className="center-column">
+        <div className="center-column" ref={centerRef}>
           <Genie
             key={token}
             token={token}
             cart={cart}
+            orders={orders}
+            tracking={tracking}
             contextVersion={`${profile.version}:${addressRefresh}`}
             hidden={activeView !== 'chat'}
             headerControls={
@@ -725,6 +817,8 @@ export function Shop({
             onTraceUpdate={handleTrace}
             onHistoryChange={handleHistory}
             onOrderEvent={handleOrderEvent}
+            onChatOrderChange={setChatOrderId}
+            onRefreshTracking={() => setOrdersRefresh(n => n + 1)}
           />
 
           {activeView === 'catalog' && (
@@ -733,7 +827,7 @@ export function Shop({
                 <div>
                   <h1 className="view-title">{menu?.name ?? 'Catalog'}</h1>
                   <p className="muted-copy">
-                    {profile.city} · {profile.diet} · {profile.budget ? 'Budget ₹' + profile.budget : 'No saved budget'}
+                    {profile.city} · {profile.diet} · {profile.budget ? 'Saved budget ₹' + profile.budget : 'No saved budget'}
                   </p>
                 </div>
                 <div className="view-header-actions">
@@ -747,7 +841,8 @@ export function Shop({
                 </div>
               </div>
 
-              <fieldset disabled={busy} className="catalog-fieldset">
+              {catalogError && <p className="inline-alert" role="alert">{catalogError}</p>}
+              <fieldset disabled={busy || catalogLoading} className="catalog-fieldset">
                 <form className="search-form" onSubmit={e => { e.preventDefault(); browse(menu?.id, 0, query) }}>
                   <div className="search-input-wrap">
                     <Search aria-hidden size={16} />
@@ -763,11 +858,22 @@ export function Shop({
                   <button type="submit" className="btn-primary">Search</button>
                 </form>
 
+                {!menu && <div className="catalog-tools">
+                  <label>Availability <select value={availability} onChange={e => {
+                    const status = e.target.value as typeof availability
+                    availabilityRef.current = status; setAvailability(status); browse(undefined, 0, query)
+                  }}>
+                    <option value="all">All</option><option value="open">Open</option><option value="closed">Closed</option>
+                  </select></label>
+                  <button type="button" className="btn-soft" onClick={suggestNow}>Suggestions for this time</button>
+                </div>}
+                {timeLabel && <p className="muted-copy">{timeLabel} · Uses catalog hours and meal-time heuristics. Live kitchen availability is unverified.</p>}
+
                 <p className="view-footnote">
                   Only listed allergens are checked. Cross-contact is unknown. Representative images are generated and may differ from the actual dish or serving.
                 </p>
 
-                {busy && !page && <CatalogSkeleton count={4} />}
+                {catalogLoading && !page && <CatalogSkeleton count={4} />}
                 {page && !page.matches.length && (
                   <div className="empty-state empty-hero">
                     <span className="empty-icon" aria-hidden="true">
@@ -794,12 +900,13 @@ export function Shop({
                           <button
                             type="button"
                             className="btn-primary"
-                            disabled={!orderable || !cart}
+                            disabled={!orderable || !cart || cartLoading}
                             onClick={() => edit('POST', dish.id)}
                           >
-                            {orderable ? 'Add ' + dish.id : 'Unavailable'}
+                            {orderable ? 'Add ' + dish.name : 'Unavailable'}
                           </button>
-                        ) : (
+                        ) : (<>
+                          {closingNotes[dish.id] && <span className="badge badge-danger">{closingNotes[dish.id]}</span>}
                           <button
                             type="button"
                             className="btn-soft"
@@ -807,7 +914,7 @@ export function Shop({
                           >
                             View menu
                           </button>
-                        )
+                        </>)
                       }
                     />
                   ))}
@@ -830,10 +937,12 @@ export function Shop({
 
           <OrderTracker
             token={token}
-            activeOrderId={activeOrderId}
+            activeOrderId={activeView === 'chat' ? chatOrderId ?? activeOrderId : activeOrderId}
             refreshKey={ordersRefresh}
             hidden={activeView !== 'orders'}
+            followInChat={activeView === 'chat' && Boolean(chatOrderId)}
             onOrdersLoaded={setOrders}
+            onTrackingChange={setTracking}
             onSelectOrder={setActiveOrderId}
             onCancelled={() => setOrdersRefresh(n => n + 1)}
             onGoToChat={() => navigateTo('chat')}
@@ -844,14 +953,17 @@ export function Shop({
               token={token}
               profile={profile}
               orders={orders}
-              cartVersion={cart?.version}
+              cart={cart}
               onAddDish={dishId => edit('POST', dishId, 1)}
             />
 
           {activeView === 'account' && (
             <section id="account-section" className="view-surface view-narrow" aria-label="Account and preferences">
               {accountPanel}
-              <GroupOrder key={token} token={token} onCommerceChange={refresh} />
+              <GroupOrder key={token} token={token} onCommerceChange={() => {
+                void run(async () => applyCartUpdate(await account<Cart>('/cart', 'GET', token)))
+                setOrdersRefresh(n => n + 1)
+              }} />
             </section>
           )}
         </div>

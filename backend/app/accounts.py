@@ -7,8 +7,8 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from .inputs import (
+    AddressCreate,
     AddressEdit,
-    AddressInput,
     Credentials,
     Preferences,
     ProfileEdit,
@@ -204,15 +204,38 @@ def address(address_id: UUID, owner: Owner, db: DB):
 
 
 @router.post("/addresses", status_code=201)
-def create_address(payload: AddressInput, owner: Member, db: DB):
+def create_address(payload: AddressCreate, owner: Member, db: DB):
     profile = locked_profile(db, owner)
     if payload.city != profile.city:
         raise HTTPException(422)
     current = db.scalar(owned(owner).where(Address.is_default))
+    if payload.make_default and current:
+        clear_default(db, owner)
     row = Address(
-        **payload.model_dump(), user_id=owner.id, source="user", is_default=current is None
+        **payload.model_dump(exclude={"make_default"}), user_id=owner.id, source="user",
+        is_default=payload.make_default or current is None,
     )
     db.add(row)
+    db.commit()
+    return address_info(row)
+
+
+@router.post("/addresses/simulated", status_code=201)
+def simulated_address(owner: Member, db: DB):
+    """Select an explicit city simulation, using the same owned destination rules."""
+    profile = locked_profile(db, owner)
+    row = db.scalar(
+        owned(owner).where(Address.city == profile.city, Address.source == "simulated")
+        .order_by(Address.created_at).limit(1)
+    )
+    if row is None:
+        clear_default(db, owner)
+        row = Address(user_id=owner.id, city=profile.city, source="simulated", is_default=True)
+        db.add(row)
+    elif not row.is_default:
+        clear_default(db, owner)
+        row.is_default = True
+        row.revision += 1
     db.commit()
     return address_info(row)
 
@@ -224,6 +247,8 @@ def edit_address(address_id: UUID, payload: AddressEdit, owner: Member, db: DB):
     if row.revision != payload.revision:
         raise HTTPException(409)
     if payload.city != profile.city:
+        raise HTTPException(422)
+    if row.source != "user":
         raise HTTPException(422)
     row.city, row.address_text = payload.city, payload.address_text
     row.lat, row.lng = payload.lat, payload.lng

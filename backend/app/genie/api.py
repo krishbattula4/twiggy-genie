@@ -23,6 +23,7 @@ from .cloudflare import WorkersAI
 from .controller import Controller
 from .eligibility import CF_NOTICE, cf_configured, cf_consent_schema, cf_consented
 from .gateway import connect
+from .language import history_text
 
 router = APIRouter(prefix="/api/genie")
 
@@ -168,14 +169,22 @@ async def produce(state, uid, auth, payload, queue, token_id):
         attempts=[],
         replies=[],
         intent="request",
+        user_text=history_text(payload.text),
     )
     seq = 0
+    started = {}
 
     async def emit(kind, **fields):
         nonlocal seq
         seq += 1
+        elapsed = round((monotonic() - start) * 1000)
+        if kind == "tool_started":
+            started[fields["name"]] = elapsed
         if kind in {"tool_finished", "tool_failed"}:
-            record["tools"].append(fields)
+            record["tools"].append(dict(
+                fields, seq=seq, elapsed_ms=elapsed,
+                started_ms=started.pop(fields["name"], max(0, elapsed - fields["ms"])),
+            ))
         if kind == "assistant_delta":
             record["replies"].append(fields["text"])
         if kind == "clarification_required":
@@ -189,7 +198,7 @@ async def produce(state, uid, auth, payload, queue, token_id):
                 type=kind,
                 request_id=rid,
                 seq=seq,
-                elapsed_ms=round((monotonic() - start) * 1000),
+                elapsed_ms=elapsed,
                 **fields,
             )
         )
@@ -197,7 +206,7 @@ async def produce(state, uid, auth, payload, queue, token_id):
     try:
         async with state.slots:
             memory, previous = await asyncio.to_thread(
-                store.conversation, state.engine, uid, payload
+                store.conversation, state.engine, uid, payload, False, record
             )
             provider = state.provider
             if provider is not None and hasattr(provider, "for_user"):

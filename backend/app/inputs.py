@@ -114,3 +114,7 @@ class AddressInput(City):
 
 class AddressEdit(AddressInput):
     revision: int = Field(ge=1)
+
+
+class AddressCreate(AddressInput):
+    make_default: bool = False

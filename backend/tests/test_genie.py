@@ -9,7 +9,7 @@ from sqlalchemy import delete, select, update
 
 from app.genie import store
 from app.genie.gateway import validate
-from app.genie.language import Ask, affirmative, parse
+from app.genie.language import Ask, affirmative, history_text, parse
 from app.genie.provider import Gemini, Proposal, retry_at
 from app.main import app
 from app.models import Attempt, Confirmation
@@ -73,6 +73,25 @@ def test_hinglish(demo):
     assert "order_placed" in demo.run("Haan, confirm karo")
     assert demo.run("track my order")["order_status"]["receipt"]["status"] == "PLACED"
     assert demo.run("cancel my order")["order_status"]["receipt"]["status"] == "CANCELLED"
+
+
+def test_history_retains_recognized_question_but_omits_private_and_unknown_text(demo):
+    question = "Suggest mild vegetarian food under ₹650"
+    demo.run(question)
+    record = demo.read()["history"][-1]
+    assert record["user_text"] == question and not record.get("pending")
+    assert record["tools"] and all(
+        0 <= tool["started_ms"] <= tool["elapsed_ms"] and tool["seq"] > 0
+        for tool in record["tools"]
+    )
+    assert demo.read()["active_budget_paise"] == 64999
+    private = "my email is private@example.org"
+    demo.run(private, forbidden=WRITES)
+    record = demo.read()["history"][-1]
+    assert record["user_text"] is None and private not in json.dumps(record)
+    demo.run("Cart dikhao")
+    assert demo.read()["history"][-1]["user_text"] == "Cart dikhao"
+    assert history_text("budget 500 my 12345") is None
 
 
 def review(demo, quantity=1):

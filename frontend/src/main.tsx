@@ -62,7 +62,7 @@ function Health() {
   const online = status === 'API process online'
   return (
     <div className="health" title="Process liveness. Database readiness is checked before sign-in or registration.">
-      <span className={`health-dot ${online ? 'is-online' : ''}`} aria-hidden="true" />
+      <span className={`health-dot ${online ? 'is-online' : status.startsWith('Checking') ? 'is-checking' : ''}`} aria-hidden="true" />
       <span role="status">{status}</span>
       {status === 'API process unavailable' && (
         <button

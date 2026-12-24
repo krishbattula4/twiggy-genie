@@ -70,6 +70,12 @@ def test_registration_login(client, engine, caplog):
 
 
 def test_database_unavailable_during_readiness_login_or_profile(client, monkeypatch, caplog):
+    # A preceding live-server fixture configures Uvicorn with propagation off.
+    # Capture the actual diagnostic logger regardless of suite order.
+    import logging
+
+    monkeypatch.setattr(logging.getLogger("uvicorn"), "propagate", True)
+    monkeypatch.setattr(logging.getLogger("uvicorn.error"), "propagate", True)
     creds = credentials()
     assert client.post("/api/auth/register", json=creds | PREFS).status_code == 201
     marker = "synthetic database failure detail"
@@ -232,6 +238,21 @@ def test_address_isolation(client, engine):
         == 200
     )
     assert not client.get(path, headers=a).json()[0]["is_default"]
+
+
+def test_regular_simulated_city_destination_and_atomic_default_selection(client):
+    owner, other = signup(client), signup(client)
+    path = "/api/addresses"
+    manual = client.post(path, headers=owner, json=PIN).json()
+    simulated = client.post(path + "/simulated", headers=owner).json()
+    assert simulated["source"] == "simulated" and simulated["is_default"]
+    assert simulated["lat"] is None and simulated["lng"] is None
+    assert client.post(path + "/simulated", headers=owner).json()["id"] == simulated["id"]
+    assert client.get(path + "/" + manual["id"], headers=owner).json()["is_default"] is False
+    assert client.get(path + "/" + simulated["id"], headers=other).status_code == 404
+    new = client.post(path, headers=owner, json=PIN | {"make_default": True}).json()
+    assert new["is_default"] and new["source"] == "user"
+    assert sum(row["is_default"] for row in client.get(path, headers=owner).json()) == 1
 
 
 @pytest.mark.parametrize(

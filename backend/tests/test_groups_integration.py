@@ -24,6 +24,9 @@ def test_group_isolation_constraints_confirmation_and_replay():
         g = http.post("/api/groups", headers=owner, json={"budget_paise": 300000}).json()
         url = "/api/groups/" + g["id"]
         assert http.get(url, headers=outsider).status_code == 403
+        assert http.get("/api/groups", headers=outsider).json() == []
+        assert http.get("/api/groups", headers=guest).json() == []
+        assert http.get("/api/groups", headers=owner).json()[0]["id"] == g["id"]
         invitation = send(http, owner, g, "invite").json()
         with Session(app.state.engine) as db:
             assert invitation["invite"] not in str(db.get(GroupOrder, g["id"]).data)
@@ -31,6 +34,10 @@ def test_group_isolation_constraints_confirmation_and_replay():
         assert joined.status_code == 200, joined.text
         g = joined.json()
         assert not g["owner"] and g["review"] is None
+        assert g["invitation_expires_at"] is None
+        assert http.get("/api/groups", headers=guest).json()[0]["id"] == g["id"]
+        refreshed = http.get(url, headers=owner).json()
+        assert [m["alias"] for m in refreshed["members"]] == ["Owner", "Guest 1"]
         assert send(http, guest, g, "preview").status_code == 403
         assert (
             http.post(
@@ -66,6 +73,7 @@ def test_group_isolation_constraints_confirmation_and_replay():
         assert bad.status_code == 409  # catalog peanut conflict
         g = send(http, guest, g, "item", dish_id="D9001", quantity=11).json()
         assert g["total_paise"] == 110000
+        assert g["item_details"]["D9001"] == {"name": "Garden", "unit_paise": 10000}
         assert send(http, owner, g, "item", dish_id="D9001", quantity=30).status_code == 409
         g = send(http, owner, g, "item", dish_id="D9001", quantity=10).json()
         assert g["total_paise"] == 210000
@@ -128,6 +136,13 @@ def test_invite_exhaustion_race_and_profile_change():
             row.version += 1
         assert send(http, owner, g, "confirm", action=g["review"]["action"]).status_code == 409
         assert http.get("/api/orders", headers=owner).json() == []
+        url = "/api/groups/" + g["id"]
+        stale = http.get(url, headers=owner).json()
+        assert stale["blocked"] and stale["review"] is None
+        unlocked = send(http, owner, stale, "unlock").json()
+        assert unlocked["state"] == "OPEN" and unlocked["blocked"]
+        removed = send(http, owner, unlocked, "item", dish_id="D9001", quantity=0).json()
+        assert removed["total_paise"] == 0 and not removed["blocked"]
 
 
 def test_time_endpoint_does_not_accept_client_clock_or_timezone():

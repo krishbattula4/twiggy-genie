@@ -166,6 +166,77 @@ def minimize(message):
     return " ".join(parts[:70])
 
 
+def history_text(raw):
+    """Retain exact, recognized ordering language only; never store unknown/private text."""
+    text = normalize(raw)
+    if not text or BLOCK.search(raw.casefold()) or BLOCK.search(text):
+        return None
+    if affirmative(raw):
+        return raw
+    # Limit stored text to public ordering vocabulary and bounded amounts/quantities.
+    # Unknown names, contact information, URLs, addresses and free-form identifiers
+    # are intentionally omitted rather than reconstructed from intent.
+    if not re.fullmatch(r"[\w\u0900-\u097f\s₹,.?!'-]+", raw):
+        return None
+    if re.search(r"\d[\s.-]+\d", raw) or re.search(r"\d(?:\s+[₹.-])*\s+\d", text):
+        return None
+    amounts = {
+        match.span(group)
+        for match in BUDGET.finditer(text)
+        for group in (2, 3, 4)
+        if match.group(group) is not None
+    }
+    numbers = list(re.finditer(r"\b\d+\b", text))
+    if len(numbers) > 3:
+        return None
+    for number in numbers:
+        value = number.group()
+        if len(value) > 5 or (len(value) > 1 and int(value[0]) == 0):
+            return None
+        if number.span() in amounts:
+            continue
+        if len(value) > 2:
+            return None
+        before = text[:number.start()].rstrip()
+        after = text[number.end():].lstrip()
+        # A short standalone number can answer a quantity/option clarification.
+        # Other numbers require an explicit ordering context, not just a safe word.
+        if not before and not after:
+            continue
+        if re.search(
+            r"\b(?:add|remove|set|make|change|update|increase|decrease|reduce|"
+            r"quantity|count|option|line|item|spice|rated|rating|daal|daalo|jod|hata|hatao)"
+            r"(?: (?:it|the|quantity|to|by|option|line|item))*$", before
+        ) or re.match(
+            r"(?:units?|portions?|servings?|plates?|minutes?|mins?|stars?|options?|"
+            r"items?|dishes|karo|kar|wala|wali)\b", after
+        ):
+            continue
+        return None
+    safe = VOCAB | set(TRANSLATE.values()) | set(CUISINE_TERMS) | {
+        "yes", "confirm", "haan", "no", "nahi", "cancel", "track", "status",
+        "and", "without", "avoid", "allergic", "allergy", "excluding", "exclude",
+        "biryani", "dosa", "idli", "sambar", "paneer", "rice", "noodles", "dal",
+        "roti", "paratha", "thali", "chicken", "mutton", "fish", "egg", "prawn",
+        "curry", "salad", "soup", "masala", "fried", "grilled", "desserts",
+        "north", "south", "indian", "food", "street", "rupees", "mins",
+        "hyderabadi", "dum", "crab", "millet", "khichdi", "sprouts", "chaat", "tikka",
+        "quinoa", "gulab", "jamun", "rasmalai", "mysore", "rava", "upma", "manchurian",
+        "pav", "bhaji", "bhel", "puri", "medu", "vada", "lemon", "chilli", "hakka",
+        "fruit", "custard", "chocolate", "brownie", "chettinad", "schezwan", "dabeli",
+        "kathi", "roll", "kung", "pao", "peanut", "chikki", "jeera", "makhani", "butter",
+        "kadai", "chole", "bhature", "aloo", "rogan", "josh", "coastal", "large", "combo",
+        "regular", "special",
+    }
+    for word in text.split():
+        if word in safe or word in {"₹", ".", "-"} or label(word):
+            continue
+        if word.isdecimal() and 0 <= int(word) <= 99999:
+            continue
+        return None
+    return raw
+
+
 CUISINE_TERMS = {
     "dessert": "dessert",
     "desserts": "dessert",

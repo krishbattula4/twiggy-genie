@@ -1,4 +1,68 @@
 # Requirements and evidence
+## P12 production defect correction and completeness review, 2026-12-24
+
+Baseline `f7cbe2dc95fe0ae1d402a9ce660b63bef751dd10`. The original dataset README requirements and prior P7/P9 UI and bonus roadmap evidence were reviewed. The complete organizer dashboard rubric remains unavailable. The eight MCP names, evaluation-token endpoint, catalog records, server constraints, approvals and provider quota controls are preserved.
+
+| Feature | P12 implementation and evidence |
+| --- | --- |
+| Conversation | Immediate submitted-message bubble, request-ID reconciliation, saved pending turns and bounded recovery after refresh. Exact recognized ordering text retained in the existing 20-turn history. Private or unrecognized text is omitted, legacy messages labelled as unavailable, and deletion behavior retained. Backend tests cover exact text, privacy omission and strict request budget. |
+| Budget and destination | Cart displays the authoritative effective paise cap, distinguishes saved profile budget and Genie request cap, and breaks down simulated pricing. Authenticated regular users can explicitly choose an owned city simulation or atomically save/select a pin. Browser permission requests populate editable coordinates; the shared coverage and checkout validation remain in force. |
+| Customer UI | Natural dish names, add/quantity controls, cart photographs, and All/Open/Closed catalog selection. Closed menus remain unavailable for ordering. Catalog time suggestions use server IST, known opening hours and closing-soon disclosure. |
+| Groups | Styled create/join and invitation flow, active member-only group list, owner controls, member contributions, shared pricing and expiry, natural dish chooser, and explicit shared-service checkout. Individual profile budgets and preferences, guest access to owner review and raw invite storage remain protected. Fixed inconsistent guest aliases after JSONB reordering. |
+| Voice, memory and tracking | Voice language selection and draft-only opt-in, guarded recognition lifecycle, chunked playback and cancellation. Memory revalidates using current owned order status, profile, restaurant and effective cart cap; stale responses cannot restore withdrawn suggestions. Tracking propagates updates to history/memory, preserves the newest receipt, reconnects within bounded error policy and stops automatic reconnect on rate limiting. |
+| Regression and original evaluation | Full backend run 232 tests plus 34 subtests passed; final targeted accounts, Genie and group run 69 passed. Deterministic official evaluation completed 32/40 original intents and 19/19 generalized adversarial cases, 0 constraint violations, 203 observed MCP calls and 0 provider attempts. Eight original cases remain incomplete for the previously verified catalog/budget or absent-merchant reasons in the P8 audit. Raw report remains ignored locally. |
+
+Weather assessment: Open-Meteo provides keyless access for non-commercial applications with a 10,000-call daily limit, CC BY 4.0 attribution and no service guarantee. Its privacy terms allow server logs with location coordinates for up to 90 days. A future eligible implementation could request public city-centroid forecasts from the server only on explicit demand, cache per city and disclose attribution and observation time. At most one request per city/hour would be 144 calls/day across the six cities. Actual geolocation, addresses, account identifiers and messages must stay within Twiggy. Competition/non-commercial eligibility and the privacy choice need owner confirmation before enabling calls. P12 makes zero weather requests and presents no fabricated weather. [Provider terms and privacy](https://open-meteo.com/en/terms) · [Pricing and limits](https://open-meteo.com/en/pricing)
+
+### P12-A audit reconciliation
+
+Reviewed all 25 findings in the owner's local Antigravity audit. The original report remains private. The following records the local implementation, with verification results underneath.
+
+| Finding | Local correction and evidence |
+| --- | --- |
+| F-01 | Responsive group forms, member contributions, invitation controls and host checkout use the existing design system. Browser screenshots cover both themes at 1366, 390 and 360 px. |
+| F-02 | Stop preserves prior messages and the submitted bubble, clears transient stream events and automatically reconciles the read-only conversation and cart. An interrupted write is never retried automatically. |
+| F-03 | Healthy SSE window rotations reset the unexpected-failure counter. Unexpected failures use bounded exponential backoff; 429 stops retrying and honors Retry-After. |
+| F-04 | Cloudflare disclosure has a neutral card, underlined links and isolated new tabs with no referrer. Explicit opt-in and withdrawal remain session-scoped. |
+| F-05 | Mobile chat header stretches across the available width, with left title and right icon controls. |
+| F-06 | View changes, catalogue menu changes and pagination reset the actual center scroll container. |
+| F-07 | Compact recommendations show dish and restaurant names with technical IDs confined to APIs and traces. |
+| F-08 | Authenticated SSE receipts update order history, the active-count badge, reorder memory and the current Genie receipt. Stale snapshots cannot replace newer events. Only delivered orders contribute to preference memory. |
+| F-09 | One shared authenticated stream follows the visible Orders view or the active Genie chat receipt; other views and hidden browser tabs release it. Focus resumes tracking. |
+| F-10 | Chat deletion and browser speech permissions use themed modal dialogs with explicit action, Escape and focus restoration. Voice stays an editable draft. |
+| F-11 | Preference memory uses provider-neutral disclosure. |
+| F-12 | Recognition cleanup clears stale state; voice status wraps, and playback reads the entire reply in bounded chunks. |
+| F-13 | Match-media changes update the layout and close obsolete mobile drawers. |
+| F-14 | Shared geolocation/manual destination form works in Account and Cart with independent saved-destination selection and removal. Stale location callbacks are ignored. |
+| F-15 | Group expiry and invite expiry are visible; owners can unlock and recover a changed basket without bypassing review. Member-specific restrictions remain private. Group commerce refresh preserves catalog state. |
+| F-16 | Persisted MCP trace timing includes sequence, elapsed and start offsets; in-flight entries match the actual tool name. Legacy traces remain readable. |
+| F-17 | Health checking uses amber; success and failure retain separate indicators. |
+| F-18 | Theme-aware accent shadow, restored card elevation and reduced-motion-aware transition. The former illustration ring was removed with the earlier photography migration. |
+| F-19 | Disabled primary actions have solid themed surfaces and legible muted text. |
+| F-20 | Short composer placeholder fits mobile. |
+| F-21 | A pending new pin can be cancelled, retaining the selected destination. |
+| F-22 | Recommendations identify their estimate as a search-time snapshot; the cart checks current ETA. |
+| F-23 | Order tracking and chat explain the approximate cancellation window. Authority remains with the server's PLACED check. |
+| F-24 | Stream text uses the single conversation live region; recent-turn links scroll to and focus the actual saved turn. |
+| F-25 | Hash navigation supports browser Back and refresh; destination read errors are visible; both themes receive desktop and mobile visual coverage. |
+
+**Preview Order regression.** The client intentionally disabled preview for an unavailable ETA, including a globally valid pin outside the catalog coverage. The reason was previously exposed only through technical blocker labels. Cart hydration was also coupled to catalog discovery, so a failed catalog read could leave an otherwise valid cart stale or unloaded. Cart/destination hydration now runs independently, the preview gate reports the current actionable blockers, and a failed cart refresh requires recovery. The server still validates ownership, destination, constraints, cart version and quote expiry. The client cannot authorize placement or set totals. The actual hosted incident is unverified without production inspection.
+
+### Resumed verification and publication status
+
+| Check | Actual result |
+| --- | --- |
+| Data | Python 3.11.8 verifier matched all six original source hashes and four report hashes. Restricted files and the verbatim audit/evaluation remain local and ignored. |
+| Backend | 101 of 102 targeted accounts/Genie/groups/commerce tests passed initially; one diagnostic-capture test depended on Uvicorn logger propagation. The order-dependent reproduction with Genie followed by the corrected diagnostic test passed both tests. Reused the previous full 232-test, 34-subtest run and targeted 69-test evidence. |
+| Browser | Initial resumed run passed 35 of 38 tests; two registrations were rejected by the real limiter and one test asserted the former warning copy. Final affected-spec rerun passed 29 tests, and a separate fresh API/database run passed all six P12 tests. Together with the four unaffected account, commerce and deployment-config tests from the earlier resumed run, 39 distinct browser scenarios passed. |
+| Checkout | Real browser flow saved an outside-coverage pin, observed a disabled Preview Order with the recovery reason, selected the city simulation, obtained HTTP 200 and the accurate quote, then selected the invalid pin again and observed the gate. A simulated catalog HTTP 503 did not prevent a valid cart preview. Real ₹2,100 checkout required two deliberate approvals, displayed no order after the first, then placed, connected live chat tracking and cancelled during the eligible window. |
+| Live tracking and accessibility | Mocked tracker survived six healthy reconnect frames following an unexpected failure, paused while the tab was hidden, received delivery inside Genie, propagated it to memory and stopped after both 429 and five consecutive unexpected failures. Browser tests exercised Stop recovery, private/legacy transcript handling, modal speech/deletion consent, complete Hindi playback, URL Back, scroll focus, resize and both themes at 1366/390/360 px. Screenshots remain local. Physical mic, device speech service and hosted SSE remain unverified. |
+| MCP and checks | Local authenticated MCP smoke verified all eight tools and track/cancel workflows for protocols 2026-07-28 and 2025-11-25. Ruff, pip check, quiet Compose configuration, npm dependency listing, TypeScript, ESLint and final Vite build passed. Provider/checkout/MCP contracts and rate-limit source remain outside the diff. |
+| Publication | Local P12 implementation is ready for owner review. The exact cause of the hosted Preview Order and login incidents, organizer rubric/compatibility, catalog transfer rights, provider eligibility, hosted runtime restoration/readiness and proxy/SSE publication gates require separate verification. Weather remains an assessed option with no external requests. Eight official evaluation cases remain incomplete as documented above. No commit, push, paid action, inference, deployment or permanent database write occurred. |
+
+### Source-only publication review
+
+The owner explicitly authorized P12 source publication on `main`. Review reproduced retention of comma-separated numeric fragments and ambiguous short numbers. Tightened the retention-only allowlist with numeric context, limits on fragments and leading-zero rejection. All 22 database-free privacy regressions passed, including exact safe English/Hindi/Hinglish text. Three mocked subprocess checks verified that the browser runner preserves a nonzero exit from either isolated batch, including a subprocess killed by a signal. All eight canonical runtime-generated MCP input/output schemas matched a temporary source snapshot of `f7cbe2d` byte for byte. Existing shared inputs and identity/evaluation handlers matched by AST. Shared commerce/authentication/approval services, provider controls, dependency locks and hosting configuration are unchanged. Reused local integration evidence and successful baseline Foundation CI; production incident and deployment acceptance remain separate gates.
 
 ## Local production UI reliability fixes, 2026-12-24
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic, MicOff, Square, Volume2, VolumeX } from 'lucide-react'
+import { ConfirmDialog } from './ConfirmDialog'
 
 type SpeechAlternative = { transcript: string }
 type SpeechResult = { isFinal: boolean; [index: number]: SpeechAlternative; length: number }
@@ -51,8 +52,11 @@ export function VoiceControls({
   const [listening, setListening] = useState(false)
   const [speaking, setSpeaking] = useState(false)
   const [status, setStatus] = useState('')
+  const [consent, setConsent] = useState<'listen' | 'speak'>()
   const recognitionRef = useRef<BrowserRecognition | null>(null)
   const baseDraftRef = useRef('')
+  const playbackRef = useRef(0)
+  const utteranceRef = useRef<SpeechSynthesisUtterance | null>(null)
 
   const canListen = getRecognitionCtor() !== null
   const canSpeak = getSpeechSynthesis() !== null
@@ -63,9 +67,15 @@ export function VoiceControls({
 
   useEffect(() => {
     return () => {
-      if (recognitionRef.current) recognitionRef.current.onresult = null
+      if (recognitionRef.current) {
+        recognitionRef.current.onresult = null
+        recognitionRef.current.onend = null
+        recognitionRef.current.onerror = null
+      }
       recognitionRef.current?.abort()
       recognitionRef.current = null
+      playbackRef.current++
+      utteranceRef.current = null
       getSpeechSynthesis()?.cancel()
     }
   }, [])
@@ -80,13 +90,24 @@ export function VoiceControls({
       recognition.abort()
       recognitionRef.current = null
     }
+    playbackRef.current++
+    utteranceRef.current = null
     getSpeechSynthesis()?.cancel()
     setListening(false)
     setSpeaking(false)
+    setStatus('')
+    setConsent(undefined)
   }, [disabled])
 
   function stopListening() {
-    recognitionRef.current?.stop()
+    const recognition = recognitionRef.current
+    recognitionRef.current = null
+    if (recognition) {
+      recognition.onresult = null
+      recognition.onend = null
+      recognition.onerror = null
+      recognition.stop()
+    }
     setListening(false)
     setStatus(current => (current === 'Listening…' ? 'Transcript ready to edit. Send when ready.' : current))
   }
@@ -97,7 +118,6 @@ export function VoiceControls({
       setStatus('Speech recognition is unavailable in this browser. Type your message instead.')
       return
     }
-    if (!window.confirm('Your browser speech provider may process microphone audio remotely. Voice only fills an editable draft; it never sends automatically. Continue?')) return
     try {
       const recognition = new Ctor()
       recognition.lang = lang
@@ -113,6 +133,7 @@ export function VoiceControls({
         if (recognitionRef.current === recognition) onTranscript(combined)
       }
       recognition.onerror = (event: SpeechErrorEvent) => {
+        if (recognitionRef.current !== recognition) return
         if (event.error === 'not-allowed' || event.error === 'service-not-allowed') {
           setStatus('Microphone permission denied. Allow mic access or type instead.')
         } else if (event.error === 'no-speech') {
@@ -126,14 +147,17 @@ export function VoiceControls({
         recognitionRef.current = null
       }
       recognition.onend = () => {
+        if (recognitionRef.current !== recognition) return
         setListening(false)
         recognitionRef.current = null
+        setStatus('Transcript ready to edit. Send when ready.')
       }
       recognitionRef.current = recognition
-      recognition.start()
       setListening(true)
       setStatus('Listening…')
+      recognition.start()
     } catch {
+      recognitionRef.current = null
       setListening(false)
       setStatus('Could not start the microphone. Check browser permissions.')
     }
@@ -146,6 +170,8 @@ export function VoiceControls({
       return
     }
     if (speaking) {
+      playbackRef.current++
+      utteranceRef.current = null
       synth.cancel()
       setSpeaking(false)
       setStatus('Playback stopped.')
@@ -155,21 +181,33 @@ export function VoiceControls({
       setStatus('No Genie reply to read aloud yet.')
       return
     }
-    if (!window.confirm('Your browser speech provider may process the last reply text remotely for playback. Continue?')) return
+    const generation = ++playbackRef.current
     synth.cancel()
-    const utterance = new SpeechSynthesisUtterance(lastReply)
-    utterance.lang = lang
-    utterance.onend = () => {
-      setSpeaking(false)
-      setStatus('')
-    }
-    utterance.onerror = () => {
-      setSpeaking(false)
-      setStatus('Playback failed in this browser.')
+    // Short utterances avoid browser engines silently truncating long replies.
+    const chunks = lastReply.match(/[\s\S]{1,160}(?:\s|$)|[\s\S]{1,160}/gu) ?? [lastReply]
+    const play = (index: number) => {
+      if (generation !== playbackRef.current) return
+      if (index >= chunks.length) {
+        utteranceRef.current = null
+        setSpeaking(false)
+        setStatus('')
+        return
+      }
+      const utterance = new SpeechSynthesisUtterance(chunks[index])
+      utteranceRef.current = utterance
+      utterance.lang = lang
+      utterance.onend = () => { if (utteranceRef.current === utterance) play(index + 1) }
+      utterance.onerror = () => {
+        if (generation !== playbackRef.current || utteranceRef.current !== utterance) return
+        utteranceRef.current = null
+        setSpeaking(false)
+        setStatus('Playback failed in this browser.')
+      }
+      synth.speak(utterance)
     }
     setSpeaking(true)
     setStatus('Reading last reply…')
-    synth.speak(utterance)
+    play(0)
   }
 
   function stopAll() {
@@ -180,6 +218,8 @@ export function VoiceControls({
       setListening(false)
     }
     if (speaking) {
+      playbackRef.current++
+      utteranceRef.current = null
       getSpeechSynthesis()?.cancel()
       setSpeaking(false)
     }
@@ -206,7 +246,7 @@ export function VoiceControls({
           type="button"
           className={`voice-icon-btn ${listening ? 'is-listening' : ''}`}
           disabled={disabled || !canListen}
-          onClick={() => (listening ? stopListening() : startListening())}
+          onClick={() => (listening ? stopListening() : setConsent('listen'))}
           aria-pressed={listening}
           aria-label={listening ? 'Stop microphone' : 'Dictate message'}
           title={
@@ -224,7 +264,7 @@ export function VoiceControls({
           type="button"
           className={`voice-icon-btn ${speaking ? 'is-speaking' : ''}`}
           disabled={disabled || !canSpeak || !lastReply?.trim()}
-          onClick={toggleSpeak}
+          onClick={() => speaking ? toggleSpeak() : setConsent('speak')}
           aria-pressed={speaking}
           aria-label={speaking ? 'Mute reply' : 'Play last reply'}
           title={
@@ -256,6 +296,13 @@ export function VoiceControls({
           {status}
         </p>
       )}
+      {consent && !disabled && <ConfirmDialog
+        title={consent === 'listen' ? 'Allow microphone' : 'Allow reply playback'}
+        message={consent === 'listen' ? 'Your browser speech provider may process microphone audio remotely. Voice only fills an editable draft; it never sends automatically.' : 'Your browser speech provider may process the last reply text remotely for playback.'}
+        confirmLabel={consent === 'listen' ? 'Start dictation' : 'Start playback'}
+        onCancel={() => setConsent(undefined)}
+        onConfirm={() => { setConsent(undefined); if (consent === 'listen') startListening(); else toggleSpeak() }}
+      />}
     </div>
   )
 }

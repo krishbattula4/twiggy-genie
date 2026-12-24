@@ -96,25 +96,72 @@ def validate(db, data, people):
 
 
 def summary(group, data, people, viewer):
-    _, totals, _ = validate(group._sa_instance_state.session, data, people)
+    db = group._sa_instance_state.session
+    blocked = False
+    try:
+        validate(db, data, people)
+    except Conflict:
+        # A changed catalog or profile must not hide a member's existing basket
+        # or prevent recovery. Do not disclose the member or private restriction.
+        blocked = True
+    totals = dict.fromkeys(data["members"], 0)
+    details = {}
+    restaurant_name = None
+    for uid, lines in data["members"].items():
+        for did, qty in lines.items():
+            dish = db.get(Dish, did)
+            if dish is None:
+                continue
+            details[did] = {"name": dish.name, "unit_paise": dish.price * 100}
+            totals[uid] += dish.price * 100 * qty
+            if restaurant_name is None:
+                restaurant_name = db.get(Restaurant, dish.restaurant_id).name
+    invite = data.get("invite")
+    guest_aliases = {
+        uid: f"Guest {i}" for i, uid in enumerate(sorted(set(data["members"]) - {data["owner"]}), 1)
+    }
+    members = sorted(data["members"].items(), key=lambda item: (item[0] != data["owner"], item[0]))
     return dict(
         id=str(group.id),
         version=group.version,
         owner=viewer == data["owner"],
         state=data["state"],
+        blocked=blocked,
         total_paise=sum(totals.values()),
+        budget_paise=data["budget"],
+        expires_at=data["expires"],
+        invitation_expires_at=invite["expires"] if invite and viewer == data["owner"] else None,
+        restaurant_name=restaurant_name,
+        item_details=details,
         members=[
             dict(
-                alias="Owner" if uid == data["owner"] else f"Guest {i}",
+                alias="Owner" if uid == data["owner"] else guest_aliases[uid],
                 self=uid == viewer,
                 items=lines,
                 subtotal_paise=totals[uid],
             )
-            for i, (uid, lines) in enumerate(data["members"].items())
+            for uid, lines in members
         ],
-        review=data.get("public_review") if viewer == data["owner"] else None,
+        review=data.get("public_review") if viewer == data["owner"] and not blocked else None,
         receipt=data.get("receipt") if viewer == data["owner"] else None,
     )
+
+
+@router.get("/groups")
+def list_groups(db: DB, owner: Owner):
+    uid = str(owner.id)
+    groups = db.scalars(
+        select(GroupOrder)
+        .where(GroupOrder.data["members"].has_key(uid),
+               GroupOrder.data["expires"].astext > utc().isoformat())
+        .order_by(GroupOrder.data["expires"].astext.desc())
+        .limit(20)
+    )
+    return [
+        {"id": str(group.id), "owner": group.data["owner"] == uid,
+         "state": group.data["state"], "expires_at": group.data["expires"]}
+        for group in groups
+    ]
 
 
 @router.get("/recommendations/now")
@@ -234,10 +281,13 @@ def command(gid: UUID, payload: Command, db: DB, owner: Owner):
                 data["members"][uid].pop(payload.dish_id, None)
         elif op not in {"join", "preview", "confirm"}:
             raise HTTPException(422)
-        rules, _, aggregate = validate(db, data, people)
-        limits = Limits(
-            diet=rules.diet, allergens=rules.allergens, max_total_paise=rules.max_total_paise
-        )
+        # Unlock/revoke/removal are recovery operations and cannot authorize
+        # checkout or increase a contribution. All other operations revalidate.
+        if op not in {"unlock", "revoke"} and not (op == "item" and payload.quantity == 0):
+            rules, _, aggregate = validate(db, data, people)
+            limits = Limits(
+                diet=rules.diet, allergens=rules.allergens, max_total_paise=rules.max_total_paise
+            )
         live = digest([[u, c.profile.version, c.rules.model_dump()] for u, c in people.items()])
         if op == "preview":
             cart = ActiveCart(ctx)
