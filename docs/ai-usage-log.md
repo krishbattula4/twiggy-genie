@@ -244,3 +244,12 @@ For P11-A.2 the owner authorized a source commit and push to main. Codex reused
 the completed regression evidence and checked the Git target, AI configuration,
 source inventory and publication exclusions. This gate requires no database
 operation or provider request.
+
+P12-H: The owner reported missing features and requested reconciliation and manual checkout. Claude Code
+recovered the earlier task requests, proved the hosted build equals `e10e60f`, implemented the fixes and
+added tests. An earlier hash mismatch came from Git Bash rewriting `VITE_API_BASE` in the local build only.
+Failures during the work: an always-visible cart rail broke the P7 clean-view test and was replaced by a
+drawer, a changed group message was restored, and new tests exposed missing dark hover depth. Screenshot review
+exposed a translucent toast and a toast covering Send. All were fixed and the browser suites rerun.
+The owner then authorized source publication only. Claude Code reviewed the new endpoint and reused these test
+results. No deployment, migration, provider call or production write.

@@ -29,6 +29,7 @@ import { GenieMascot } from './components/GenieMascot'
 import { VoiceControls } from './components/VoiceControls'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
+import { OrderProgress } from './components/OrderProgress'
 import type { TrackingStatus } from './components/OrderTracker'
 
 export type HistoryRecord = {
@@ -651,6 +652,7 @@ export function Genie({
                   Order ref. {liveReceipt.order_id.slice(0, 8)}&hellip;
                 </span>
               </div>
+              <OrderProgress order={liveReceipt} active={!hidden} />
               <Summary cart={liveReceipt.cart} />
               {!terminal && <p className="muted-copy">{currentTracking?.state === 'live' ? 'Live tracking connected' : currentTracking?.state === 'error' ? currentTracking.error || 'Live tracking disconnected.' : currentTracking?.state === 'reconnecting' ? 'Reconnecting to live tracking…' : 'Connecting to live tracking…'}</p>}
               {!terminal && currentTracking?.state === 'error' && <button type="button" className="btn-soft btn-compact" onClick={onRefreshTracking}>Refresh tracking</button>}

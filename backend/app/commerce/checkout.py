@@ -176,7 +176,9 @@ def _external_challenge(q: Confirmation) -> str:
 def external_placement(
     ctx: Context, confirmation_id: str, second_challenge: str | None, key: str | None
 ) -> Receipt | str:
-    """Authenticated MCP host attestation only. Return a challenge or a receipt.
+    """Authenticated MCP host, group host or customer cart approval of a reviewed quote.
+
+    Return a second-stage challenge or a receipt.
 
     Returning the challenge commits stage one. Raising a conflict rolls back.
     The caller holds the owner profile lock across validation and placement.

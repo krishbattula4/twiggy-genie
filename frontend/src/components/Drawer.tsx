@@ -30,6 +30,8 @@ export function Drawer({
     first?.focus()
 
     function onKeyDown(event: KeyboardEvent) {
+      // A native modal above the drawer owns the keyboard, including Escape.
+      if (document.querySelector('dialog[open]')) return
       if (event.key === 'Escape') {
         event.preventDefault()
         closeRef.current()

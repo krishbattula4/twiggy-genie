@@ -4199,6 +4199,13 @@ button.tool-chip:hover {
     0 18px 34px -18px color-mix(in srgb, var(--accent) 26%, var(--ink) 22%);
 }
 
+:root[data-theme="dark"] .food-card:hover {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 6px 14px rgba(0, 0, 0, 0.45),
+    0 22px 40px -18px color-mix(in srgb, var(--accent) 30%, #000000);
+}
+
 .food-card:active {
   transform: translateY(-1px) scale(0.995);
 }
@@ -4574,7 +4581,7 @@ button.tool-chip:hover {
   margin-bottom: 0;
   border-radius: var(--radius-lg);
   border: 1px solid color-mix(in srgb, var(--success) 42%, transparent);
-  background: linear-gradient(135deg, var(--success-soft), var(--surface));
+  background-image: linear-gradient(135deg, var(--success-soft), var(--surface));
   color: var(--ink);
   overflow: hidden;
   animation: celebrationIn 0.32s cubic-bezier(0.22, 1, 0.36, 1);
@@ -4582,7 +4589,7 @@ button.tool-chip:hover {
 
 .order-celebration.celebration-placed {
   border-color: color-mix(in srgb, var(--accent) 42%, transparent);
-  background: linear-gradient(135deg, var(--accent-soft), var(--surface));
+  background-image: linear-gradient(135deg, var(--accent-soft), var(--surface));
 }
 
 .celebration-icon {
@@ -4710,6 +4717,77 @@ button.tool-chip:hover {
 @media (max-width: 560px) {
   .sim-track-labels {
     font-size: 0.66rem;
+  }
+}
+
+/* Customer checkout review inside the cart */
+.checkout-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.checkout-line > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checkout-review .btn-primary {
+  flex: 1 1 auto;
+}
+
+/* Order updates while another view is open */
+.celebration-toast {
+  position: fixed;
+  z-index: 55;
+  right: 1rem;
+  /* Clear of the Genie composer and its Send button. */
+  bottom: 9.5rem;
+  width: min(26rem, calc(100vw - 2rem));
+  flex-wrap: wrap;
+  box-shadow: var(--shadow);
+  /* Dark soft tints are translucent. Keep the page behind the toast hidden. */
+  background-color: var(--surface);
+}
+
+.celebration-toast > div:not(.celebration-actions) {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+
+.celebration-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.account-cart-row {
+  justify-content: flex-end;
+}
+
+.tracker-layout {
+  display: flex;
+  flex-direction: column;
+}
+
+/* One column: live progress comes before the filters and history list. */
+@media (max-width: 55.99rem) {
+  .celebration-toast {
+    top: 4.5rem;
+    bottom: auto;
+  }
+  .tracker-layout {
+    gap: 0.85rem;
+  }
+  .tracker-layout .order-toolbar {
+    margin-bottom: 0;
+  }
+  .tracker-layout .tracker-grid {
+    display: contents;
+  }
+  .tracker-layout .tracker-detail {
+    order: -1;
+    scroll-margin-top: 5rem;
   }
 }
 

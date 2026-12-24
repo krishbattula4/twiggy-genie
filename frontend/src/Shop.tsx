@@ -25,6 +25,7 @@ import {
   formatRupees,
   type Address,
   type Cart,
+  type CheckoutResult,
   type Dish,
   type Restaurant,
   type OrderReceipt,
@@ -35,6 +36,7 @@ import {
 import type { Session } from './Account'
 import { Drawer } from './components/Drawer'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
+import { CheckoutReview, type Checkout } from './components/CheckoutReview'
 import { DestinationForm, type DestinationPin } from './components/DestinationForm'
 import { FoodCard } from './components/FoodCard'
 import { FoodPhoto } from './components/FoodPhoto'
@@ -243,7 +245,7 @@ export function Shop({
   const [cart, setCart] = useState<Cart>()
   const [switchChoice, setSwitchChoice] = useState<{ cart: Cart; dish: Dish; restaurant: Restaurant }>()
   const [addresses, setAddresses] = useState<Address[]>([])
-  const [quote, setQuote] = useState<Preview>()
+  const [checkout, setCheckout] = useState<Checkout>()
   const [addingDestination, setAddingDestination] = useState(false)
   const [query, setQuery] = useState('')
   const [availability, setAvailability] = useState<'all' | 'open' | 'closed'>('open')
@@ -277,6 +279,8 @@ export function Shop({
   const [cartDrawerOpen, setCartDrawerOpen] = useState(false)
   const [traceDrawerOpen, setTraceDrawerOpen] = useState(false)
   const prevCartCountRef = useRef<number | null>(null)
+  // Orders, Memory and Account stay free of the rail. Their cart opens as a drawer on request.
+  const cartInRail = desktop && (activeView === 'chat' || activeView === 'catalog')
 
   useEffect(() => {
     const media = window.matchMedia('(min-width: 68rem)')
@@ -315,7 +319,7 @@ export function Shop({
     const generation = cartGeneration.current
     setCartLoading(true)
     setCartLoadFailed(false)
-    setQuote(undefined)
+    setCheckout(undefined)
     setError('')
     const load = async () => {
       try {
@@ -356,12 +360,12 @@ export function Shop({
     return () => { active = false }
   }, [token, profile.version])
 
-  const run = useCallback(async (work: () => Promise<void>) => {
+  const run = useCallback(async (work: () => Promise<void>, keepCheckout = false) => {
     if (workRef.current) return
     workRef.current = true
     setBusy(true)
     setError('')
-    setQuote(undefined)
+    if (!keepCheckout) setCheckout(undefined)
     try {
       await work()
     } catch (e) {
@@ -384,7 +388,7 @@ export function Shop({
       setClosingNotes({})
       centerRef.current?.scrollTo({ top: 0, behavior: 'auto' })
       window.scrollTo({ top: 0, behavior: 'auto' })
-    })
+    }, true)
   }
 
   function suggestNow() {
@@ -397,7 +401,7 @@ export function Shop({
       setQuery('')
       setClosingNotes(Object.fromEntries(data.recommendations.filter(item => item.closing_soon).map(item => [item.match.dish.id, item.minutes_until_close == null ? 'Catalog closing soon' : `Catalog closes in ${item.minutes_until_close} min`])))
       setTimeLabel(`${data.meal_period.replaceAll('_', ' ')} · ${new Date(data.local_time_iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' })} IST`)
-    })
+    }, true)
   }
 
   function applyCartUpdate(nextCart: Cart, autoReveal = false) {
@@ -407,7 +411,7 @@ export function Shop({
     const prevCount = prevCartCountRef.current ?? 0
     prevCartCountRef.current = nextCount
     setCart(current => current?.cart_id === nextCart.cart_id && current.version > nextCart.version ? current : nextCart)
-    setQuote(undefined)
+    setCheckout(undefined)
     if (autoReveal && nextCount > prevCount && desktop) {
       setCartOpen(true)
     }
@@ -443,8 +447,62 @@ export function Shop({
     })
     applyCartUpdate(next)
     setSwitchChoice(undefined)
-    if (desktop) setCartOpen(true)
+    revealCart()
+  }
+
+  function revealCart() {
+    if (cartInRail) setCartOpen(true)
     else setCartDrawerOpen(true)
+  }
+
+  function previewOrder() {
+    if (!cart) return
+    void run(async () => {
+      const quote = await account<Preview>('/orders/preview', 'POST', token,
+        { expected_version: cart.version, idempotency_key: crypto.randomUUID() })
+      applyCartUpdate(quote.cart, false)
+      setCheckout({ quote, key: crypto.randomUUID() })
+    })
+  }
+
+  /** Each call is one deliberate approval. The server owns totals, stages and expiry. */
+  function approveCheckout() {
+    if (!checkout) return
+    const { quote, key, challenge } = checkout
+    void run(async () => {
+      let result: CheckoutResult
+      try {
+        result = await account<CheckoutResult>('/orders/confirm', 'POST', token, {
+          confirmation_id: quote.confirmation_id, idempotency_key: key,
+          ...(challenge && { second_challenge: challenge }),
+        })
+      } catch (failure) {
+        if (failure instanceof AccountError && failure.status < 500) {
+          // The server refused before placing anything. Only a stale review needs replacing.
+          if (failure.status === 409) {
+            setCheckout(undefined)
+            applyCartUpdate(await account<Cart>('/cart', 'GET', token))
+            setOrdersRefresh(n => n + 1)
+          }
+          throw failure
+        }
+        setCheckout({ ...checkout, uncertain: true })
+        return
+      }
+      if (result.status === 'second_approval_required') {
+        setCheckout({ quote, key, challenge: result.second_challenge })
+        return
+      }
+      setCheckout(undefined)
+      setCartOpen(false)
+      showOrder(result.receipt.order_id)
+      refresh()
+    }, true)
+  }
+
+  function showOrder(orderId: string) {
+    handleOrderEvent(orderId)
+    navigateTo('orders')
   }
 
   function destination(pin: DestinationPin) {
@@ -482,7 +540,7 @@ export function Shop({
   }
 
   function toggleCartPanel() {
-    if (desktop) {
+    if (cartInRail) {
       setCartOpen(open => !open)
     } else {
       setCartDrawerOpen(true)
@@ -543,12 +601,12 @@ export function Shop({
         : `${traceOk}/${traceEntries.length} ok · ${traceTotalMs} ms`
       : 'Trace'
 
-  const showDesktopCart = (activeView === 'chat' || activeView === 'catalog') && cartOpen
+  const showDesktopCart = cartInRail && cartOpen
   const showDesktopTrace = activeView === 'chat' && traceOpen
   const showDesktopRightRail = showDesktopCart || showDesktopTrace
 
   function renderCartButton(ariaLabel = 'Toggle cart') {
-    const isExpanded = desktop ? cartOpen : cartDrawerOpen
+    const isExpanded = cartInRail ? cartOpen : cartDrawerOpen
     return (
       <button
         type="button"
@@ -766,23 +824,17 @@ export function Shop({
                 <ul>{previewBlockers.map(code => <li key={code}>{BLOCKER_TEXT[code] ?? 'Refresh the cart and check its current restrictions.'}</li>)}</ul>
               </div>}
 
-              {(!inDrawer || !desktop) &&
-                (!defaultAddress || cart.blockers.includes('destination_missing') || addingDestination) && (
+              {(!defaultAddress || cart.blockers.includes('destination_missing') || addingDestination) && (
                 <DestinationForm key={profile.city} city={profile.city} onSave={destination} onSimulate={simulateDestination} onCancel={defaultAddress ? () => setAddingDestination(false) : undefined} />
               )}
 
               {cart.lines.length > 0 && <div className="cart-actions">
                 <button
                   type="button"
-                  className="btn-primary"
+                  className={checkout ? 'btn-soft' : 'btn-primary'}
                   disabled={previewBlockers.length > 0}
                   aria-describedby={previewBlockers.length ? inDrawer ? 'drawer-preview-blockers' : 'rail-preview-blockers' : undefined}
-                  onClick={() => run(async () => {
-                    const result = await account<Preview>('/orders/preview', 'POST', token,
-                      { expected_version: cart.version, idempotency_key: crypto.randomUUID() })
-                    applyCartUpdate(result.cart, false)
-                    setQuote(result)
-                  })}
+                  onClick={previewOrder}
                 >
                   Preview order
                 </button>
@@ -795,15 +847,15 @@ export function Shop({
           )}
         </fieldset>
 
-        {quote && (
-          <article className="quote-card">
-            <h3>Simulated preview · {formatRupees(quote.cart.total_paise)}</h3>
-            <p className="muted-copy">{quote.destination.address_text ?? 'Simulated destination'} · {quote.destination.city}</p>
-            <p className="muted-copy tabular">
-              {quote.approvals_required} approval(s) required. Expires at {new Date(quote.expires_at).toLocaleTimeString()}.
-            </p>
-            <p className="muted-copy">No order has been placed. Review with Genie to confirm the simulation.</p>
-          </article>
+        {checkout && (
+          <CheckoutReview
+            key={checkout.quote.confirmation_id}
+            checkout={checkout}
+            busy={busy || cartLoading}
+            onApprove={approveCheckout}
+            onRefresh={previewOrder}
+            onDismiss={() => setCheckout(undefined)}
+          />
         )}
       </div>
     )
@@ -981,12 +1033,12 @@ export function Shop({
               applyCartUpdate(next, true)
               if (!desktop) setCartDrawerOpen(true)
             }}
-            onOpenCart={() => {
-              if (desktop) setCartOpen(true)
-              else setCartDrawerOpen(true)
-            }}
+            onOpenCart={revealCart}
             onRefreshCart={refresh}
             onGoToChat={() => navigateTo('chat')}
+            onBrowse={() => navigateTo('catalog')}
+            onViewOrder={showOrder}
+            headerControls={renderCartButton('Toggle cart')}
           />
 
           <PreferenceMemory
@@ -996,12 +1048,14 @@ export function Shop({
               orders={orders}
               cart={cart}
               onAddDish={addDish}
+              headerControls={renderCartButton('Toggle cart')}
             />
 
           {activeView === 'account' && (
             <section id="account-section" className="view-surface view-narrow" aria-label="Account and preferences">
+              <div className="view-header-actions account-cart-row">{renderCartButton('Toggle cart')}</div>
               {accountPanel}
-              <GroupOrder token={token} cart={cartLoading ? undefined : cart} onCommerceChange={() => {
+              <GroupOrder token={token} cart={cartLoading ? undefined : cart} onTrackOrder={showOrder} onCommerceChange={() => {
                 void run(async () => applyCartUpdate(await account<Cart>('/cart', 'GET', token)))
                 setOrdersRefresh(n => n + 1)
               }} />

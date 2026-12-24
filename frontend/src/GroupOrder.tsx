@@ -16,7 +16,7 @@ type Group = GroupRef & {
 }
 const expiry = (value?: string | null) => value ? new Date(value).toLocaleString('en-IN') : 'Unavailable'
 
-export function GroupOrder({ token, cart, onCommerceChange }: { token: CustomerSession; cart?: Cart; onCommerceChange: () => void }) {
+export function GroupOrder({ token, cart, onCommerceChange, onTrackOrder }: { token: CustomerSession; cart?: Cart; onCommerceChange: () => void; onTrackOrder: (orderId: string) => void }) {
   const [group, setGroup] = useState<Group>()
   const [groups, setGroups] = useState<GroupRef[]>([])
   const [budget, setBudget] = useState('500')
@@ -210,7 +210,10 @@ export function GroupOrder({ token, cart, onCommerceChange }: { token: CustomerS
           <button type="button" className="btn-soft" onClick={() => void perform(() => command('unlock'))}>Unlock group</button>
           <p className="muted-copy">Unlocking keeps the imported basket in your cart.</p>
         </div>}
-        {group.receipt && <p className="inline-warn">Simulated group order placed. Track it from Orders.</p>}
+        {group.receipt && <div className="group-actions">
+          <p className="muted-copy" role="status">Simulated group order placed. Track it from Orders.</p>
+          <button type="button" className="btn-primary" onClick={() => onTrackOrder(group.receipt!.order_id)}>Track group order</button>
+        </div>}
       </>}
       {busy && <p className="muted-copy" role="status">Updating group…</p>}
     </fieldset>

@@ -105,3 +105,8 @@ owner review at the close of that audit.
 For P11-A.2 the owner approved publishing the audited source to `main` and
 reusing its completed regressions. Permanent migration, ledger transfer,
 provider traffic and deployment remain separate decisions.
+
+## P12-H customer cart checkout, 2026-12-24
+
+- The owner asked for manual checkout without switching to Genie. This supersedes the earlier P4 choice of no public placement route. The cart calls the existing shared approval service, so MCP, group and cart orders keep one set of rules.
+- Orders, Memory and Account keep their uncluttered layout. Their cart opens as a drawer on request.

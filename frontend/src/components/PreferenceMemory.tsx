@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AlertTriangle, CheckCircle2, ShieldAlert, Sparkles, Trash2 } from 'lucide-react'
 import {
   account,
@@ -42,6 +42,7 @@ export function PreferenceMemory({
   orders,
   cart,
   onAddDish,
+  headerControls,
 }: {
   token: CustomerSession
   hidden?: boolean
@@ -49,6 +50,7 @@ export function PreferenceMemory({
   orders: OrderReceipt[]
   cart?: Cart
   onAddDish: (dish: Dish, restaurant: Restaurant) => void
+  headerControls?: ReactNode
 }) {
   const [enabled, setEnabled] = useState(false)
   const [clearedAt, setClearedAt] = useState<string | null>(null)
@@ -223,6 +225,7 @@ export function PreferenceMemory({
           {cart?.restaurant && <p className="muted-copy">Current cart · {cart.restaurant.name}</p>}
         </div>
         <div className="memory-controls">
+          {headerControls}
           {!enabled ? (
             <button type="button" className="btn-primary btn-compact" onClick={() => persist(true, clearedAt)}>
               Enable suggestions

@@ -4,8 +4,10 @@ import os
 import secrets
 import subprocess
 import sys
+import tempfile
 from contextlib import contextmanager
 from dataclasses import replace
+from pathlib import Path
 from uuid import uuid4
 
 from alembic import command
@@ -43,6 +45,10 @@ def migrate(engine, action=command.upgrade, *args):
         action(config, *(args or (("head",) if action == command.upgrade else ())))
 
 
+# Real orders cross every simulator stage by moving a test-only commerce clock.
+CLOCKED = "checkout.spec.ts"
+
+
 def browser_suite(args=()):
     from fixtures_catalog import synthetic
 
@@ -51,8 +57,8 @@ def browser_suite(args=()):
     # Each batch has a fresh disposable API and database; production limits
     # remain active for every browser test.
     existing = [path.name for path in sorted((web / "tests").glob("*.spec.ts"))
-                if path.name != "p12.spec.ts"]
-    batches = [list(args)] if args else [existing, ["p12.spec.ts"]]
+                if path.name not in {"p12.spec.ts", CLOCKED}]
+    batches = [list(args)] if args else [existing, ["p12.spec.ts"], [CLOCKED]]
     result = 0
     for batch in batches:
         code = run_browser_batch(web, batch, synthetic)
@@ -62,7 +68,9 @@ def browser_suite(args=()):
 
 
 def run_browser_batch(web, args, synthetic):
-    with disposable() as settings:
+    with disposable() as settings, tempfile.TemporaryDirectory() as scratch:
+        clock = Path(scratch, "simulator-clock")
+        clock.write_text("0")
         engine = build_engine(settings)
         try:
             migrate(engine)
@@ -78,6 +86,7 @@ def run_browser_batch(web, args, synthetic):
                 "POSTGRES_DB": settings.database,
                 "AI_ENABLED": "false",
                 "JWT_SECRET": secrets.token_hex(48),
+                **({"SIMULATOR_CLOCK_FILE": str(clock)} if CLOCKED in args else {}),
             },
             check=False,
         )

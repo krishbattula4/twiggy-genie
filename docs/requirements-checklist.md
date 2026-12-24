@@ -473,3 +473,38 @@ P4 implements the simulated city reference, 20 km/h travel assumption, zero extr
 - Simulation acceptance, time policy, fee rules, spice zero, allergen coverage and data redistribution rights.
 - Challenge timing and submission evidence, hosting rules, scoring rubric, required demo materials and any additional milestones.
 - Confirm model identifiers, free access and how quotas are shared before any separately authorized live integration check.
+
+## P12-H journey reconciliation and manual checkout, 2026-12-24
+
+Baseline `e10e60f`. Source publication only, not deployed. AI disabled.
+
+Production identity: Render and Vercel both report `e10e60f`. A clean local build matches the hosted
+index.html, JS (`8078b64766a83aac…`) and CSS (`e12a7a4dec8544d7…`). The deployment was current. The gaps were in the source.
+
+| Gap found in the deployed source | Local result |
+| --- | --- |
+| Cart preview had no way to place an order | Review, explicit approval and placement in the cart through `POST /api/orders/confirm`. A separate second dialog above ₹2,000 |
+| An uncertain reply could not be resolved from the cart | Retry with the original key returns the original order. Expired or changed reviews must be reviewed again |
+| Steam, scooter and progress existed only in Orders | The Genie receipt shows the same component |
+| Preparing progress never moved. The scooter left before its On the way stop | Progress follows server events and the simulated estimate within each stage |
+| Celebrations were lost outside Orders | Opaque dismissible toast with View order, clear of the composer |
+| Phones listed history and filters above live progress | Live progress comes first in one-column layouts |
+| Desktop cart was unreachable from Orders, Memory and Account | Cart button opens a drawer. View cart now works after a reorder |
+| Dark-theme food cards gained no depth on hover | Dark hover elevation added |
+| Empty Orders and placed group orders dead-ended | Browse catalog and Track group order actions |
+
+| Check | Result |
+| --- | --- |
+| Backend, disposable PostgreSQL 17 | 306 passed, 34 subtests passed, including seven new checkout API tests and all MCP tests |
+| Browser, disposable databases | 45 passed. `checkout.spec.ts` moves real orders from placement to delivery with a test-only commerce clock |
+| Motion | Steam, scooter, sparks and card elevation verified by changing computed styles inside the viewport |
+| Screenshots | `.cache/p12-h-journeys`: every stage in both themes at 1366 and 390 px |
+
+Endpoint review of `POST /api/orders/confirm` found no security blocker. It requires a current bearer, scopes the
+quote to its owner, and rejects expired quotes and any change to the cart version, address, profile, price or
+constraints. Above ₹2,000 a repeated first call returns the same challenge and never places. Only a separate call with
+the challenge does. Row locks and owner-scoped keys give one order under replay and concurrency. Totals,
+identities and approval flags are rejected. As with MCP, a compromised bearer could simulate approval.
+
+Limits: the synthetic catalog has no matching food photos, so local card images show the fallback. The hosted
+journeys were not exercised with a production account, to avoid production writes.

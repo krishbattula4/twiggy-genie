@@ -78,6 +78,7 @@ All routes require a current regular or evaluation bearer. Success is HTTP 200. 
 | DELETE /api/cart/items/{dish_id} | Write options in query | Basket after removal |
 | DELETE /api/cart | Write options in query | Empty basket |
 | POST /api/orders/preview | Optional JSON with address_id, limits and write options | Five-minute quote using the owned default unless another owned active address is selected |
+| POST /api/orders/confirm | confirmation_id, idempotency_key (UUID), optional second_challenge. Extra fields such as totals return 422 | `placed` with the receipt, or `second_approval_required` with second_challenge above ₹2,000 |
 | GET /api/orders | limit 1–50 (default 20), offset 0–100000 | Receipts newest first |
 | GET /api/orders/{order_id} | UUID | Receipt with all elapsed transitions |
 | POST /api/orders/{order_id}/cancel | UUID, no body | Cancelled receipt, including repeat requests. Late requests return 409 after recording elapsed transitions |
@@ -98,7 +99,7 @@ For example, request `GET /api/restaurants?diet=veg&under=300&limit=5` then send
 - User-supplied destination pins are eligible for simulated estimates within the city's catalog radius (the farthest restaurant from its medoid). This conservative radius supports simulation only. Outside it, `destination_type` is `outside_catalog_coverage`, travel and total are null, and deadline filtering and preview reject with `eta_unknown`. Evaluation continues to use its city medoid and the 20 km/h simulation.
 - A basket contains cart_id, version, restaurant, lines (dish, quantity, unit_paise, subtotal_paise, blockers), total_paise, additional_fees_paise (zero), constraints, blockers, eta and limitation.
 - Send `{}` to preview. The response carries confirmation_id, cart, destination, profile_version, approvals_required (two above 200000 paise, otherwise one), expires_at and simulated. A new preview replaces the previous one. The ID alone confers no authorization.
-- Receipts include order_id, placed_at, status, events with status and occurred_at, cart, destination and simulated. See the [schedule](../ARCHITECTURE.md#lifecycles). REST exposes no approval or placement route.
+- Receipts include order_id, placed_at, status, events with status and occurred_at, cart, destination and simulated. See the [schedule](../ARCHITECTURE.md#lifecycles). The customer cart approves through POST /api/orders/confirm, which uses the same validation, stages and idempotent placement as MCP place_order. After an uncertain response, repeat the identical request with its original idempotency_key.
 - Business failures include a stable code and safe message, for example `{"error":"closed","message":"This restaurant is closed."}`. Unknown restaurant, dish, line or order returns 404. Unresolved exclusions, missing label metadata or quantity overflow return 422. Conflicts such as diet_conflict, allergen_conflict, different_restaurant, over_budget, cart_changed, key_conflict, too_late and not_cancellable return 409.
 
 ## Authenticated MCP in P5

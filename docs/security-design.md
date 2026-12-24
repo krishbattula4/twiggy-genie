@@ -46,7 +46,7 @@ Allow exactly the configured Host and matching Origin if present, with SDK DNS r
 
 ## Independent approval
 
-The owner confirmed an external host trust boundary for P5. An authenticated placement call on a reviewed quote attests to host approval. The server cannot verify a person saw or authorized it. A compromised or dishonest bearer holder could simulate approval. Use only trusted hosts. No client parameter selects an authorization mode. REST stops at preview. There is no signing endpoint.
+The owner confirmed an external host trust boundary for P5. An authenticated placement call on a reviewed quote attests to host approval. The server cannot verify a person saw or authorized it. A compromised or dishonest bearer holder could simulate approval. Use only trusted hosts. No client parameter selects an authorization mode. REST `POST /api/orders/confirm` carries the signed-in customer's own cart approval through this same adapter. It has the same limits: it accepts no totals, identities or approval flags, and a compromised bearer could simulate approval. There is no signing endpoint.
 
 The external adapter records a stage only after locked validation. For high totals it rotates a private random nonce tagged for external use, returns a separate digest bound to owner, quote, nonce and snapshot, and commits only the first stage. A repeated bare call cannot authorize stage two. A matching challenge on a subsequent call is compared in constant time. Internal signed and external stages cannot be combined. The signed verifier remains available for isolated testing. The internal verifier fails closed without a separate authority key. Tests generate an isolated key and sign assertions in a disposable environment. Leave COMMERCE_APPROVAL_KEY unset locally.
 

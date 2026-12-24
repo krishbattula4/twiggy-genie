@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
   Ban,
@@ -11,14 +11,12 @@ import {
   RefreshCw,
   RotateCcw,
   Search,
-  Sparkles,
   Truck,
 } from 'lucide-react'
 import {
   account,
   type CustomerSession,
   AccountError,
-  formatEta,
   formatRupees,
   type Cart,
   type OrderReceipt,
@@ -26,6 +24,7 @@ import {
 } from '../api'
 import { CartSwitchDialog } from './CartSwitchDialog'
 import { FoodPhoto } from './FoodPhoto'
+import { OrderCelebration, OrderProgress, type Celebration } from './OrderProgress'
 import { OrdersSkeleton } from './Skeletons'
 
 const STEPS = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED'] as const
@@ -64,77 +63,6 @@ function formatOrderWhen(iso: string) {
   return `${day}, ${time}`
 }
 
-function computeSimulatedProgress(order: OrderReceipt, now: number): {
-  percent: number
-  label: string
-  stage: 'placed' | 'accepted' | 'preparing' | 'transit' | 'delivered' | 'cancelled'
-} {
-  if (order.status === 'CANCELLED') {
-    return { percent: 0, label: 'Order cancelled · simulation stopped', stage: 'cancelled' }
-  }
-  if (order.status === 'DELIVERED') {
-    return { percent: 100, label: 'Delivered (simulated)', stage: 'delivered' }
-  }
-  if (order.status === 'PLACED') {
-    return { percent: 4, label: 'Waiting for kitchen acceptance (simulated)', stage: 'placed' }
-  }
-  if (order.status === 'ACCEPTED') {
-    return { percent: 18, label: 'Kitchen accepted · starting prep (simulated)', stage: 'accepted' }
-  }
-  if (order.status === 'PREPARING') {
-    return { percent: 36, label: 'Cooking in the kitchen (simulated)', stage: 'preparing' }
-  }
-  // OUT_FOR_DELIVERY: interpolate strictly from the server-recorded event timestamp and simulated travel ETA.
-  const travelMinutes = order.cart.eta?.travel_minutes
-  const outEvent = order.events.find(item => item.status === 'OUT_FOR_DELIVERY')
-  if (travelMinutes != null && travelMinutes > 0 && outEvent) {
-    const elapsedMs = Math.max(0, now - Date.parse(outEvent.occurred_at))
-    const totalMs = travelMinutes * 60_000
-    const ratio = Math.min(1, elapsedMs / totalMs)
-    const percent = Math.round(42 + ratio * 52)
-    return {
-      percent,
-      label: `On the way · simulated progress (${Math.round(ratio * 100)}% of ${travelMinutes} min est.)`,
-      stage: 'transit',
-    }
-  }
-  return { percent: 68, label: 'On the way · simulated progress (no ETA)', stage: 'transit' }
-}
-
-function CookingPotSvg({ active }: { active: boolean }) {
-  return (
-    <span className={`sim-kitchen-pot ${active ? 'is-cooking' : ''}`} aria-hidden="true">
-      <svg width="34" height="34" viewBox="0 0 36 36" fill="none" focusable="false">
-        <path className="steam-wisp steam-wisp-1" d="M12.5 14C11.2 11.5 13.8 9.8 12.6 7" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <path className="steam-wisp steam-wisp-2" d="M18 13.5C16.7 10.6 19.4 8.6 18.1 5.5" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <path className="steam-wisp steam-wisp-3" d="M23.5 14C22.2 11.5 24.8 9.8 23.6 7" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" />
-        <rect x="8.5" y="16.5" width="19" height="11.5" rx="4.5" fill="var(--surface)" stroke="currentColor" strokeWidth="2" />
-        <path d="M5.5 19.5H8.5M27.5 19.5H30.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-        <path d="M12.5 16.5H23.5" stroke="var(--accent)" strokeWidth="2.4" strokeLinecap="round" />
-        <path d="M10.5 31H25.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" opacity="0.45" />
-      </svg>
-    </span>
-  )
-}
-
-function ScooterSvg() {
-  return (
-    <svg width="34" height="24" viewBox="0 0 38 26" fill="none" focusable="false" aria-hidden="true">
-      <circle cx="9" cy="20" r="4" fill="var(--surface)" stroke="currentColor" strokeWidth="2.1" />
-      <circle cx="9" cy="20" r="1.4" fill="var(--accent)" />
-      <circle cx="29" cy="20" r="4" fill="var(--surface)" stroke="currentColor" strokeWidth="2.1" />
-      <circle cx="29" cy="20" r="1.4" fill="var(--accent)" />
-      <path d="M13 20H21L24.5 13.5H27.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="M7.5 15.5C9.5 12.2 14.2 12 17.8 14L20.5 18.5H9.5" fill="var(--accent-soft)" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
-      <rect x="5" y="6.5" width="9.5" height="7" rx="2" fill="var(--accent-fill)" />
-      <path d="M8 9.2H11.5" stroke="var(--accent-ink)" strokeWidth="1.6" strokeLinecap="round" />
-      <path d="M23.5 9.5L26 10.5L28 16.5" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" />
-      <circle cx="30" cy="11.5" r="2.2" fill="var(--warn)" />
-      <path className="scooter-puff" d="M2.2 19.5H4.2M1 16.8H3.4" stroke="var(--quiet)" strokeWidth="1.5" strokeLinecap="round" opacity="0.65" />
-    </svg>
-  )
-}
-
 type StatusFilter = 'all' | 'active' | 'delivered' | 'cancelled'
 type StreamState = 'idle' | 'connecting' | 'live' | 'reconnecting' | 'ended' | 'error'
 export type TrackingStatus = { orderId?: string; state: StreamState; error: string }
@@ -146,15 +74,6 @@ type PendingReorder = {
   items: { dish_id: string; name: string; quantity: number }[]
   skipped: { name: string; reason: string }[]
 }
-
-type Celebration = {
-  orderId: string
-  kind: 'placed' | 'delivered'
-  restaurant: string
-  at: number
-}
-
-const SPARK_ANGLES = [0, 45, 90, 135, 180, 225, 270, 315]
 
 export function OrderTracker({
   token,
@@ -171,6 +90,9 @@ export function OrderTracker({
   onOpenCart,
   onRefreshCart,
   onGoToChat,
+  onBrowse,
+  onViewOrder,
+  headerControls,
 }: {
   token: CustomerSession
   cart?: Cart
@@ -186,6 +108,9 @@ export function OrderTracker({
   onOpenCart?: () => void
   onRefreshCart?: () => void
   onGoToChat?: () => void
+  onBrowse?: () => void
+  onViewOrder?: (orderId: string) => void
+  headerControls?: ReactNode
 }) {
   const [orders, setOrders] = useState<OrderReceipt[]>([])
   const [hasMore, setHasMore] = useState(false)
@@ -216,6 +141,7 @@ export function OrderTracker({
   activeOrderRef.current = activeOrderId
   const seenStatusesRef = useRef<Map<string, string> | null>(null)
   const celebratedRef = useRef<Set<string>>(new Set())
+  const detailRef = useRef<HTMLDivElement>(null)
 
   const triggerCelebration = useCallback((order: OrderReceipt, kind: 'placed' | 'delivered') => {
     const key = `${order.order_id}:${kind}`
@@ -252,9 +178,9 @@ export function OrderTracker({
     if (!celebration) return
     const timer = window.setTimeout(() => {
       setCelebration(current => (current?.at === celebration.at ? null : current))
-    }, 3600)
+    }, hidden ? 8000 : 3600)
     return () => window.clearTimeout(timer)
-  }, [celebration])
+  }, [celebration, hidden])
 
   useEffect(() => { onOrdersLoadedRef.current?.(orders) }, [orders])
   useEffect(() => {
@@ -652,14 +578,9 @@ export function OrderTracker({
   const eventMap = new Map(current?.events.map(item => [item.status, item.occurred_at]) ?? [])
   const currentStepIndex = current ? STEPS.indexOf(current.status as (typeof STEPS)[number]) : -1
   const cancelSeconds = current?.status === 'PLACED' ? Math.max(0, Math.ceil((Date.parse(current.placed_at) + 15000 - now) / 1000)) : 0
-  const simProgress = current ? computeSimulatedProgress(current, now) : null
-  const isPreparing = current?.status === 'PREPARING'
-  const isInTransit = current?.status === 'OUT_FOR_DELIVERY'
-  const isDelivered = current?.status === 'DELIVERED'
-
   useEffect(() => {
     if (hidden) return
-    if (current?.status !== 'PLACED' && current?.status !== 'OUT_FOR_DELIVERY') return
+    if (current?.status !== 'PLACED') return
     setNow(Date.now())
     const timer = window.setInterval(() => setNow(Date.now()), 1000)
     return () => window.clearInterval(timer)
@@ -671,32 +592,14 @@ export function OrderTracker({
       }`
     : ''
 
-  const celebrationBanner = celebration && !hidden ? (
-    <div
-      className={`order-celebration celebration-${celebration.kind}`}
-      role="status"
-      aria-live="polite"
-    >
-      <span className="celebration-burst" aria-hidden="true">
-        {SPARK_ANGLES.map(angle => (
-          <i key={angle} style={{ ['--spark-angle' as string]: `${angle}deg` }} />
-        ))}
-      </span>
-      <Sparkles aria-hidden size={18} className="celebration-icon" />
-      <div>
-        <strong>
-          {celebration.kind === 'delivered'
-            ? 'Simulated order delivered!'
-            : 'Simulated order placed!'}
-        </strong>
-        <p className="muted-copy">
-          {celebration.kind === 'delivered'
-            ? `${celebration.restaurant} order reached the simulated destination.`
-            : `Tracking live SSE lifecycle updates from ${celebration.restaurant}.`}
-        </p>
-      </div>
-    </div>
-  ) : null
+  const celebrationBanner = celebration && (
+    <OrderCelebration
+      celebration={celebration}
+      toast={hidden}
+      onView={() => { setCelebration(null); onViewOrder?.(celebration.orderId) }}
+      onDismiss={() => setCelebration(null)}
+    />
+  )
 
   return (
     <section
@@ -724,21 +627,25 @@ export function OrderTracker({
         />
       )}
 
-      {celebration && celebration.orderId !== current?.order_id && celebrationBanner}
+      {(hidden || celebration?.orderId !== current?.order_id) && celebrationBanner}
 
       <div className="view-header orders-heading">
         <div>
           <h1 className="view-title">Orders &amp; live tracking</h1>
         </div>
-        <button
-          type="button"
-          className="btn-soft btn-compact"
-          onClick={() => setReloadTick(n => n + 1)}
-          disabled={loading}
-        >
-          <RefreshCw aria-hidden size={14} className={loading ? 'spin' : ''} />
-          <span>Refresh</span>
-        </button>
+        <div className="view-header-actions">
+          <button
+            type="button"
+            className="btn-soft btn-compact"
+            aria-label="Refresh"
+            onClick={() => setReloadTick(n => n + 1)}
+            disabled={loading}
+          >
+            <RefreshCw aria-hidden size={14} className={loading ? 'spin' : ''} />
+            <span className="hide-xs">Refresh</span>
+          </button>
+          {headerControls}
+        </div>
       </div>
       <p className="muted-copy">Simulated progress follows live server updates. No GPS tracking.</p>
 
@@ -757,17 +664,16 @@ export function OrderTracker({
             <Truck size={24} />
           </span>
           <h3>No simulated orders yet</h3>
-          <p className="muted-copy">Review a basket with Genie to follow real SSE lifecycle updates here.</p>
-          {onGoToChat && (
-            <button type="button" className="btn-primary" onClick={onGoToChat}>
-              Ask Genie
-            </button>
-          )}
+          <p className="muted-copy">Add dishes to your cart and place a simulated order to follow its progress here.</p>
+          <div className="empty-actions">
+            {onBrowse && <button type="button" className="btn-primary" onClick={onBrowse}>Browse catalog</button>}
+            {onGoToChat && <button type="button" className="btn-soft" onClick={onGoToChat}>Ask Genie</button>}
+          </div>
         </div>
       )}
 
       {orders.length > 0 && (
-        <>
+        <div className="tracker-layout">
           <div className="order-toolbar" aria-label="Filter order history">
             <div className="search-input-wrap order-search-wrap">
               <Search aria-hidden size={15} />
@@ -832,6 +738,8 @@ export function OrderTracker({
                           onClick={() => {
                             setSelectedId(order.order_id)
                             onSelectOrder?.(order.order_id)
+                            // Narrow layouts show the tracking detail above the history list.
+                            detailRef.current?.scrollIntoView({ block: 'nearest' })
                           }}
                           aria-pressed={isSelected}
                         >
@@ -876,7 +784,7 @@ export function OrderTracker({
             </div>
 
             {current && (
-              <div className={`tracker-detail status-${current.status.toLowerCase()}`}>
+              <div ref={detailRef} className={`tracker-detail status-${current.status.toLowerCase()}`}>
                 <div className="tracker-detail-head">
                   <div>
                     <h3>{current.cart.restaurant?.name ?? 'Order receipt'}</h3>
@@ -924,64 +832,9 @@ export function OrderTracker({
                   </div>
                 )}
 
-                {celebration && celebration.orderId === current.order_id && celebrationBanner}
+                {!hidden && celebration?.orderId === current.order_id && celebrationBanner}
 
-                {simProgress && (
-                  <div
-                    className={`sim-route-card sim-${simProgress.stage}`}
-                    aria-label="Simulated delivery progress"
-                  >
-                    <div className="sim-route-head">
-                      <span className="sim-route-status">
-                        {isPreparing ? (
-                          <CookingPotSvg active />
-                        ) : isDelivered ? (
-                          <PackageCheck aria-hidden size={18} className="sim-delivered-icon" />
-                        ) : isInTransit ? (
-                          <Truck aria-hidden size={17} className="sim-transit-icon" />
-                        ) : current.status === 'CANCELLED' ? (
-                          <Ban aria-hidden size={18} className="sim-cancelled-icon" />
-                        ) : (
-                          <Clock aria-hidden size={16} />
-                        )}
-                        <span>{simProgress.label}</span>
-                      </span>
-                      <span className="sim-badge">Simulated · no GPS</span>
-                    </div>
-
-                    {current.status !== 'CANCELLED' && (
-                      <div className="sim-track-stage" aria-hidden="true">
-                        <div className="sim-track-rail">
-                          <div
-                            className="sim-track-fill"
-                            style={{ width: `${simProgress.percent}%` }}
-                          />
-                        </div>
-                        <div className="sim-track-stops">
-                          <span className={`sim-stop ${currentStepIndex >= 0 ? 'is-lit' : ''}`} style={{ left: '4%' }} />
-                          <span className={`sim-stop ${currentStepIndex >= 2 ? 'is-lit' : ''}`} style={{ left: '36%' }} />
-                          <span className={`sim-stop ${currentStepIndex >= 3 ? 'is-lit' : ''}`} style={{ left: '68%' }} />
-                          <span className={`sim-stop ${currentStepIndex >= 4 ? 'is-lit' : ''}`} style={{ left: '96%' }} />
-                        </div>
-                        <div
-                          className={`sim-scooter ${isInTransit ? 'is-moving' : ''} ${isDelivered ? 'is-arrived' : ''}`}
-                          style={{ left: `${Math.min(96, Math.max(4, simProgress.percent))}%` }}
-                        >
-                          <ScooterSvg />
-                        </div>
-                        <div className="sim-track-labels">
-                          <span>Kitchen</span>
-                          <span>Preparing</span>
-                          <span>On the way</span>
-                          <span>Delivered</span>
-                        </div>
-                      </div>
-                    )}
-                    {current.cart.eta && current.status !== 'CANCELLED' && current.status !== 'DELIVERED' && (
-                      <p className="muted-copy sim-eta-note tabular">{formatEta(current.cart.eta)}</p>
-                    )}
-                  </div>
-                )}
+                <OrderProgress order={current} active={!hidden} />
 
                 <ol className="lifecycle-steps" aria-label="Order status timeline">
                   {current.status === 'CANCELLED' ? (
@@ -1081,7 +934,7 @@ export function OrderTracker({
               </div>
             )}
           </div>
-        </>
+        </div>
       )}
     </section>
   )

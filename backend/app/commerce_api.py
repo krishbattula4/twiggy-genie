@@ -1,4 +1,4 @@
-"""Thin REST adapters. Approval and placement have no public P4 endpoints."""
+"""Thin REST adapters. Checkout reuses the shared quote, approval and placement service."""
 
 import asyncio
 import json
@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from .commerce.cart import ActiveCart
 from .commerce.catalog import discover
-from .commerce.checkout import preview
+from .commerce.checkout import external_placement, preview
 from .commerce.context import Context, transaction
 from .commerce.contracts import (
     Basket,
@@ -59,6 +59,25 @@ class CartReorder(CartSnapshot):
     items: list[ReorderItem] = Field(min_length=1, max_length=25)
     mode: Literal["add", "replace"] = "add"
     idempotency_key: Key
+
+
+class OrderApproval(BaseModel):
+    """One deliberate approval of one reviewed quote. Totals are never accepted."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    confirmation_id: str = Field(pattern=r"^[A-Za-z0-9_-]{43}$")
+    second_challenge: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    idempotency_key: UUID = Field(strict=False)
+
+
+class Placed(BaseModel):
+    status: Literal["placed"] = "placed"
+    receipt: Receipt
+
+
+class SecondApproval(BaseModel):
+    status: Literal["second_approval_required"] = "second_approval_required"
+    second_challenge: str
 
 
 def conflict_response(_: Request, exc: Conflict):
@@ -154,6 +173,18 @@ def clear(ctx: Work, options: Annotated[DeleteOptions, Query()]) -> Basket:
 @commerce.post("/orders/preview")
 def quote(ctx: Work, payload: Preview | None = None) -> Quote:
     return preview(ctx, payload or Preview())
+
+
+@commerce.post("/orders/confirm")
+def confirm_order(payload: OrderApproval, ctx: Work) -> Placed | SecondApproval:
+    # The signed-in customer approves in the cart. Above INR 2,000 the first call only
+    # records stage one; the order needs a separate request carrying its challenge.
+    result = external_placement(
+        ctx, payload.confirmation_id, payload.second_challenge, f"web:{payload.idempotency_key}"
+    )
+    if isinstance(result, str):
+        return SecondApproval(second_challenge=result)
+    return Placed(receipt=result)
 
 
 @commerce.get("/orders")

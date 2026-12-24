@@ -15,7 +15,7 @@ export async function checkHealth(signal: AbortSignal): Promise<void> {
 }
 
 export class AccountError extends Error {
-  constructor(public readonly status: number, message?: string, public readonly retryAfterMs = 60000) {
+  constructor(public readonly status: number, message?: string, public readonly retryAfterMs = 60000, public readonly code?: string) {
     super(message || 'Check the submitted details and try again.')
   }
 }
@@ -236,6 +236,7 @@ export type Cart = {
 }
 
 export type Preview = {
+  confirmation_id: string
   cart: Cart
   expires_at: string
   approvals_required: number
@@ -256,6 +257,10 @@ export type OrderReceipt = {
   destination: { city: string; source: string; address_text: string | null }
   simulated?: boolean
 }
+
+export type CheckoutResult =
+  | { status: 'placed'; receipt: OrderReceipt }
+  | { status: 'second_approval_required'; second_challenge: string }
 
 export type TraceEntry = {
   name: string
@@ -318,7 +323,7 @@ export async function account(path: string, method: string, token?: CustomerSess
   const response = token ? await token.request(path, options) : await fetch(endpoint(path), options)
   if (!response.ok) {
     const data = await response.json().catch(() => null)
-    throw new AccountError(response.status, data?.message, retryAfter(response))
+    throw new AccountError(response.status, data?.message, retryAfter(response), data?.error)
   }
   return response.status === 204 ? undefined : response.json()
 }
