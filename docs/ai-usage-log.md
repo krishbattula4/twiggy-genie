@@ -284,3 +284,5 @@ served and measured instead. Smooth scrolling made the page mistake its own move
 27 replies until positioning became immediate. High zoom first hid the Cart and Trace buttons, which were restored. One
 delivery announcement check failed while four browser suites shared the computer, then passed alone and in two full runs
 of its suite. No commit, deployment, migration, provider call or production write.
+The owner then authorized publication and confirmed Render Auto-Deploy was off. The first CI run failed one new test on the
+registration limit, so the new browser tests were given their own test server.

@@ -635,3 +635,5 @@ The organizer's full scoring rubric is not available to this project, so this au
 | Tracker position after ordering | Recorded: the chat opens at the top of the tracker, and the reading position stays fixed through later stages | Passed |
 
 No new blocker was found. Eight original evaluation cases remain incomplete, as before P12-K. The tracker position was checked in a recording, not by a permanent test. One new layout test first failed on a 12 px gap below the newest reply. The gap was fixed and the test passed. The checkout, voice panel and catalog suites ran before that last 12 px adjustment.
+
+The first CI run on `5a43d59` passed all backend tests and 58 of 59 browser tests. The password test was refused by the registration limit (HTTP 429), because the general group shares one server and the new tests added sign-ups. Local runs had split the files and did not show it. The new tests now run as their own group. Application code and the limit are unchanged.
