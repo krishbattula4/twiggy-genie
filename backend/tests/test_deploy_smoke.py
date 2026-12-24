@@ -34,3 +34,20 @@ def test_verified_tls_uses_ca_bundle_and_preserves_explicit_override(monkeypatch
     monkeypatch.setenv("PGSSLROOTCERT", "trusted-ca-file.crt")
     options = db.build_engine(DatabaseSettings(password="test-only"))
     assert options["connect_args"]["sslrootcert"] == "trusted-ca-file.crt"
+
+
+def test_public_target_needs_separate_write_confirmation(monkeypatch, capsys):
+    monkeypatch.setattr(smoke, "run_smoke", lambda *a, **kw: pytest.fail("contacted a public host"))
+    with pytest.raises(SystemExit) as stopped:
+        smoke.main(["--target-origin", "https://example.com"])
+    assert stopped.value.code == 2
+    assert "--confirm-remote-writes" in capsys.readouterr().err
+
+
+def test_test_databases_are_created_only_on_this_computer(monkeypatch):
+    import testing
+
+    monkeypatch.setenv("POSTGRES_HOST", "db.example.com")
+    monkeypatch.setattr(testing, "create_engine", lambda *a, **kw: pytest.fail("connected"))
+    with pytest.raises(RuntimeError), testing.disposable():
+        pass

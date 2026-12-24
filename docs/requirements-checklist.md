@@ -555,3 +555,51 @@ publish catalog data, and the meaning of spice zero.
 
 Open: hosted tracking stays unfixed until an approved deployment. The last recorded offline evaluation passed 32 of 40
 official intents. It was not repeated here, and hosted live AI has not been evaluated.
+
+## P12-J accelerated order simulation, 2026-12-25
+
+Local implementation on top of `e2db54b`. Not deployed when written. No migration or live inference.
+
+| Requirement | Local result |
+| --- | --- |
+| Customer orders complete in about 120 seconds | Passed in real time. Server events at 0, 15, 30, 90 and 120 seconds for a 14-minute estimate |
+| Five stages, cancellation and server timestamps | Passed one microsecond before and exactly at every deadline. Cancellation still closes at 15 seconds |
+| Distance-based estimate | Unchanged and shown separately from the simulated time left |
+| Existing orders | Keep their stored schedule. No migration |
+| Account types | Every new order uses the same schedule. The offline official run matched the previous results case by case |
+| MCP | All eight schemas identical to `e2db54b` |
+| Steam, bike and celebrations in Orders and Genie | Passed in both themes at 1366 and 390 px |
+
+Checks: 317 backend tests with 34 subtests, 50 browser tests, Ruff, type check, lint, deployment config and dataset
+hashes passed. Evidence is in `.cache/p12-j`, kept private.
+
+## P12-J group ordering and chat spacing, 2026-12-25
+
+Local implementation on top of `e2db54b`, together with the order simulation above. Not deployed when written. No migration or live inference. Reproduced first with two new local accounts, the official catalog and real API replies.
+
+| Requirement | Before | Local result |
+| --- | --- | --- |
+| B3 shared group ordering | Group panel at the foot of Account. No dishes after creating a group | Dedicated page. Eligible restaurants and the link appear at once |
+| Search and menus | "veg biryani" and cuisines found nothing. No route to the shared menu | Dish, restaurant, cuisine and veg terms. The shared menu opens by itself |
+| Adding dishes | Quantity form about 3,000 px below the visible area | Add and quantity controls on each dish |
+| Strictest diet and combined allergens | Two members were refused 4 and 9 of 18 suggestions | Every dish offered is accepted by the group |
+| Long sessions | Stopped after 100 actions. Ten groups per account for life | Recent actions kept. Ten active groups |
+| G3 live tracking for the group | Host only | Both customers saw every stage. Delivered 121 s after placement in real time |
+| Chat spacing | Welcome and short chats stuck to the top | Passed at 1366, 1920 and 390 px, with the cart and trace open and closed |
+
+Checks: 322 backend tests with 34 subtests, 52 browser tests, Ruff, type check, lint, build, deployment config and dataset hashes passed. The offline official run and all eight MCP schemas are unchanged. Screenshots and two recordings are in `.cache/p12-j2`, kept private.
+
+### P12-J final review, 2026-12-25
+
+| Review item | Result |
+| --- | --- |
+| Membership and guest privacy | Non-members get 403. Guests never receive the address, order ID or review |
+| Ended accounts | One ended guest account no longer blocks the group. A review that included it must be repeated |
+| Concurrent edits | A guest's edit could be dropped while the host tapped quickly. It is now retried, and the version check is unchanged |
+| Bounded storage | Ten groups per host, ended groups deleted on the next creation, 30 recent replies per group |
+| Bounded polling | Stops after delivery or cancellation. Slows to 30 seconds while requests fail |
+| Simulation | The same 120-second schedule for every account type |
+| Test access | Test databases only on the local computer. Public smoke runs need a separate confirmation |
+| Sign-in | On the first screen of a 390 by 844 phone, in both themes |
+
+Affected regressions only: 85 backend and 47 browser tests passed. The offline official run is unchanged case by case and no MCP tool code changed. The full suites run in CI.

@@ -74,7 +74,7 @@ This verifies six local originals and imports catalog rows only, never intents. 
 8. Run the following against the approved HTTPS backend (creates two isolated evaluation identities and revokes tokens; it is not database-read-only):
 
 ```powershell
-backend/.venv/Scripts/python.exe backend/remote_mcp_smoke.py --target-origin https://<actual-render-host> --cold-start-timeout 90
+backend/.venv/Scripts/python.exe backend/remote_mcp_smoke.py --target-origin https://<actual-render-host> --confirm-remote-writes --cold-start-timeout 90
 ```
 
 Inspect both negotiation modes, exactly eight tool schemas and missing-confirmation refusal. The `--full-order` option requires explicit simulated-order authorization and nonempty eligible catalog data; it now fails on empty matches and verifies PLACED/CANCELLED states and token revocation. Never use it as a scheduled monitor. Logs expose fixed error types only, not exception text or tokens.

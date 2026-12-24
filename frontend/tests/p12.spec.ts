@@ -178,19 +178,17 @@ test('switches restaurants only after confirmation in catalog, Genie, memory and
   await expect(drawer.locator('.cart-restaurant strong')).toHaveText('Test Kitchen')
   await page.keyboard.press('Escape')
 
-  await click('Account'); await click('Use simulated Pune destination')
+  await click('Group')
   const group = page.getByRole('region', { name: 'Group ordering' })
   await group.getByRole('button', { name: 'Create group' }).click()
-  await group.getByLabel('Search group catalog').fill('Garden')
-  await group.getByRole('button', { name: 'Search dishes' }).click()
-  await group.getByRole('button', { name: 'Choose Garden', exact: true }).first().click()
-  await group.getByRole('button', { name: 'Update my items' }).click()
-  await click('Lock and review group')
+  await group.getByRole('article', { name: 'Demo % Kitchen' }).getByRole('button', { name: 'Add Garden', exact: true }).click()
+  await group.getByRole('button', { name: 'Use simulated Pune destination' }).click()
+  await click('Review and check out')
   await expect(modal).toContainText('group basket from Demo % Kitchen')
   await modal.getByRole('button', { name: 'Cancel' }).click()
-  await expect(group.getByText('Your current cart is from Test Kitchen.', { exact: false })).toBeVisible()
-  await click('Lock and review group'); await move.click()
-  await expect(group.getByRole('button', { name: 'Confirm simulated group order' })).toBeVisible()
+  await expect(group.getByText('Your own cart from Test Kitchen will be replaced', { exact: false })).toBeVisible()
+  await click('Review and check out'); await move.click()
+  await expect(group.getByRole('button', { name: 'Confirm simulated order' })).toBeVisible()
 })
 
 test('application pages fit desktop and mobile in both themes', async ({ page }) => {
@@ -212,7 +210,7 @@ test('application pages fit desktop and mobile in both themes', async ({ page })
       const desktop = size.width > 1000
       const pages = [
         [desktop ? 'Genie chat' : 'Genie', 'Genie chat'],
-        ['Catalog', 'Catalog'], ['Orders', 'Orders and live tracking'],
+        ['Catalog', 'Catalog'], [desktop ? 'Group order' : 'Group', 'Group ordering'], ['Orders', 'Orders and live tracking'],
         ['Memory', 'Preference memory'], [desktop ? 'Account & profile' : 'Account', 'Account and preferences'],
       ]
       for (const [button, region] of pages) {
@@ -235,9 +233,6 @@ test('application pages fit desktop and mobile in both themes', async ({ page })
           else await page.keyboard.press('Escape')
         }
       }
-      const group = page.getByRole('region', { name: 'Group ordering' })
-      await expect(group.getByRole('button', { name: 'Create group' })).toBeVisible()
-      await group.screenshot({ path: path.join(screenshots, `${size.width}-${theme}-group.png`), animations: 'disabled' })
     }
   }
 })

@@ -1,7 +1,8 @@
 """Remote (or local loopback dry-run) eval-token and Streamable HTTP MCP smoke test.
 
 Never prints bearer tokens, headers, or secrets. Zero Gemini calls.
-Refuses to contact any remote URL unless --target-origin https://... is explicitly passed.
+Refuses to contact any remote URL unless --target-origin https://... is explicitly passed
+with --confirm-remote-writes, because every run creates temporary evaluation identities.
 """
 
 from __future__ import annotations
@@ -227,6 +228,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Also exercise simulated add/preview/place/track/cancel flow.",
     )
+    parser.add_argument(
+        "--confirm-remote-writes",
+        action="store_true",
+        help="Required for a public origin: the run creates temporary evaluation identities.",
+    )
     parser.add_argument("--cold-start-timeout", type=int, default=75)
     parser.add_argument("--request-timeout", type=int, default=20)
     parser.add_argument("--city", default="Pune")
@@ -247,6 +253,8 @@ def main(argv: list[str] | None = None) -> int:
             report["dry_run"] = True
     else:
         origin = _validate_target(args.target_origin, args.allow_loopback)
+        if origin.startswith("https://") and not args.confirm_remote_writes:
+            parser.error("a public origin also needs --confirm-remote-writes")
         report = run_smoke(
             origin,
             full_order=args.full_order,

@@ -6,7 +6,7 @@ from sqlalchemy import select
 
 from ..models import Order, StatusEvent
 from .context import Context
-from .contracts import Conflict, Event, Receipt
+from .contracts import Conflict, Event, Receipt, Timeline, TrackedReceipt
 
 
 @dataclass(frozen=True)
@@ -14,10 +14,13 @@ class Simulation:
     minute_seconds: int = 60
     accept_seconds: int = 15
     prepare_seconds: int = 30
+    total_seconds: int | None = None
 
     def schedule(self, eta):
         if not 0 < self.accept_seconds < self.prepare_seconds < self.minute_seconds:
             raise ValueError("Invalid simulator intervals")
+        if self.total_seconds is not None:
+            return self._accelerated(eta)
         return {
             "version": 1,
             "ACCEPTED": self.accept_seconds,
@@ -25,6 +28,26 @@ class Simulation:
             "OUT_FOR_DELIVERY": eta.prep_minutes * self.minute_seconds,
             "DELIVERED": eta.total_minutes * self.minute_seconds,
         }
+
+    def _accelerated(self, eta):
+        # Cancellation and the first stages keep their real length. The rest is shared between
+        # cooking and travel as in the estimate, with each always long enough to watch.
+        window = self.total_seconds - self.prepare_seconds
+        if window < self.prepare_seconds:
+            raise ValueError("Invalid simulator intervals")
+        ride = round(window * eta.travel_minutes / eta.total_minutes)
+        ride = min(window // 2, max(window // 3, ride))
+        return {
+            "version": 2,
+            "ACCEPTED": self.accept_seconds,
+            "PREPARING": self.prepare_seconds,
+            "OUT_FOR_DELIVERY": self.total_seconds - ride,
+            "DELIVERED": self.total_seconds,
+        }
+
+
+# Every new order uses this, whatever the account type. Older orders keep their stored schedule.
+ACCELERATED = Simulation(total_seconds=120)
 
 
 STEPS = ("ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED")
@@ -82,6 +105,30 @@ def advance(ctx: Context, orders: list[Order], *, cancel=False) -> list[Receipt]
         results.append(receipt(order, events))
     ctx.db.flush()
     return results
+
+
+def timed(ctx: Context, receipts: list[Receipt]) -> list[TrackedReceipt]:
+    """Add each order's own stored deadlines for the website. MCP receipts stay unchanged."""
+    ids = [item.order_id for item in receipts]
+    schedules = dict(
+        ctx.db.execute(
+            select(Order.id, Order.schedule).where(Order.user_id == ctx.uid, Order.id.in_(ids))
+        ).all()
+    )
+    now = ctx.clock()
+    return [
+        TrackedReceipt(
+            **dict(item),
+            simulation=Timeline(
+                server_time=now,
+                due={
+                    status: item.placed_at + timedelta(seconds=schedules[item.order_id][status])
+                    for status in STEPS
+                },
+            ),
+        )
+        for item in receipts
+    ]
 
 
 def track(ctx: Context, order_id: UUID, *, cancel=False) -> Receipt:

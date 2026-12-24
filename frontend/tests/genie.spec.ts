@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 
 test('Cloudflare notice requires an explicit login-scoped opt-in and withdrawal', async ({ page }) => {
   const email = randomUUID() + '@example.org'
@@ -93,4 +93,62 @@ test('Genie uses MCP for a regular account and waits twice above ₹2,000', asyn
   await expect(page.getByText('Your cart is empty.')).toBeVisible()
   await click('Cancel order')
   await expect(chat.getByText('Simulation · CANCELLED')).toBeVisible()
+})
+
+/** Pixels between the chat's visible content and the edges of the space it should fill. */
+const room = (page: Page) => page.evaluate(() => {
+  const box = document.querySelector('.conversation')!.getBoundingClientRect()
+  const style = getComputedStyle(document.querySelector('.conversation')!)
+  const items = [...document.querySelector('.conversation-inner')!.children].map(node => node.getBoundingClientRect())
+  return {
+    above: items[0].top - box.top - parseFloat(style.paddingTop),
+    below: box.bottom - parseFloat(style.paddingBottom) - items.at(-1)!.bottom,
+    overflows: document.querySelector('.conversation')!.scrollHeight > document.querySelector('.conversation')!.clientHeight + 1,
+  }
+})
+
+test('chat fills its space when empty, short and full, beside any panel', async ({ page }) => {
+  const login = { email: randomUUID() + '@example.org', password: randomUUID() }
+  await page.goto('/')
+  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
+  await click('Create account')
+  await page.getByLabel('Email').fill(login.email)
+  await page.getByLabel('Password').fill(login.password)
+  await page.getByLabel('City').selectOption('Pune')
+  await page.getByLabel('Diet').selectOption('veg')
+  await click('Create account')
+  await expect(page.getByRole('alert')).toContainText('Account created')
+  await page.getByLabel('Email').fill(login.email)
+  await page.getByLabel('Password').fill(login.password)
+  await click('Sign in')
+  await expect(page.locator('.chat-welcome')).toBeVisible()
+  const sizes = [{ width: 1366, height: 900 }, { width: 1920, height: 1080 }, { width: 390, height: 844 }]
+  const eachLayout = async (check: () => Promise<void>) => {
+    for (const size of sizes) {
+      await page.setViewportSize(size)
+      await check()
+      if (size.width < 1000) continue
+      for (const panel of ['Toggle cart', 'Toggle MCP trace inspector']) {
+        await page.getByRole('button', { name: panel, exact: true }).first().click()
+        await expect(page.locator('.right-rail')).toBeVisible()
+        await check()
+      }
+      for (const panel of ['Toggle cart', 'Toggle MCP trace inspector']) await page.getByRole('button', { name: panel, exact: true }).first().click()
+      await expect(page.locator('.right-rail')).toHaveCount(0)
+    }
+  }
+  await eachLayout(async () => {
+    const { above, below, overflows } = await room(page)
+    if (!overflows) expect(Math.abs(above - below)).toBeLessThanOrEqual(2)
+  })
+  await page.getByLabel('Message Genie').fill('hello')
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('group', { name: 'Try asking' })).toBeVisible()
+  await eachLayout(async () => {
+    const { above, below, overflows } = await room(page)
+    if (overflows) return
+    expect(below).toBeLessThanOrEqual(2)
+    // The introduction floats in the spare room, so no single gap dominates the page.
+    expect(above).toBeLessThanOrEqual(page.viewportSize()!.height * 0.25)
+  })
 })

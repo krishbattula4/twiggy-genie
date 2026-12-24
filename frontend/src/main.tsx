@@ -128,41 +128,22 @@ function Home() {
   }
 
   return (
-    <div className="welcome-layout">
+    <div className={`welcome-layout ${window.location.hash.startsWith('#group=') ? 'is-invited' : ''}`}>
       <section className="welcome-hero">
         <span className="welcome-eyebrow">
           <Sparkles aria-hidden size={13} />
           <span>India AI Open 2026 · Simulated ordering</span>
         </span>
-        <GenieMascot size={82} mood="happy" framed />
-        <h1>Meet Genie</h1>
-        <p className="welcome-tagline">You crave. Genie takes care.</p>
+        <div className="welcome-title">
+          <GenieMascot size={82} mood="happy" framed />
+          <div>
+            <h1>Meet Genie</h1>
+            <p className="welcome-tagline">You crave. Genie takes care.</p>
+          </div>
+        </div>
         <p className="welcome-copy">
           Your warm, safety-first food concierge. Browse real menus, check listed allergens and review simulated orders with explicit approval.
         </p>
-        <ul className="welcome-pillars" aria-label="Key safeguards">
-          <li>
-            <ShieldCheck aria-hidden size={16} />
-            <div>
-              <strong>Trusted confirmations</strong>
-              <span>Explicit approval before every simulated order; double check above ₹2,000.</span>
-            </div>
-          </li>
-          <li>
-            <Workflow aria-hidden size={16} />
-            <div>
-              <strong>Inspectable MCP trace</strong>
-              <span>Watch real tool timings live without exposing private arguments or tokens.</span>
-            </div>
-          </li>
-          <li>
-            <Truck aria-hidden size={16} />
-            <div>
-              <strong>Live SSE lifecycle</strong>
-              <span>Honest simulated status updates with zero fabricated GPS tracking.</span>
-            </div>
-          </li>
-        </ul>
       </section>
 
       <section key="account" className="panel welcome-auth">
@@ -175,6 +156,30 @@ function Home() {
           onSigningOut={setSigningOut}
         />
       </section>
+
+      <ul className="welcome-pillars" aria-label="What to expect">
+        <li>
+          <ShieldCheck aria-hidden size={16} />
+          <div>
+            <strong>Nothing is ordered without you</strong>
+            <span>You approve every simulated order, and twice above ₹2,000.</span>
+          </div>
+        </li>
+        <li>
+          <Workflow aria-hidden size={16} />
+          <div>
+            <strong>See how Genie works</strong>
+            <span>Follow each tool Genie uses, live, without exposing private details.</span>
+          </div>
+        </li>
+        <li>
+          <Truck aria-hidden size={16} />
+          <div>
+            <strong>Track it live</strong>
+            <span>Watch your simulated order from kitchen to door. We never invent a location.</span>
+          </div>
+        </li>
+      </ul>
     </div>
   )
 }

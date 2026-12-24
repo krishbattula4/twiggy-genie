@@ -17,6 +17,7 @@ import {
   account,
   type CustomerSession,
   formatEta,
+  serverNow,
   formatRupees,
   type Cart,
   type OrderReceipt,
@@ -439,6 +440,10 @@ export function Genie({
     return undefined
   })()
 
+  // A new chat keeps its introduction and ideas on screen until real content replaces them.
+  const resting = Boolean(data) && !busy && !data?.busy && !pending && !events.length && !data?.cards.length && !review && !proposal && !chatOrderId
+  const short = resting && data!.history.length <= 3
+
   return (
     <section
       id="genie-section"
@@ -540,6 +545,14 @@ export function Genie({
                   </button>
                 ))}
               </div>
+            </div>
+          )}
+
+          {short && data!.history.length > 0 && (
+            <div className="chat-intro">
+              <GenieMascot size={52} mood="happy" framed />
+              <p className="chat-welcome-eyebrow">You crave. Genie takes care.</p>
+              <p className="muted-copy">Genie checks listed allergens, respects your budget and asks before any simulated order.</p>
             </div>
           )}
 
@@ -658,6 +671,14 @@ export function Genie({
               {!terminal && currentTracking?.state === 'error' && <button type="button" className="btn-soft btn-compact" onClick={onRefreshTracking}>Refresh tracking</button>}
             </article>
           )}
+          {short && data!.history.length > 0 && (
+            <div className="chat-ideas" role="group" aria-label="Try asking">
+              {PROMPTS.map(prompt => (
+                <button key={prompt.text} type="button" className="chat-idea" onClick={() => void send(prompt.text)}>{prompt.text}</button>
+              ))}
+            </div>
+          )}
+
           {chatOrderId && !liveReceipt && <p className="muted-copy">{currentTracking?.state === 'error' ? currentTracking.error : 'Loading your simulated order status…'}</p>}
 
           {chatOrderId && (
@@ -669,7 +690,7 @@ export function Genie({
               <button type="button" className="btn-danger-outline btn-compact" disabled={busy || data?.busy || liveReceipt?.status !== 'PLACED'} onClick={() => send('cancel ' + chatOrderId)}>
                 Cancel order
               </button>
-              {placed && <span className="muted-copy">{Math.max(0, Math.ceil((Date.parse(liveReceipt.placed_at) + 15000 - now) / 1000))}s estimated cancel window</span>}
+              {placed && <span className="muted-copy">{Math.max(0, Math.ceil((Date.parse(liveReceipt.placed_at) + 15000 - serverNow()) / 1000))}s estimated cancel window</span>}
             </div>
           )}
 

@@ -256,7 +256,20 @@ export type OrderReceipt = {
   cart: Cart
   destination: { city: string; source: string; address_text: string | null }
   simulated?: boolean
+  /** Stage deadlines from the server. Separate from the real-world estimate in the cart. */
+  simulation?: { server_time: string; due: Record<string, string> }
 }
+
+// Learned from order replies. A monotonic base keeps countdowns right when a device clock is wrong.
+let serverOffset: number | null = null
+
+/** Slow delivery only makes a reading look older, so the latest implied time is the best one. */
+export function syncServerClock(order: Pick<OrderReceipt, 'simulation'>) {
+  const offset = Date.parse(order.simulation?.server_time ?? '') - performance.now()
+  if (Number.isFinite(offset)) serverOffset = Math.max(serverOffset ?? -Infinity, offset)
+}
+
+export const serverNow = () => serverOffset === null ? Date.now() : performance.now() + serverOffset
 
 export type CheckoutResult =
   | { status: 'placed'; receipt: OrderReceipt }
@@ -283,7 +296,7 @@ export const formatEta = (value?: Estimate | null) =>
     ? value?.destination_type === 'outside_catalog_coverage'
       ? 'ETA unavailable · pin outside catalog coverage'
       : 'ETA unavailable'
-    : `Estimated ${value.total_minutes} min · simulated`
+    : `Estimated real-world delivery ${value.total_minutes} min`
 
 export function account<T>(path: '/genie', method: 'GET' | 'DELETE', token: CustomerSession, body?: object): Promise<T>
 export function account<T>(path: '/genie/cart-switch', method: 'POST', token: CustomerSession, body: object): Promise<T>

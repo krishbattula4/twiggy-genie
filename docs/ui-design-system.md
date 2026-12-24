@@ -28,13 +28,23 @@ Every stage is driven by server events. Animations never decide or announce a st
 |---|---|---|
 | Placed, accepted | Kitchen ticket | Gentle bob |
 | Preparing | Pot on a flame | Steam, rattling lid, flicker |
-| On the way | Delivery bike on a street with the destination house | Bike travels with the simulated estimate. Wheels, road and skyline move |
+| On the way | Delivery bike on a street with the destination house | Bike travels with the simulated time. Wheels, road and skyline move |
 | Delivered | House, parcel and success mark | One success ring |
 
 - The bike appears only on the way. A separate marker shows progress along all stages.
-- The remaining time counts down from the server estimate. The estimate given at ordering stays visible. Both are labelled as simulated, with no GPS.
+- "Simulated time left" counts down to the server's own deadline, using the server's clock, so a wrong device clock does not matter.
+- "Real-world estimate" stays separate and shows cooking plus distance-based travel time. When the simulation is faster, the card says how long it takes.
+- Orders that are not selected are read once when their next stage is due, so their delivery is announced too.
 - Confetti plays once, only when the page sees the order change. Opening an old order or refreshing never replays it.
 - Reduced motion removes confetti and all movement. The pictures, still steam, text and live updates remain.
 - From 68rem Orders uses up to 100rem of width, with the timeline beside the receipt.
 - Dietary labels over photographs have an opaque background and at least 4.5:1 text contrast in both themes.
 - `favicon.svg`, `favicon.ico` and `apple-touch-icon.png` use the original spark mascot.
+
+## Group order page
+
+Group order has its own navigation entry. Creating a group shows the invitation link and eligible restaurants at once. Add and quantity controls sit on each dish. The shared basket stays beside the menu on desktop. On mobile a sticky button jumps to it. Members refresh every three seconds while the page is visible. Hosts review and approve in the main column, with a separate dialog for the second approval.
+
+## Chat spacing
+
+The conversation fills the space above the message box. The welcome is centred. Short chats rest on the message box with an introduction and ideas above and below. A last odd recommendation spans the free columns.

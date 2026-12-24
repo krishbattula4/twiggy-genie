@@ -3,7 +3,7 @@ import http from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
 import path from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { addFromCatalog, advance, button, DESKTOP, MOBILE, register, setSimulator, settle, shots, signIn } from './journey'
+import { addFromCatalog, advance, button, DESKTOP, MOBILE, reach, register, setSimulator, settle, shots, signIn } from './journey'
 
 /**
  * Real local orders tracked through a proxy that behaves like the hosted one: when the browser's
@@ -59,8 +59,6 @@ async function placeFromCart(page: Page) {
   return tracker
 }
 
-const etaMinutes = async (page: Page) => Number((await page.getByText(/Estimated \d+ min when ordered/).first().textContent())!.match(/\d+/)![0])
-
 test.beforeAll(() => { mkdirSync(shots, { recursive: true }) })
 test.beforeEach(() => setSimulator(0))
 
@@ -87,8 +85,8 @@ test('hidden connection drops and a session renewal still end in a delivery cele
     await page.setViewportSize(MOBILE)
     const receipt = page.getByRole('region', { name: 'Genie chat' }).getByRole('article', { name: 'Live simulated order' })
     await expect(receipt.getByText('Live tracking connected')).toBeVisible()
-    const eta = await etaMinutes(page)
-    await advance(page, 60)
+    const placed = Date.now()
+    reach(placed, 35)
     await expect(receipt).toContainText('Cooking in the kitchen')
 
     // Three quick drops. The server believes every earlier stream is still open.
@@ -99,12 +97,12 @@ test('hidden connection drops and a session renewal still end in a delivery cele
       await expect.poll(streams.live, { timeout: 12000 }).toBeGreaterThan(before)
       await expect(receipt.getByText('Live tracking connected')).toBeVisible()
     }
-    await advance(page, 10 * 60 + 40)
-    await expect(receipt).toContainText('On the way')
+    reach(placed, 92)
+    await expect(receipt).toContainText('On the way · simulated progress')
 
     // The access token ages past renewal while the connection is down, and the food arrives.
     expect(proxy.drop()).toBeGreaterThan(0)
-    await advance(page, Math.max(14, eta + 1) * 60)
+    await advance(page, 14 * 60)
     await expect(page.locator('.celebration-toast')).toContainText('Simulated order delivered!', { timeout: 25000 })
     expect(await page.locator('.confetti i').count()).toBeGreaterThan(80)
     await expect(receipt).toContainText('Delivered (simulated)')
@@ -125,7 +123,7 @@ test('a refused stream waits for Retry-After, reconnects by itself and still sho
     await page.setViewportSize(DESKTOP)
     await register(page, '500')
     const tracker = await placeFromCart(page)
-    const eta = await etaMinutes(page)
+    const placed = Date.now()
     for (let i = 0; i < 2 && !streams.attempts.some(a => a.status === 429); i++) {
       const seen = streams.attempts.length
       proxy.drop()
@@ -144,14 +142,14 @@ test('a refused stream waits for Retry-After, reconnects by itself and still sho
     expect(streams.requests[asked] - refused.at).toBeGreaterThanOrEqual(refused.retryAfter * 1000 - 50)
     // Reduced motion keeps the pictures, the message and the live update, without movement.
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await advance(page, 5 * 60)
+    reach(placed, 40)
     const wisp = tracker.locator('.steam-wisp-2')
     await expect(wisp).toHaveCSS('animation-name', 'none')
     await expect(wisp).toHaveCSS('opacity', '0.7')
-    await advance(page, 10 * 60 + 40)
+    reach(placed, 92)
     await expect(tracker.locator('.sim-scooter')).toBeVisible()
     for (const part of ['.bike-body', '.scene-road']) await expect(tracker.locator(part)).toHaveCSS('animation-name', 'none')
-    await advance(page, (eta + 1) * 60)
+    reach(placed, 121)
     await expect(tracker.locator('.order-celebration')).toContainText('Simulated order delivered!', { timeout: 40000 })
     await expect(page.locator('.confetti i')).toHaveCount(0)
   } finally { await proxy.close() }
@@ -162,7 +160,6 @@ test('a third tab waits without closing the other two and every tab reaches deli
   await page.setViewportSize(DESKTOP)
   const login = await register(page, '500')
   const tabs = [{ page, streams: watchStreams(page), tracker: await placeFromCart(page) }]
-  const eta = await etaMinutes(page)
   for (let i = 0; i < 2; i++) {
     const tab = await context.newPage()
     const streams = watchStreams(tab)
@@ -186,7 +183,7 @@ test('a third tab waits without closing the other two and every tab reaches deli
   await expect(first.tracker.getByText('SSE live')).toBeVisible()
   expect(second.streams.attempts.every(a => a.status === 200)).toBe(true)
 
-  setSimulator((eta + 1) * 60)
+  setSimulator(121)
   for (const tab of tabs) {
     await expect(tab.tracker.getByText('Delivered (simulated)')).toBeVisible({ timeout: 45000 })
     await expect(tab.tracker.getByRole('alert')).toHaveCount(0)

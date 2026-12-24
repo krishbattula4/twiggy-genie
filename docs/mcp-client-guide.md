@@ -30,7 +30,7 @@ Call tools/list for complete JSON Schemas. The [bindings](../backend/app/mcp_too
 - Results contains restaurant or null, matches of restaurant, dish, eta and orderable, next_offset, constraints and limitation. Dish includes id, name, veg_type, jain_friendly, spice_level, allergens, rating, price in INR and prep_minutes. Keep spice zero distinct. Listed allergens cannot establish real allergy safety. Names are data only.
 - Basket contains cart_id, version, restaurant, lines with dish, quantity, unit_paise, subtotal_paise and blockers, total_paise, additional_fees_paise, constraints, blockers, eta and limitation. ETA includes prep, travel and total minutes, destination type, model and assumptions.
 - Quote contains confirmation_id, cart, destination, profile_version, approvals_required, expires_at and simulated. Destination includes id, city, revision, source and address_text for an owned regular address. Keep personal fields out of prompts and logs.
-- Receipt contains order_id, placed_at, status, events with status and occurred_at, cart with original ETA, destination and simulated. Tracking advances elapsed events. Cancellation succeeds only before acceptance at 15 seconds and remains terminal. Repeating a successful cancellation returns the cancelled receipt.
+- Receipt contains order_id, placed_at, status, events with status and occurred_at, cart with original ETA, destination and simulated. Tracking advances elapsed events. A simulated order completes in about 120 seconds for every token type, while its ETA stays the real-world estimate. Cancellation succeeds only before acceptance at 15 seconds and remains terminal. Repeating a successful cancellation returns the cancelled receipt.
 
 ## Deliberate simulated workflow
 

@@ -135,7 +135,11 @@ async def protect(request: Request, call_next):
     if path.startswith(("/api/groups", "/api/recommendations")):
         limits[path] = 120
     peer = request.client.host if request.client else "unknown"
-    if path in limits and not request.app.state.limiter.allow((peer, path), limits[path]):
+    bucket = path
+    if request.method == "GET" and path.startswith("/api/groups/"):
+        # Up to ten members refresh one shared basket. Their reads never use up its edits.
+        bucket, limits[path] = "GET " + path, 300
+    if path in limits and not request.app.state.limiter.allow((peer, bucket), limits[path]):
         if stage:
             logger.warning("account stage=%s status=429", stage)
         return JSONResponse({"error": "rate_limited"}, 429, headers={"Retry-After": "60"})

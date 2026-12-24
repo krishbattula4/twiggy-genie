@@ -375,6 +375,10 @@ export function Account({
         )}
       </div>
 
+      {!session && window.location.hash.startsWith('#group=') && (
+        <p className="invite-note">You’ve been invited to a group order. Sign in or create an account to join it.</p>
+      )}
+
       <form key={mode + session?.profile.version} onSubmit={submit} className="account-form">
         <fieldset disabled={busy || signingOut || Boolean(retryAt)} className="account-fields">
           {!session && !pendingToken && (

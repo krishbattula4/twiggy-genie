@@ -275,3 +275,16 @@ class Receipt(BaseModel):
     cart: Basket
     destination: Destination
     simulated: bool = True
+
+
+class Timeline(BaseModel):
+    """When the simulator reaches each stage. Unrelated to the real-world estimate."""
+
+    server_time: datetime
+    due: dict[str, datetime]
+
+
+class TrackedReceipt(Receipt):
+    """Website receipt. MCP keeps the plain Receipt contract."""
+
+    simulation: Timeline

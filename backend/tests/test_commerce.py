@@ -1,6 +1,7 @@
 import secrets
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 from market_helpers import PREFS, Customer
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.commerce.checkout import approve, place
 from app.commerce.contracts import Receipt
-from app.commerce.orders import track
+from app.commerce.orders import ACCELERATED, STEPS, Simulation, track
 from app.commerce.policy import compatible, distance
 from app.db import build_engine
 from app.models import Cart, Confirmation, Dish, Order, OrderItem, Restaurant, StatusEvent
@@ -505,8 +506,8 @@ def test_racing_placement_and_tracking(buyer, market):
             0,
             15,
             30,
-            600,
-            840,
+            90,
+            120,
         ]
     with Session(market) as db:
         assert (
@@ -521,6 +522,82 @@ def test_racing_placement_and_tracking(buyer, market):
             )
             == 5
         )
+
+
+@pytest.fixture
+def regular(client, market):
+    customer = Customer(client, market, regular=True)
+    assert customer.request("POST", "/addresses/simulated").status_code == 201
+    return customer
+
+
+@pytest.mark.parametrize(
+    ("prep", "travel", "out"),
+    # Travel share of the 90 seconds after preparation starts, held between 30 and 45.
+    [(10, 0, 90), (30, 3, 90), (10, 4, 90), (18, 12, 84), (10, 10, 75), (10, 60, 75)],
+)
+def test_accelerated_schedule_keeps_every_stage_visible(prep, travel, out):
+    eta = SimpleNamespace(prep_minutes=prep, travel_minutes=travel, total_minutes=prep + travel)
+    assert ACCELERATED.schedule(eta) == {
+        "version": 2, "ACCEPTED": 15, "PREPARING": 30, "OUT_FOR_DELIVERY": out, "DELIVERED": 120
+    }
+    assert Simulation().schedule(eta) == {
+        "version": 1, "ACCEPTED": 15, "PREPARING": 30,
+        "OUT_FOR_DELIVERY": prep * 60, "DELIVERED": (prep + travel) * 60,
+    }
+
+
+def test_customer_order_boundaries_and_unchanged_estimate(regular, market):
+    order = purchased(regular)
+    assert (order.cart.eta.prep_minutes, order.cart.eta.total_minutes) == (10, 14)
+    tick = timedelta(microseconds=1)
+    status = "PLACED"
+    for step, seconds in zip(STEPS, (15, 30, 90, 120), strict=True):
+        due = order.placed_at + timedelta(seconds=seconds)
+        assert regular.call(track, order.order_id, at=due - tick).status == status
+        reached = regular.call(track, order.order_id, at=due)
+        # Recorded at the server's deadline, however late the read.
+        assert reached.status == status_at(reached, due) == step
+        status = step
+    # The delivery estimate is still the distance-based one the customer reviewed.
+    assert reached.cart == order.cart
+
+    order = purchased(regular)
+    early = order.placed_at + timedelta(seconds=15) - tick
+    assert regular.call(track, order.order_id, cancel=True, at=early).status == "CANCELLED"
+    order = purchased(regular)
+    late = order.placed_at + timedelta(seconds=15)
+    assert regular.call(track, order.order_id, cancel=True, at=late).status == "ACCEPTED"
+
+
+def status_at(receipt, moment):
+    return next(event.status for event in receipt.events if event.occurred_at == moment)
+
+
+def test_orders_placed_before_acceleration_keep_their_schedule(regular):
+    code = checkout(regular)
+    regular.consent(code)
+    order = regular.call(place, code, simulation=Simulation())
+    after = order.placed_at + timedelta(seconds=599)
+    assert regular.call(track, order.order_id, at=after).status == "PREPARING"
+    due = regular.request("GET", f"/orders/{order.order_id}").json()["simulation"]["due"]
+    assert datetime.fromisoformat(due["DELIVERED"]) - order.placed_at == timedelta(minutes=14)
+
+
+def test_website_receipts_carry_server_deadlines(regular, buyer):
+    for customer, total in ((regular, 120), (buyer, 120)):
+        order = purchased(customer)
+        single = customer.request("GET", f"/orders/{order.order_id}").json()
+        (listed,) = customer.request("GET", "/orders").json()
+        timeline = single["simulation"]
+        assert listed["simulation"]["due"] == timeline["due"]
+        assert set(timeline["due"]) == set(STEPS)
+        placed = datetime.fromisoformat(single["placed_at"])
+        assert datetime.fromisoformat(timeline["due"]["DELIVERED"]) - placed == timedelta(
+            seconds=total
+        )
+        waited = datetime.fromisoformat(timeline["server_time"]) - placed
+        assert timedelta(0) <= waited < timedelta(seconds=15)
 
 
 def test_cancel_window_and_race(buyer):

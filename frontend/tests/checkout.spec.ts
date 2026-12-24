@@ -1,13 +1,13 @@
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { addFromCatalog, advance, button, capture, DESKTOP, left, MOBILE, moves, register, setSimulator, settle, shots, WIDE } from './journey'
+import { addFromCatalog, advance, button, capture, DESKTOP, left, MOBILE, moves, register, setSimulator, reach, settle, shots, WIDE } from './journey'
 
 test.beforeAll(() => { mkdirSync(shots, { recursive: true }) })
 test.beforeEach(() => setSimulator(0))
 
 test('customer checks out from the cart and follows a real order to delivery without Genie', async ({ page }) => {
-  test.setTimeout(120000)
+  test.setTimeout(240000)
   const confirms: number[] = []
   let turns = 0
   page.on('response', r => { if (r.url().endsWith('/api/orders/confirm')) confirms.push(r.status()) })
@@ -76,6 +76,7 @@ test('customer checks out from the cart and follows a real order to delivery wit
   await button(review, 'Refresh review').click()
   await expect(place).toBeEnabled()
   await place.dblclick()
+  const placed = Date.now()
 
   // Placement opens live tracking directly.
   await expect(page).toHaveURL(/#orders$/)
@@ -93,43 +94,40 @@ test('customer checks out from the cart and follows a real order to delivery wit
   const marker = progress.locator('.sim-marker')
   const remaining = progress.locator('.sim-remaining strong')
   const confetti = page.locator('.confetti i')
+  // The clock is not moved again: this is the full two-minute order a customer sees.
   await expect(progress).toContainText('Waiting for kitchen acceptance')
   await expect(button(tracker, 'Cancel simulated order')).toBeEnabled()
+  await expect(progress).toContainText('Real-world estimate: 14 min')
+  await expect(progress).toContainText('10 min cooking + 4 min travel. This simulation takes about 2 min.')
+  const secondsLeft = async () => {
+    const [, minutes, seconds] = (await remaining.textContent())!.match(/^(\d+):(\d\d)$/)!
+    return Number(minutes) * 60 + Number(seconds)
+  }
+  const onServer = () => (Date.now() - placed) / 1000
 
-  await advance(page, 301 + 20)
-  await expect(progress).toContainText('Kitchen accepted')
-  await capture(page, '04-accepted', progress)
+  await expect(progress).toContainText('Kitchen accepted', { timeout: 20000 })
+  await expect(button(tracker, 'Cancel simulated order')).toHaveCount(0)
+  await capture(page, '04-accepted', progress, [DESKTOP])
 
-  await advance(page, 301 + 60)
-  await expect(progress).toContainText('Cooking in the kitchen')
+  await expect(progress).toContainText('Cooking in the kitchen', { timeout: 20000 })
   for (const wisp of ['.steam-wisp-1', '.steam-wisp-2', '.steam-wisp-3']) await moves(progress.locator(wisp))
   // Food is still in the kitchen. No bike may be on the road yet.
   await expect(scooter).toHaveCount(0)
   const early = await left(marker)
-  const minutes = async () => Number((await remaining.textContent())!.match(/^(\d+) min left$/)![1])
-  const before = await minutes()
-  // Exactly five minutes on the page's own clock, whatever real time the screenshots took.
-  const shown = await page.evaluate(() => Date.now())
-  setSimulator(301 + 6 * 60)
-  await page.clock.setFixedTime(shown + 5 * 60_000)
-  await expect.poll(() => left(marker)).toBeGreaterThan(early)
-  await expect.poll(minutes).toBe(before - 5)
   await capture(page, '05-preparing-steam', progress, [DESKTOP, WIDE, MOBILE])
+  await expect.poll(() => left(marker)).toBeGreaterThan(early)
+  expect(Math.abs(await secondsLeft() + onServer() - 120)).toBeLessThan(5)
 
-  await advance(page, 301 + 10 * 60 + 30)
-  await expect(progress).toContainText('On the way')
+  await expect(progress).toContainText('On the way · simulated progress', { timeout: 60000 })
   await expect(progress.locator('.steam-wisp')).toHaveCount(0)
   for (const part of ['.bike-body', '.bike-wheel >> nth=0', '.scene-road']) await moves(progress.locator(part))
   const depart = await left(scooter)
-  const eta = Number((await progress.getByText(/Estimated \d+ min/).textContent())!.match(/\d+/)![0])
-  await advance(page, 301 + Math.round((10 + (eta - 10) * 0.7) * 60))
-  await expect.poll(() => left(scooter)).toBeGreaterThan(depart)
   await capture(page, '06-on-the-way-scooter', progress, [DESKTOP, WIDE, MOBILE])
-  await advance(page, 301 + eta * 60 - 40)
-  await expect(remaining).toHaveText('Under 1 min left')
+  await expect.poll(() => left(scooter)).toBeGreaterThan(depart)
+  expect(await secondsLeft()).toBeLessThan(30)
 
-  await advance(page, 301 + eta * 60 + 20)
-  await expect(celebration).toContainText('Simulated order delivered!')
+  await expect(celebration).toContainText('Simulated order delivered!', { timeout: 45000 })
+  expect(Math.abs(onServer() - 121)).toBeLessThan(6)
   expect(await confetti.count()).toBeGreaterThan(80)
   await moves(confetti.nth(40))
   await page.waitForTimeout(900)
@@ -137,7 +135,11 @@ test('customer checks out from the cart and follows a real order to delivery wit
   await capture(page, '07-delivered', celebration)
   await expect(progress).toContainText('Delivered (simulated)')
   await expect(celebration).toHaveCount(0, { timeout: 10000 })
+  const listed = page.waitForResponse(r => new URL(r.url()).pathname === '/api/orders')
   await button(tracker, 'Refresh').click()
+  const [saved] = await (await listed).json() as { placed_at: string; events: { occurred_at: string }[] }[]
+  expect(saved.events.map(event => (Date.parse(event.occurred_at) - Date.parse(saved.placed_at)) / 1000))
+    .toEqual([0, 15, 30, 90, 120])
   await expect(celebration).toHaveCount(0)
   await expect(confetti).toHaveCount(0)
 
@@ -219,6 +221,7 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   await expect(page.getByText('Total ₹100', { exact: true })).toBeVisible()
   await button(page, 'Review with Genie').click()
   await button(page, 'Confirm simulation · ₹100').click()
+  const placed = Date.now()
   const chat = page.getByRole('region', { name: 'Genie chat' })
   const receipt = chat.getByRole('article', { name: 'Live simulated order' })
   const toast = page.locator('.celebration-toast')
@@ -230,17 +233,17 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   await expect(toast).toHaveCount(0)
   const progress = receipt.getByRole('group', { name: 'Simulated delivery progress' })
 
-  await advance(page, 6 * 60)
+  reach(placed, 35)
   await expect(progress).toContainText('Cooking in the kitchen')
   await moves(progress.locator('.steam-wisp-1'))
   await progress.scrollIntoViewIfNeeded()
   await capture(page, '11-genie-preparing', progress, [DESKTOP, WIDE])
-  const eta = Number((await progress.getByText(/Estimated \d+ min/).textContent())!.match(/\d+/)![0])
-  await advance(page, Math.round((10 + (eta - 10) / 2) * 60))
-  await expect(progress).toContainText('On the way')
+  await expect(progress).toContainText('Real-world estimate: 14 min')
+  reach(placed, 95)
+  await expect(progress).toContainText('On the way · simulated progress')
   await moves(progress.locator('.bike-body'))
   await capture(page, '12-genie-on-the-way', progress, [DESKTOP])
-  await advance(page, eta * 60 + 20)
+  reach(placed, 120)
   await expect(toast).toContainText('Simulated order delivered!')
   await moves(page.locator('.confetti i').nth(40))
   await capture(page, '13-genie-delivered', toast)
@@ -249,4 +252,34 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   await button(toast, 'View order').click()
   await expect(page).toHaveURL(/#orders$/)
   await expect(page.getByRole('region', { name: 'Orders and live tracking' }).getByText('Delivered (simulated)')).toBeVisible()
+})
+
+test('an older order that is not selected still reaches delivery and celebrates on time', async ({ page }) => {
+  await page.setViewportSize(DESKTOP)
+  await register(page, '500')
+  const tracker = page.getByRole('region', { name: 'Orders and live tracking' })
+  const placed: number[] = []
+  for (let i = 0; i < 2; i++) {
+    if (i === 0) {
+      await addFromCatalog(page, 'Garden')
+      await button(page, 'Use simulated Pune destination').click()
+    } else {
+      // The catalog keeps the menu that was open.
+      await button(page, 'Catalog').click()
+      await button(page, 'Add Garden').click()
+    }
+    await button(page, 'Preview order').click()
+    await button(page, 'Place simulated order · ₹100').click()
+    placed.push(Date.now())
+    await expect(tracker.locator('.order-celebration')).toContainText('Simulated order placed!')
+    // The second order starts well after the first.
+    if (i === 0) reach(placed[0], 60)
+  }
+  const [newer, older] = [0, 1].map(i => tracker.locator('.order-list-item').nth(i))
+  await expect(tracker.locator('.order-list-item')).toHaveCount(2)
+  await expect(older).toContainText('Preparing')
+  reach(placed[0], 60 + 56)
+  await expect(older).toContainText('Delivered', { timeout: 45000 })
+  await expect(tracker.locator('.celebration-delivered')).toContainText('Simulated order delivered!')
+  await expect(newer).not.toContainText('Delivered')
 })

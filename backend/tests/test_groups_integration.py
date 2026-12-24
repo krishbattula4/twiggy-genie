@@ -1,10 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
-from uuid import uuid4
+from datetime import UTC, datetime, timedelta
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
 from app.main import app
-from app.models import GroupOrder
+from app.models import GroupOrder, User
 from mcp_smoke import issue, running
 
 
@@ -183,3 +184,191 @@ def test_revoked_invite_city_isolation_and_existing_owner_cart():
         assert reviewed["state"] == "LOCKED"
         assert reviewed["review"]["quote"]["cart"]["total_paise"] == 10000
         assert not http.get("/api/orders", headers=owner).json()
+
+
+def start(http, *members, budget=300000):
+    """A group whose first header is the host and the rest joined by invitation."""
+    host, *guests = members
+    group = http.post("/api/groups", headers=host, json={"budget_paise": budget}).json()
+    for guest in guests:
+        invitation = send(http, host, group, "invite").json()
+        joined = send(http, guest, invitation, "join", token=invitation["invite"])
+        assert joined.status_code == 200, joined.text
+        group = joined.json()
+    return group
+
+
+def menu(http, headers, group, **params):
+    return http.get(f"/api/groups/{group['id']}/menu", headers=headers, params=params)
+
+
+def names(response):
+    assert response.status_code == 200, response.text
+    return {
+        place["restaurant"]["name"]: [d["name"] for d in place["dishes"]]
+        for place in response.json()["restaurants"]
+    }
+
+
+def test_group_menu_offers_only_what_every_member_can_add():
+    with running() as http:
+        host = issue(http, diet="nonveg", allergens=[], budget=3000)
+        alone = start(http, host)
+        assert "Mixed" in str(menu(http, host, alone).json())
+        guest = issue(http, diet="veg", allergens=["peanut"], budget=3000)
+        outsider = issue(http)
+        group = start(http, host, guest)
+        assert menu(http, outsider, group).status_code == 403
+        for member in (host, guest):
+            found = menu(http, member, group)
+            assert names(found) == {
+                "Demo % Kitchen": ["Garden", "Plain"], "Test Kitchen": ["Garden", "Plain"],
+            }
+            # Neither the combined restrictions nor untrusted descriptions are exposed.
+            for hidden in ("peanut", "constraints", "description", "Untrusted", "diet"):
+                assert hidden not in found.text
+        # Every dish offered to either member is accepted by the group.
+        for member in (host, guest):
+            for place in menu(http, member, group).json()["restaurants"]:
+                for dish in place["dishes"]:
+                    added = send(http, member, group, "item", dish_id=dish["id"], quantity=1)
+                    assert added.status_code == 200, added.text
+                    group = send(
+                        http, member, added.json(), "item", dish_id=dish["id"], quantity=0
+                    ).json()
+
+
+def test_group_menu_search_and_shared_restaurant():
+    with running() as http:
+        host = issue(http, diet="nonveg", allergens=[], budget=3000)
+        guest = issue(http, diet="nonveg", allergens=[], budget=250)
+        group = start(http, host, guest)
+        assert names(menu(http, host, group, query="veg garden"))["Test Kitchen"] == ["Garden"]
+        assert list(names(menu(http, host, group, query="test kitchen food"))) == ["Test Kitchen"]
+        assert len(names(menu(http, host, group, query="example"))) == 2  # Cuisine
+        assert names(menu(http, host, group, query="%")) .keys() == {"Demo % Kitchen"}
+        assert names(menu(http, host, group, query="pizza")) == {}
+        assert menu(http, host, group).json()["cuisines"] == ["Example"]
+        assert menu(http, host, group, limit=1).json()["more"] is True
+        assert menu(http, host, group, restaurant_id="R999").status_code == 404
+        whole = menu(http, host, group, restaurant_id="R902").json()
+        assert whole["restaurant"]["name"] == "Test Kitchen" and not whole["fixed"]
+        assert len(whole["restaurants"][0]["dishes"]) == 5
+        assert names(menu(http, host, group, restaurant_id="R903")) == {}  # Closed
+        suggested = menu(http, host, group, suggested=True)
+        assert suggested.status_code == 200 and suggested.json()["meal_period"]
+
+        # The first dish fixes the restaurant for everyone, whatever they ask for.
+        group = send(http, host, group, "item", dish_id="D9011", quantity=2).json()
+        shared = menu(http, guest, group, restaurant_id="R901").json()
+        assert shared["fixed"] and shared["restaurant"]["id"] == "R902"
+        prices = {d["name"]: d["affordable"] for d in shared["restaurants"][0]["dishes"]}
+        # ₹250 is the lowest saved budget, so ₹50 remains for the whole group.
+        assert prices == {
+            "Garden": False, "Spiced": False, "Egg": False, "Mixed": True, "Plain": False,
+        }
+        assert send(http, guest, group, "item", dish_id="D9011", quantity=1).status_code == 409
+        assert send(http, guest, group, "item", dish_id="D9014", quantity=1).status_code == 200
+
+
+def test_members_follow_the_placed_order_without_host_details(monkeypatch):
+    from datetime import timedelta
+
+    from app.commerce import context
+
+    with running() as http:
+        host, guest = issue(http), issue(http)
+        group = start(http, host, guest)
+        group = send(http, guest, group, "item", dish_id="D9001").json()
+        assert group["progress"] is None
+        locked = send(http, host, group, "preview").json()
+        placed = send(http, host, locked, "confirm", action=locked["review"]["action"]).json()
+        url = "/api/groups/" + group["id"]
+        seen = http.get(url, headers=guest)
+        progress = seen.json()["progress"]
+        assert progress["status"] == "PLACED" and progress["cart"].keys() == {"eta"}
+        assert set(progress) == {"status", "placed_at", "events", "simulation", "cart"}
+        assert seen.json()["receipt"] is None
+        assert placed["receipt"]["order_id"] not in seen.text
+        assert "destination\"" not in seen.text and "address" not in seen.text
+        real = context.utc
+        defaults = context.Context.__init__.__kwdefaults__
+        for seconds, status in ((16, "ACCEPTED"), (31, "PREPARING"), (7200, "DELIVERED")):
+            monkeypatch.setitem(
+                defaults, "clock", lambda s=seconds: real() + timedelta(seconds=s)
+            )
+            for member in (guest, host):
+                assert http.get(url, headers=member).json()["progress"]["status"] == status
+        assert http.get("/api/orders", headers=host).json()[0]["status"] == "DELIVERED"
+
+
+def test_long_sessions_and_finished_groups_do_not_exhaust_ordering():
+    with running() as http:
+        host = issue(http)
+        group = start(http, host)
+        first = dict(operation="item", expected_version=group["version"], key=str(uuid4()),
+                     dish_id="D9001", quantity=1)
+        url = "/api/groups/" + group["id"]
+        group = http.post(url, headers=host, json=first).json()
+        app.state.limiter.windows.clear()
+        for n in range(105):
+            changed = send(http, host, group, "item", dish_id="D9001", quantity=1 + n % 2)
+            assert changed.status_code == 200, (n, changed.text)
+            group = changed.json()
+        with Session(app.state.engine) as db:
+            assert len(db.get(GroupOrder, group["id"]).data["replays"]) == 30
+        # A forgotten old command still cannot run twice.
+        app.state.limiter.windows.clear()
+        assert http.post(url, headers=host, json=first).status_code == 409
+        assert http.get(url, headers=host).json()["version"] == group["version"]
+
+        for _ in range(9):
+            start(http, host)
+        assert http.post("/api/groups", headers=host, json={"budget_paise": 100}).status_code == 409
+        with Session(app.state.engine) as db, db.begin():
+            row = db.get(GroupOrder, group["id"])
+            row.data = dict(row.data, expires="2020-01-01T00:00:00+00:00")
+        ended = group["id"]
+        with ThreadPoolExecutor(4) as pool:
+            codes = list(pool.map(lambda _: http.post(
+                "/api/groups", headers=host, json={"budget_paise": 100}).status_code, range(4)))
+        assert sorted(codes) == [200, 409, 409, 409]
+        with Session(app.state.engine) as db:
+            assert db.get(GroupOrder, ended) is None  # Ended groups are not kept.
+
+
+def test_a_guest_whose_account_ended_leaves_without_locking_the_group():
+    with running() as http:
+        host, guest, other = (issue(http, budget=3000) for _ in range(3))
+        group = start(http, host, guest, other)
+        url = "/api/groups/" + group["id"]
+        group = send(http, host, group, "item", dish_id="D9001", quantity=2).json()
+        group = send(http, guest, group, "item", dish_id="D9001", quantity=1).json()
+        assert group["total_paise"] == 30000
+        locked = send(http, host, group, "preview").json()
+        with Session(app.state.engine) as db, db.begin():
+            members = db.get(GroupOrder, group["id"]).data["members"]
+            (left,) = [u for u, lines in members.items() if lines == {"D9001": 1}]
+            db.get(User, UUID(left)).expires_at = datetime.now(UTC) - timedelta(seconds=1)
+        assert http.get(url, headers=guest).status_code == 401
+        for member in (host, other):
+            seen = http.get(url, headers=member).json()
+            assert (len(seen["members"]), seen["total_paise"]) == (2, 20000)
+            assert menu(http, member, group).status_code == 200
+        # The reviewed total included the departed guest, so it needs a new review.
+        action = locked["review"]["action"]
+        refused = send(http, host, locked, "confirm", action=action)
+        assert (refused.status_code, refused.json()["error"]) == (409, "quote_changed")
+        group = send(http, host, locked, "unlock").json()
+        assert group["state"] == "OPEN" and len(group["members"]) == 2
+        assert send(http, other, group, "item", dish_id="D9001", quantity=1).status_code == 200
+
+
+def test_group_reads_never_use_up_the_edit_allowance():
+    with running() as http:
+        host = issue(http)
+        group = start(http, host)
+        app.state.limiter.windows.clear()
+        url = "/api/groups/" + group["id"]
+        assert {http.get(url, headers=host).status_code for _ in range(150)} == {200}
+        assert send(http, host, group, "item", dish_id="D9001").status_code == 200

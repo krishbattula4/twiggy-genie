@@ -14,6 +14,7 @@ import {
   Trash2,
   Truck,
   User,
+  Users,
   Wallet,
   Workflow,
   X,
@@ -48,7 +49,7 @@ import { GroupOrder } from './GroupOrder'
 import { Genie, type HistoryRecord } from './Genie'
 
 export type { Cart, Page, Preview }
-export type ViewId = 'chat' | 'catalog' | 'orders' | 'memory' | 'account'
+export type ViewId = 'chat' | 'catalog' | 'group' | 'orders' | 'memory' | 'account'
 
 const TERMINAL_ORDER = new Set(['DELIVERED', 'CANCELLED'])
 
@@ -58,8 +59,8 @@ function isDesktopViewport() {
 
 function viewFromHash(): ViewId {
   const hash = window.location.hash.slice(1)
-  if (hash.startsWith('group=')) return 'account'
-  return hash === 'catalog' || hash === 'orders' || hash === 'memory' || hash === 'account' ? hash : 'chat'
+  if (hash.startsWith('group=')) return 'group'
+  return hash === 'catalog' || hash === 'group' || hash === 'orders' || hash === 'memory' || hash === 'account' ? hash : 'chat'
 }
 
 function warning(error: unknown) {
@@ -149,6 +150,7 @@ function SidebarNav({
   const links: { id: ViewId; label: string; icon: ReactNode; badge?: number }[] = [
     { id: 'chat', label: 'Genie chat', icon: <MessagesSquare aria-hidden size={16} /> },
     { id: 'catalog', label: 'Catalog', icon: <Store aria-hidden size={16} /> },
+    { id: 'group', label: 'Group order', icon: <Users aria-hidden size={16} /> },
     { id: 'orders', label: 'Orders', icon: <Truck aria-hidden size={16} />, badge: activeOrdersCount || undefined },
     { id: 'memory', label: 'Memory', icon: <Sparkles aria-hidden size={16} /> },
     { id: 'account', label: 'Account & profile', icon: <User aria-hidden size={16} /> },
@@ -920,6 +922,10 @@ export function Shop({
                       <span>All restaurants</span>
                     </button>
                   )}
+                  <button type="button" className="btn-soft btn-compact" onClick={() => navigateTo('group')}>
+                    <Users aria-hidden size={14} />
+                    <span>Order as a group</span>
+                  </button>
                   {renderCartButton('Toggle cart')}
                 </div>
               </div>
@@ -1051,14 +1057,30 @@ export function Shop({
               headerControls={renderCartButton('Toggle cart')}
             />
 
+          <GroupOrder
+            hidden={activeView !== 'group'}
+            token={token}
+            profile={profile}
+            cart={cartLoading ? undefined : cart}
+            onTrackOrder={showOrder}
+            onOrderChange={() => setOrdersRefresh(n => n + 1)}
+            onCommerceChange={() => {
+              void run(async () => applyCartUpdate(await account<Cart>('/cart', 'GET', token)))
+              setOrdersRefresh(n => n + 1)
+            }}
+            destination={defaultAddress
+              ? <p className="review-dest"><MapPin aria-hidden size={14} /><span>Delivers to {defaultAddress.address_text ?? 'a simulated destination'} · {defaultAddress.city}</span></p>
+              : <div className="group-destination">
+                <button type="button" className="btn-soft" disabled={busy} onClick={simulateDestination}>Use simulated {profile.city} destination</button>
+                <details><summary>Use my own pin instead</summary><DestinationForm key={profile.city} city={profile.city} onSave={destination} /></details>
+              </div>}
+            hasDestination={Boolean(defaultAddress)}
+          />
+
           {activeView === 'account' && (
             <section id="account-section" className="view-surface view-narrow" aria-label="Account and preferences">
               <div className="view-header-actions account-cart-row">{renderCartButton('Toggle cart')}</div>
               {accountPanel}
-              <GroupOrder token={token} cart={cartLoading ? undefined : cart} onTrackOrder={showOrder} onCommerceChange={() => {
-                void run(async () => applyCartUpdate(await account<Cart>('/cart', 'GET', token)))
-                setOrdersRefresh(n => n + 1)
-              }} />
             </section>
           )}
         </div>
@@ -1084,6 +1106,7 @@ export function Shop({
         {([
           { id: 'chat', label: 'Genie', icon: <MessagesSquare aria-hidden size={18} /> },
           { id: 'catalog', label: 'Catalog', icon: <Store aria-hidden size={18} /> },
+          { id: 'group', label: 'Group', icon: <Users aria-hidden size={18} /> },
           { id: 'orders', label: 'Orders', icon: <Truck aria-hidden size={18} />, dot: activeOrdersCount > 0 },
           { id: 'memory', label: 'Memory', icon: <Sparkles aria-hidden size={18} /> },
           { id: 'account', label: 'Account', icon: <User aria-hidden size={18} /> },

@@ -265,3 +265,14 @@ there as expected. The Vercel `/mcp` route was left unchanged. The owner then au
 review and source publication. The review found that Refresh could skip the last Retry-After once automatic retries
 had ended, and that the placement celebration was sparse. Both were fixed. A new countdown check failed once because
 it depended on elapsed real time and was made exact. No deployment, migration, provider call or production write.
+
+P12-J: The owner asked for a two-minute order simulation that keeps the real delivery estimate. Claude Code added a
+second stored schedule for customer orders, website-only stage deadlines and a server-clock countdown. Failures during
+the work: adding live time to the checkout reply broke identical replays and was removed, and an older browser check for
+"On the way" also matched the progress rail label and was made exact. While comparing MCP schemas, an old hosted test
+script named `mcp.py` was imported by mistake. It issued two temporary evaluation tokens on the hosted service, read the
+tool list and one menu, and signed out. No order or provider call was made. The script was disabled.
+
+P12-J group ordering: The owner reported that group members could not search or order. Claude Code reproduced it with two local customers and found the server replies were valid but the page was unusable, then rebuilt the page and added a member-safe group menu. Failures during the work: the first version left the previous restaurant's dishes clickable while a menu loaded, and the host missed the delivery celebration on the group page. Browser tests found both and both were fixed. Two short-lived sign-in tokens for a disposable local database were printed in the local session by a probe script. They have expired and gave no access elsewhere.
+
+P12-J final review: The owner asked for a review before publication. Claude Code found and fixed an ended guest account blocking its whole group, stored groups that were never removed, polling that never stopped, a test database helper that would accept a remote server, and a slower schedule for evaluation identities that no requirement called for. A failing browser test exposed a guest's edit being dropped during fast host edits. It was fixed rather than rerun.

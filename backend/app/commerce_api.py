@@ -34,9 +34,10 @@ from .commerce.contracts import (
     Replace,
     RestaurantID,
     Results,
+    TrackedReceipt,
     Write,
 )
-from .commerce.orders import history, track
+from .commerce.orders import history, timed, track
 from .security import DB, Owner, principal
 
 commerce = APIRouter(prefix="/api")
@@ -196,13 +197,13 @@ def list_orders(
     ctx: Read,
     limit: Annotated[int, Query(ge=1, le=50)] = 20,
     offset: Annotated[int, Query(ge=0, le=100000)] = 0,
-) -> list[Receipt]:
-    return history(ctx, limit, offset)
+) -> list[TrackedReceipt]:
+    return timed(ctx, history(ctx, limit, offset))
 
 
 @commerce.get("/orders/{order_id:uuid}")
-def get_order(order_id: UUID, ctx: Read) -> Receipt:
-    return track(ctx, order_id)
+def get_order(order_id: UUID, ctx: Read) -> TrackedReceipt:
+    return timed(ctx, [track(ctx, order_id)])[0]
 
 
 TERMINAL_STATUSES = frozenset({"DELIVERED", "CANCELLED"})
@@ -233,17 +234,17 @@ def _authorize_and_track(request: Request, engine, order_id: UUID):
         owner = principal(request, db)
         owner_ref = SimpleNamespace(id=owner.id, auth_version=owner.auth_version)
         with transaction(db, owner_ref, read_only=True) as ctx:
-            initial = track(ctx, order_id)
+            initial = timed(ctx, [track(ctx, order_id)])[0]
     return owner_ref, initial
 
 
-def _read_tracked(request, engine, owner_ref, order_id: UUID) -> Receipt:
+def _read_tracked(request, engine, owner_ref, order_id: UUID) -> TrackedReceipt:
     with Session(engine, expire_on_commit=False) as db:
         current = principal(request, db)
         if current.id != owner_ref.id or current.auth_version != owner_ref.auth_version:
             raise HTTPException(401)
         with transaction(db, owner_ref, read_only=True) as ctx:
-            return track(ctx, order_id)
+            return timed(ctx, [track(ctx, order_id)])[0]
 
 
 def _sse(event: str, payload: dict, seq: int | None = None) -> str:

@@ -32,4 +32,4 @@ jobs:
         env:
           TARGET_ORIGIN: ${{ vars.PUBLIC_BACKEND_ORIGIN }}
         run: |
-          python backend/remote_mcp_smoke.py --target-origin "$TARGET_ORIGIN" --cold-start-timeout 90
+          python backend/remote_mcp_smoke.py --target-origin "$TARGET_ORIGIN" --confirm-remote-writes --cold-start-timeout 90

@@ -3,7 +3,7 @@ import { AlertTriangle, Clock, Egg, Flame, Leaf, Star, UtensilsCrossed } from 'l
 import { formatEta, type Dish, type Estimate, type Restaurant } from '../api'
 import { FoodPhoto } from './FoodPhoto'
 
-function DietBadge({ vegType, jain }: { vegType: string; jain: boolean }) {
+export function DietBadge({ vegType, jain }: { vegType: string; jain: boolean }) {
   const kind = vegType === 'veg' ? 'veg' : vegType === 'egg' ? 'egg' : 'nonveg'
   const label = kind === 'veg' ? 'Veg' : kind === 'egg' ? 'Egg' : 'Non-veg'
   return (

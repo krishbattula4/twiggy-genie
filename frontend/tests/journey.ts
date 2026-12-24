@@ -4,7 +4,7 @@ import path from 'node:path'
 import { expect, type Locator, type Page } from '@playwright/test'
 
 // Orders in clocked suites are real rows created through the interface. Only the simulator clock moves.
-export const shots = path.resolve('..', '.cache', 'p12-i')
+export const shots = path.resolve('..', '.cache', 'p12-j')
 export const DESKTOP = { width: 1366, height: 900 }
 export const MOBILE = { width: 390, height: 844 }
 export const WIDE = { width: 1920, height: 1080 }
@@ -16,6 +16,11 @@ export function setSimulator(seconds: number) {
 export async function advance(page: Page, seconds: number) {
   setSimulator(seconds)
   await page.clock.setFixedTime(Date.now() + seconds * 1000)
+}
+
+/** Move the simulator so that this many seconds have passed since the order. It never rewinds. */
+export function reach(placed: number, seconds: number) {
+  setSimulator(Math.max(0, Math.round(seconds - (Date.now() - placed) / 1000)))
 }
 
 export const button = (scope: Page | Locator, name: string) => scope.getByRole('button', { name, exact: true })

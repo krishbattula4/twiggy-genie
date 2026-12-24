@@ -281,7 +281,12 @@ def test_regular_mcp_checkout(http, buyer):
     result = call(member, "preview_order", address_id=address["id"])
     assert result["destination"]["source"] == "user"
     receipt = place(member, result["confirmation_id"])
-    assert receipt == member.request("GET", "/orders/" + receipt["order_id"]).json()
+    website = member.request("GET", "/orders/" + receipt["order_id"]).json()
+    # Simulator deadlines are website-only. The MCP receipt keeps its published shape.
+    assert set(website.pop("simulation")["due"]) == {
+        "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"
+    }
+    assert receipt == website
     for _ in range(2):
         assert call(member, "cancel_order", order_id=receipt["order_id"])["status"] == "CANCELLED"
 

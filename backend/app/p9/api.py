@@ -8,12 +8,23 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 
 from ..commerce.cart import ActiveCart
 from ..commerce.checkout import external_placement, preview
 from ..commerce.context import Context, digest, utc
-from ..commerce.contracts import CartSnapshot, Change, Conflict, Filters, Limits, Preview
+from ..commerce.contracts import (
+    CartSnapshot,
+    Change,
+    Conflict,
+    Filters,
+    Item,
+    Limits,
+    Merchant,
+    Preview,
+    RestaurantID,
+)
+from ..commerce.orders import timed, track
 from ..commerce.policy import dish_issues
 from ..models import Dish, GroupOrder, Restaurant, User
 from ..security import DB, Owner
@@ -21,6 +32,13 @@ from .group_policy import GroupPolicyError, combine_group_rules, hash_invite_tok
 from .time_aware import recommend_for_time
 
 router = APIRouter(prefix="/api")
+
+# Version checks reject a repeated old command, so only recent replies need keeping.
+MAX_REPLAYS = 30
+MAX_ACTIVE_GROUPS = 10
+SAMPLE_DISHES = 3
+VEG_TERMS = {"veg": "veg", "vegetarian": "veg", "nonveg": "nonveg", "non-veg": "nonveg"}
+FILLER_TERMS = {"food", "dish", "dishes", "menu", "restaurant", "restaurants"}
 
 
 class Command(BaseModel):
@@ -40,26 +58,44 @@ class Create(BaseModel):
     budget_paise: int = Field(ge=1, le=10_000_000)
 
 
-def contexts(db, data):
+def contexts(db, data, *, write=True):
+    """Lock every member. A guest whose account has ended leaves, along with their dishes.
+
+    One ended account must not sign the others out or block their basket. A quote already under
+    review was bound to the full member list, so it can no longer be confirmed.
+    """
     result = {}
     for uid in sorted(data["members"]):
         user = db.get(User, UUID(uid))
-        if not user:
-            raise Conflict("authentication_required")
-        result[uid] = Context(db, user)
+        try:
+            if not user:
+                raise Conflict("authentication_required")
+            result[uid] = Context(db, user, write=write)
+        except Conflict as exc:
+            if exc.code != "authentication_required":
+                raise
+            if uid == data["owner"]:
+                raise HTTPException(404) from None
+    data["members"] = {uid: lines for uid, lines in data["members"].items() if uid in result}
     return result
 
 
-def validate(db, data, people):
-    owner = people[data["owner"]]
-    if any(c.profile.city != owner.profile.city for c in people.values()):
+def shared_rules(data, people):
+    """Strictest diet, all exclusions and the lowest cap across every member."""
+    city = people[data["owner"]].profile.city
+    if any(c.profile.city != city for c in people.values()):
         raise Conflict("city_conflict")
     try:
-        rules = combine_group_rules(
+        return combine_group_rules(
             [c.rules for c in people.values()], Limits(max_total_paise=data["budget"])
         )
     except GroupPolicyError as exc:
         raise Conflict(exc.code) from None
+
+
+def validate(db, data, people):
+    owner = people[data["owner"]]
+    rules = shared_rules(data, people)
     totals = dict.fromkeys(people, 0)
     merchant = None
     aggregate = {}
@@ -94,6 +130,24 @@ def validate(db, data, people):
     if sum(totals.values()) > rules.max_total_paise:
         raise Conflict("over_budget")
     return rules, totals, aggregate
+
+
+def live_progress(data, people):
+    """Every member may follow the placed order. The address and order ID stay with the host."""
+    if not data.get("receipt"):
+        return None
+    host = people[data["owner"]]
+    order = timed(host, [track(host, UUID(data["receipt"]["order_id"]))])[0]
+    return order.model_dump(
+        mode="json",
+        include={
+            "status": True,
+            "placed_at": True,
+            "events": True,
+            "simulation": True,
+            "cart": {"eta"},
+        },
+    )
 
 
 def summary(group, data, people, viewer):
@@ -148,6 +202,7 @@ def summary(group, data, people, viewer):
         ],
         review=data.get("public_review") if viewer == data["owner"] and not blocked else None,
         receipt=data.get("receipt") if viewer == data["owner"] else None,
+        progress=live_progress(data, people),
     )
 
 
@@ -181,13 +236,18 @@ def recommendations(db: DB, owner: Owner, filters: Annotated[Filters, Query()]):
 
 @router.post("/groups")
 def create(payload: Create, db: DB, owner: Owner):
-    ctx = Context(db, owner)
-    if (
-        db.scalar(
-            select(func.count()).select_from(GroupOrder).where(GroupOrder.owner_id == owner.id)
+    ctx = Context(db, owner)  # Its profile lock makes the count below race-free.
+    # Ended groups can no longer be opened. Placed orders are stored separately.
+    db.execute(
+        delete(GroupOrder)
+        .where(
+            GroupOrder.owner_id == owner.id,
+            GroupOrder.data["expires"].astext <= utc().isoformat(),
         )
-        >= 10
-    ):
+        .execution_options(synchronize_session=False)
+    )
+    held = select(func.count()).select_from(GroupOrder).where(GroupOrder.owner_id == owner.id)
+    if db.scalar(held) >= MAX_ACTIVE_GROUPS:
         raise Conflict("group_limit")
     data = dict(
         owner=str(owner.id),
@@ -206,21 +266,141 @@ def create(payload: Create, db: DB, owner: Owner):
     return result
 
 
-def load(db, gid):
-    group = db.scalar(select(GroupOrder).where(GroupOrder.id == gid).with_for_update())
+def load(db, gid, *, write=True):
+    query = select(GroupOrder).where(GroupOrder.id == gid)
+    group = db.scalar(query.with_for_update(read=not write))
     if not group or utc().isoformat() >= group.data["expires"]:
         raise HTTPException(404)
     return group
 
 
-@router.get("/groups/{gid}")
-def read(gid: UUID, db: DB, owner: Owner):
-    group = load(db, gid)
+def member_view(db, gid, owner):
+    """Members poll these reads, so they share locks and never block each other."""
+    group = load(db, gid, write=False)
     if str(owner.id) not in group.data["members"]:
         raise HTTPException(403)
-    result = summary(group, group.data, contexts(db, group.data), str(owner.id))
+    data = dict(group.data)  # Reads never store who has left.
+    return group, data, contexts(db, data, write=False)
+
+
+@router.get("/groups/{gid}")
+def read(gid: UUID, db: DB, owner: Owner):
+    group, data, people = member_view(db, gid, owner)
+    result = summary(group, data, people, str(owner.id))
     db.commit()
     return result
+
+
+def search_terms(query):
+    terms = [t for t in query.casefold().split() if t not in FILLER_TERMS]
+    kinds = {VEG_TERMS[t] for t in terms if t in VEG_TERMS}
+    return [t for t in terms if t not in VEG_TERMS], kinds
+
+
+@router.get("/groups/{gid}/menu")
+def menu(
+    gid: UUID,
+    db: DB,
+    owner: Owner,
+    query: Annotated[str, Query(max_length=80)] = "",
+    restaurant_id: RestaurantID | None = None,
+    suggested: bool = False,
+    limit: Annotated[int, Query(ge=1, le=60)] = 12,
+):
+    """Open restaurants and dishes that suit every member at once.
+
+    The combined restrictions are applied here and never returned, because in a small group they
+    would reveal another member's private profile. Adding a dish still rechecks everything.
+    """
+    _, data, people = member_view(db, gid, owner)
+    uid = str(owner.id)
+    rules = shared_rules(data, people)
+    spent, total, basket_restaurant = 0, 0, None
+    for member, lines in data["members"].items():
+        for did, qty in lines.items():
+            if dish := db.get(Dish, did):
+                basket_restaurant = basket_restaurant or dish.restaurant_id
+                total += dish.price * 100 * qty
+                spent += dish.price * 100 * qty if member == uid else 0
+    room = rules.max_total_paise - total
+    own_cap = people[uid].rules.max_total_paise
+    if own_cap is not None:
+        room = min(room, own_cap - spent)
+    scope = basket_restaurant or restaurant_id
+
+    def shown(dish):
+        return dict(Item.model_validate(dish).model_dump(mode="json"),
+                    affordable=dish.price * 100 <= room)
+
+    period = None
+    found = {}
+    if suggested and not scope:
+        picks = recommend_for_time(
+            people[uid],
+            Filters(diet=rules.diet, allergens=rules.allergens,
+                    max_total_paise=rules.max_total_paise),
+            limit=min(limit, 50),
+        )
+        period = picks.meal_period
+        found = {
+            p.match.restaurant.id: (p.match.restaurant, [p.match.dish])
+            for p in picks.recommendations
+        }
+        cuisines, more = set(), False
+    else:
+        words, kinds = search_terms(query)
+        rows = db.execute(
+            select(Restaurant, Dish)
+            .join(Dish)
+            .where(
+                Restaurant.city == people[data["owner"]].profile.city,
+                Restaurant.is_open,
+                Restaurant.id == scope if scope else True,
+            )
+            .order_by(
+                Restaurant.rating.desc(), Restaurant.id, Dish.rating.desc(), Dish.price, Dish.id
+            )
+        )
+        cuisines = set()
+        for place, dish in rows:
+            if dish_issues(dish, rules):
+                continue
+            cuisines.add(place.cuisine)
+            text = dish.name if scope else f"{dish.name} {place.name} {place.cuisine}"
+            if kinds and dish.veg_type not in kinds or any(
+                w not in text.casefold() for w in words
+            ):
+                continue
+            found.setdefault(place.id, (Merchant.model_validate(place), []))[1].append(dish)
+        for _, dishes in found.values():  # Stable: named dishes first, then by rating.
+            dishes.sort(key=lambda d: not any(w in d.name.casefold() for w in words))
+        more = len(found) > limit
+    result = dict(
+        restaurant=merchant_card(db, scope),
+        fixed=basket_restaurant is not None,
+        meal_period=period,
+        cuisines=sorted(cuisines) if not scope else [],
+        more=more,
+        restaurants=[
+            dict(
+                restaurant=place.model_dump(mode="json"),
+                matching=len(dishes),
+                dishes=[shown(d) for d in (dishes if scope else dishes[:SAMPLE_DISHES])],
+            )
+            for place, dishes in list(found.values())[:limit]
+        ],
+    )
+    db.commit()
+    return result
+
+
+def merchant_card(db, restaurant_id):
+    if not restaurant_id:
+        return None
+    row = db.get(Restaurant, restaurant_id)
+    if not row:
+        raise Conflict("restaurant_missing")
+    return Merchant.model_validate(row).model_dump(mode="json")
 
 
 @router.post("/groups/{gid}")
@@ -247,8 +427,6 @@ def command(gid: UUID, payload: Command, db: DB, owner: Owner):
             return old["result"]
         if op != "join" and group.version != payload.expected_version:
             raise Conflict("cart_changed")
-        if len(data["replays"]) >= 100:
-            raise Conflict("group_limit")
         if data["state"] != "OPEN" and op not in {"confirm", "unlock"}:
             raise Conflict("group_locked")
         raw = None
@@ -341,7 +519,10 @@ def command(gid: UUID, payload: Command, db: DB, owner: Owner):
         group.version += 1
         result = summary(group, data, people, uid)
         # Never store a raw invite or return it on replay.
-        data["replays"][replay_key] = dict(digest=fingerprint, result=result)
+        replays = data["replays"]
+        while len(replays) >= MAX_REPLAYS:
+            replays.pop(min(replays, key=lambda k: replays[k]["result"]["version"]))
+        replays[replay_key] = dict(digest=fingerprint, result=result)
         group.data = data
         db.commit()
         return dict(result, invite=raw) if raw else result

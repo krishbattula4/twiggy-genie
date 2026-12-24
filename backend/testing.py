@@ -23,6 +23,8 @@ from app.db import build_engine
 def disposable():
     load_local()
     settings = DatabaseSettings.from_env()
+    if settings.host not in {"127.0.0.1", "localhost", "::1"}:
+        raise RuntimeError("Tests create and drop databases only on this computer")
     name = "twiggy_test_" + uuid4().hex
     admin = create_engine(
         settings.url(), isolation_level="AUTOCOMMIT", poolclass=NullPool, hide_parameters=True
@@ -47,7 +49,11 @@ def migrate(engine, action=command.upgrade, *args):
 
 # Real orders cross every simulator stage by moving a test-only commerce clock.
 # Tracking also shortens the stream window so held connections expire within the test.
-CLOCKED = {"checkout.spec.ts": {}, "tracking.spec.ts": {"SIMULATOR_STREAM_SECONDS": "12"}}
+CLOCKED = {
+    "checkout.spec.ts": {},
+    "groups.spec.ts": {},
+    "tracking.spec.ts": {"SIMULATOR_STREAM_SECONDS": "12"},
+}
 
 
 def browser_suite(args=()):

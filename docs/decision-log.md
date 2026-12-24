@@ -117,3 +117,23 @@ provider traffic and deployment remain separate decisions.
 - Reconnecting trackers replace their own hidden stream. Raising the per-customer limit was rejected because repeated drops would still exhaust it.
 - MCP stays on the Render address. A Vercel rewrite was considered and left out. See the [deployment plan](deployment-plan.md#p12-i-tracking-and-mcp-routing-2026-12-24).
 - The bike appears only while an order is on the way. A plain marker shows progress in the other stages.
+
+## P12-J accelerated order simulation, 2026-12-25
+
+- The owner asked for orders to complete in about 120 seconds without changing the distance-based estimate, stages, cancellation or timestamps.
+- Every new order uses the same 120-second schedule, whatever the account type. An earlier draft kept evaluation identities on the estimate-length schedule, but no documented requirement called for it. The brief sets the five stages, not their timing.
+- The schedule was already stored per order, so existing orders keep their timing and no migration is needed.
+- Simulator deadlines are added only to website order reads. MCP schemas and replayed checkout replies stay unchanged.
+
+## P12-J group ordering and chat spacing, 2026-12-25
+
+- The owner reported that group members could not search or order. Every request had succeeded. The faults were in the page: no automatic results, a quantity form far below the visible area, no route to the shared restaurant's menu, and suggestions that ignored other members' restrictions.
+- Members poll every three seconds instead of using another event stream. Streams are limited per customer and reserved for order tracking.
+- The menu applies combined restrictions on the server and does not return them, so a small group cannot read another member's profile from the reply.
+- The group total still stays within the lowest saved budget of any member. The owner asked to preserve budget rules, so the page explains this instead of relaxing it.
+- Guests may follow the placed order. The order itself, its address and cancellation stay with the host.
+- A guest whose account ends leaves the group with their dishes. A review that included them can no longer be confirmed. The host unlocks it and reviews again. Before this, one ended account blocked everyone.
+- Storage is bounded. A host can hold ten groups, ended ones are deleted when that host creates another, and each group keeps its 30 most recent replies. Placed orders are stored separately and are not deleted.
+- Group pages stop refreshing after delivery or cancellation, and slow to at most 30 seconds between attempts while requests fail.
+- Test databases can be created only on the local computer. A smoke run against a public address needs `--confirm-remote-writes`, after a script contacted the hosted service by mistake.
+- On phones the sign-in form comes directly after a short introduction, so it fits on the first screen.

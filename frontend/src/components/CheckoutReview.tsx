@@ -48,7 +48,7 @@ export function CheckoutReview({ checkout, busy, onApprove, onRefresh, onDismiss
         <MapPin aria-hidden size={14} />
         <span>{quote.destination.address_text ?? 'Simulated destination'} · {quote.destination.city}</span>
       </p>
-      <p className="muted-copy tabular">{formatEta(quote.cart.eta)}</p>
+      <p className="muted-copy tabular">{formatEta(quote.cart.eta)}. Live tracking is a faster simulation of about 2 minutes.</p>
       {twoStep && (
         <div className="approval-meter" aria-hidden="true">
           {Array.from({ length: quote.approvals_required }, (_, i) => <span key={i} className={i < stage ? 'is-active' : ''} />)}

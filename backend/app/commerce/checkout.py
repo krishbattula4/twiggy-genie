@@ -12,7 +12,7 @@ from ..models import Cart, Confirmation, Order, OrderItem, StatusEvent
 from .cart import ActiveCart
 from .context import Context, digest
 from .contracts import Basket, Conflict, Destination, Limits, Preview, Quote, Receipt
-from .orders import Simulation, receipt
+from .orders import ACCELERATED, Simulation, receipt
 
 
 def approvals_required(total_paise: int) -> int:
@@ -236,7 +236,7 @@ def place(
             created_at=now,
             snapshot=q.snapshot,
             total_paise=q.total_paise,
-            schedule=(simulation or Simulation()).schedule(basket.eta),
+            schedule=(simulation or ACCELERATED).schedule(basket.eta),
         )
         q.state = "consumed"
         q.consumed_at = now

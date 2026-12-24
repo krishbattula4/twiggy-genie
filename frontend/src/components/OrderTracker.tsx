@@ -18,6 +18,8 @@ import {
   type CustomerSession,
   AccountError,
   formatRupees,
+  serverNow,
+  syncServerClock,
   type Cart,
   type OrderReceipt,
   type Page,
@@ -141,7 +143,7 @@ export function OrderTracker({
   const [error, setError] = useState('')
   const [reloadTick, setReloadTick] = useState(0)
   const [visible, setVisible] = useState(document.visibilityState === 'visible')
-  const [now, setNow] = useState(Date.now())
+  const [now, setNow] = useState(serverNow)
   const [celebration, setCelebration] = useState<Celebration | null>(null)
 
   const shouldTrack = visible && (!hidden || followInChat)
@@ -172,6 +174,7 @@ export function OrderTracker({
   }, [])
 
   const inspectTransitions = useCallback((list: OrderReceipt[]) => {
+    list.forEach(syncServerClock)
     if (seenStatusesRef.current === null) {
       const seed = new Map<string, string>()
       for (const order of list) seed.set(order.order_id, order.status)
@@ -251,6 +254,32 @@ export function OrderTracker({
       if (generation === loadGeneration.current) setLoading(false)
     }
   }, [token, inspectTransitions])
+
+  // Only the selected order streams. Read the others once when their next stage is due.
+  useEffect(() => {
+    if (!shouldTrack) return
+    const next = Math.min(...orders
+      .filter(item => item.order_id !== selectedId && !TERMINAL.has(item.status) && item.simulation)
+      .map(item => Date.parse(item.simulation!.due[STEPS[STEPS.indexOf(item.status as (typeof STEPS)[number]) + 1]])))
+    if (!Number.isFinite(next)) return
+    let cancelled = false
+    let timer: number
+    async function refreshOthers() {
+      try {
+        const list = await account<OrderReceipt[]>(`/orders?limit=${PAGE_SIZE}&offset=0`, 'GET', token)
+        if (cancelled) return
+        inspectTransitions(list)
+        setOrders(previous => previous.map(item => {
+          const fresh = list.find(known => known.order_id === item.order_id)
+          return fresh && fresh.events.length > item.events.length ? fresh : item
+        }))
+      } catch {
+        if (!cancelled) timer = window.setTimeout(() => { void refreshOthers() }, 15_000)
+      }
+    }
+    timer = window.setTimeout(() => { void refreshOthers() }, Math.max(2000, next - serverNow() + 500))
+    return () => { cancelled = true; window.clearTimeout(timer) }
+  }, [orders, selectedId, shouldTrack, token, inspectTransitions])
 
   async function loadMoreOrders() {
     if (loadingMore || !hasMore) return
@@ -665,8 +694,8 @@ export function OrderTracker({
   useEffect(() => {
     if (hidden) return
     if (current?.status !== 'PLACED') return
-    setNow(Date.now())
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    setNow(serverNow())
+    const timer = window.setInterval(() => setNow(serverNow()), 1000)
     return () => window.clearInterval(timer)
   }, [current?.status, current?.placed_at, hidden])
 

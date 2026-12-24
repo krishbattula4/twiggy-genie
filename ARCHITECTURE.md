@@ -145,7 +145,7 @@ stateDiagram-v2
   Cancelled --> [*]
 ```
 
-Schedule v1 stores offsets from placement. ACCEPTED occurs at 15 seconds and PREPARING at 30 seconds. OUT_FOR_DELIVERY occurs at the longest prep duration and DELIVERED at prep plus simulated travel. Zero travel allows both last events at the same instant. The service accepts an injected clock and simulation parameters. Cancellation is terminal and available strictly before acceptance. Repetition returns the cancelled receipt. No refund or actual delivery occurs.
+Each order stores its own schedule as offsets from placement. ACCEPTED occurs at 15 seconds and PREPARING at 30 seconds in both versions, so cancellation always closes at 15 seconds. Every new order uses the accelerated schedule v2, whatever the account type: DELIVERED occurs at 120 seconds, and OUT_FOR_DELIVERY between 75 and 90 seconds according to the travel share of the estimate. Orders placed before v2 keep their stored v1 deadlines: OUT_FOR_DELIVERY at the longest prep duration and DELIVERED at prep plus simulated travel, where zero travel allows both last events at the same instant. The prep and distance estimate itself is never shortened. The service accepts an injected clock and simulation parameters. Cancellation is terminal and available strictly before acceptance. Repetition returns the cancelled receipt. No refund or actual delivery occurs.
 
 ## Streaming and failure handling
 

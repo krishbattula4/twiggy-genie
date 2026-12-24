@@ -3384,11 +3384,15 @@ button:disabled {
   overflow-y: auto;
   padding: 1rem 0.85rem 1.25rem;
   background: transparent;
+  display: flex;
+  flex-direction: column;
 }
 
 .conversation-inner {
   width: 100%;
-  max-width: 50rem;
+  /* Fill the space above the message box, so short chats rest on it and the welcome centres. */
+  flex: 1 0 auto;
+  max-width: var(--chat-width, 50rem);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -3729,7 +3733,7 @@ button.tool-chip:hover {
 
 .composer-inner {
   width: 100%;
-  max-width: 50rem;
+  max-width: var(--chat-width, 50rem);
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -4090,21 +4094,8 @@ button.tool-chip:hover {
 
 /* Group checkout and local catalog controls */
 .catalog-tools, .group-actions { display: flex; align-items: end; flex-wrap: wrap; gap: .6rem; }
-.catalog-tools label, .group-form label, .group-actions label, .group-host label { display: grid; gap: .35rem; min-width: 0; }
-.catalog-tools select, .group-panel input, .group-panel select { min-width: 0; max-width: 100%; padding: .6rem .75rem; border: 1px solid var(--edge-strong); border-radius: .65rem; background: var(--surface); color: var(--ink); }
-.group-panel { display: grid; gap: .85rem; margin-top: 1rem; }
-.group-fields, .group-members, .group-options { display: grid; gap: .75rem; min-width: 0; }
-.group-setup { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem; }
-.group-form, .group-member, .group-host { display: grid; gap: .65rem; padding: .85rem; border: 1px solid var(--edge); border-radius: .9rem; background: var(--surface-2); min-width: 0; }
-.group-summary { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: .5rem; padding: .85rem; border: 1px solid var(--edge); border-radius: .9rem; }
-.group-summary strong { color: var(--ink); overflow-wrap: anywhere; }
-.group-member-heading { display: flex; justify-content: space-between; gap: .5rem; }
-.group-item-line { display: grid; grid-template-columns: 1fr auto; gap: .4rem; align-items: center; }
-.group-item-line .group-actions { grid-column: 1/-1; }
-.group-option { display: grid; grid-template-columns: 82px minmax(0,1fr); align-items: start; gap: .6rem; padding: .65rem; border: 1px solid var(--edge); border-radius: .8rem; }
-.group-option .group-actions { grid-column: 2; }
-.group-panel h3 { font-size: .96rem; font-weight: 700; }
-.group-panel button { min-height: 2.5rem; }
+.catalog-tools label, .group-card label { display: grid; gap: .35rem; min-width: 0; }
+.catalog-tools select, .group-card input { min-width: 0; max-width: 100%; padding: .6rem .75rem; border: 1px solid var(--edge-strong); border-radius: .65rem; background: var(--surface); color: var(--ink); }
 .btn-primary:disabled { opacity: 1; background: var(--surface-3); color: var(--quiet); border-color: var(--edge); box-shadow: none; }
 .health-dot.is-checking { background: var(--warn); }
 .consent-card, .confirm-dialog { background: var(--surface); color: var(--ink); border: 1px solid var(--edge-strong); border-radius: var(--radius-md); padding: 1rem; }
@@ -4537,7 +4528,7 @@ button.tool-chip:hover {
   place-items: center;
   --bike-width: 7.4rem;
   --house-width: 5rem;
-  height: 10.5rem;
+  height: 12rem;
   border-radius: var(--radius-md);
   overflow: hidden;
   background:
@@ -4552,14 +4543,14 @@ button.tool-chip:hover {
   animation: ticketBob 2.4s ease-in-out infinite;
 }
 
-.sim-kitchen-pot { width: 11.4rem; align-self: end; }
+.sim-kitchen-pot { width: 11.2rem; align-self: end; }
 .sim-kitchen-pot svg { overflow: visible; }
 
 .steam-wisp {
   stroke: var(--steam);
-  stroke-width: 10;
+  stroke-width: 13;
   opacity: 0;
-  filter: blur(1.4px);
+  filter: blur(1.3px);
   transform-box: fill-box;
   transform-origin: center bottom;
 }
@@ -4567,8 +4558,8 @@ button.tool-chip:hover {
 .sim-kitchen-pot.is-cooking .steam-wisp { animation: steamRise 2.2s ease-out infinite; }
 .sim-kitchen-pot.is-cooking .steam-wisp-2 { animation-delay: -0.75s; }
 .sim-kitchen-pot.is-cooking .steam-wisp-3 { animation-delay: -1.5s; }
-.sim-kitchen-pot.is-cooking .steam-wisp-4 { animation-delay: -1.1s; stroke-width: 6; }
-.sim-kitchen-pot.is-cooking .steam-wisp-5 { animation-delay: -1.9s; stroke-width: 6; }
+.sim-kitchen-pot.is-cooking .steam-wisp-4 { animation-delay: -1.1s; stroke-width: 8; }
+.sim-kitchen-pot.is-cooking .steam-wisp-5 { animation-delay: -1.9s; stroke-width: 8; }
 
 .pot-lid,
 .pot-flames path {
@@ -4726,8 +4717,14 @@ button.tool-chip:hover {
 .is-moving .scooter-puff { animation: puffDrift 0.7s ease-out infinite; }
 
 .sim-eta-note {
-  font-size: 0.78rem;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.1rem 0.6rem;
+  align-items: baseline;
+  font-size: 0.82rem;
 }
+
+.sim-eta-note .muted-copy { font-size: 0.78rem; }
 
 /* One-shot order celebration banner */
 .order-celebration {
@@ -4905,8 +4902,8 @@ button.tool-chip:hover {
 
 @media (max-width: 560px) {
   .sim-stop small { font-size: 0.66rem; }
-  .sim-scene { --bike-width: 6rem; --house-width: 4.1rem; height: 9rem; }
-  .sim-kitchen-pot { width: 9.6rem; }
+  .sim-scene { --bike-width: 6rem; --house-width: 4.1rem; height: 10.4rem; }
+  .sim-kitchen-pot { width: 9.7rem; }
   .sim-scooter { bottom: 0.8rem; }
   .sim-remaining strong { font-size: 1.3rem; }
 }
@@ -5039,4 +5036,103 @@ button.tool-chip:hover {
   .sim-scooter {
     transition: none !important;
   }
+}
+
+/* Chat fills its height. Auto margins absorb spare room and collapse once messages overflow. */
+.conversation-inner > .chat-turn:first-child,
+.conversation-inner > .bubble-user-row:first-child,
+.chat-intro + .chat-turn { margin-top: auto; }
+.chat-intro { display: grid; justify-items: center; gap: .4rem; text-align: center; margin: auto auto 0; max-width: 30rem; }
+.chat-ideas { display: flex; flex-wrap: wrap; gap: .5rem; padding-left: 2.65rem; }
+.chat-idea { min-height: 2.4rem; padding: .4rem .85rem; border: 1px solid var(--edge-strong); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: .84rem; text-align: left; cursor: pointer; }
+.chat-idea:hover { border-color: var(--accent); color: var(--accent); }
+@media (min-width: 40rem) {
+  .choices > :last-child:nth-child(odd) { grid-column: 1 / -1; }
+}
+@media (min-width: 100rem) {
+  .workspace.view-chat:not(.has-right-rail) { --chat-width: 66rem; }
+  .workspace.view-chat:not(.has-right-rail) .choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .workspace.view-chat:not(.has-right-rail) .choices > :last-child:nth-child(odd) { grid-column: auto; }
+  .workspace.view-chat:not(.has-right-rail) .choices > :last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
+  .workspace.view-chat:not(.has-right-rail) .choices > :last-child:nth-child(3n + 2) { grid-column: span 2; }
+}
+@media (max-width: 39.99rem) {
+  .chat-welcome { padding: .35rem .25rem .25rem; gap: .5rem; }
+  .prompt-card { min-height: 0; padding: .7rem .85rem; }
+  .chat-ideas { padding-left: 0; }
+}
+
+/* Group order: browse on the left, one shared basket on the right */
+.invite-note { padding: .7rem .85rem; border-radius: .75rem; background: var(--accent-soft); color: var(--ink); font-weight: 600; }
+.group-start { display: grid; gap: 1rem; align-items: start; }
+/* Welcome: sign-in stays within the first screen on a phone, and beside the introduction on a desktop */
+.welcome-title { display: grid; gap: .9rem; justify-items: start; }
+@media (max-width: 55.99rem) {
+  .welcome-layout.is-invited .welcome-auth { order: -1; }
+  .welcome-layout { gap: .75rem; }
+  .welcome-hero { gap: .6rem; padding: .5rem .5rem 0; }
+  .welcome-title { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+  .welcome-title > :first-child { zoom: .75; }
+  .welcome-copy { font-size: .95rem; line-height: 1.45; }
+}
+@media (min-width: 56rem) {
+  .welcome-layout { grid-template-rows: auto auto; row-gap: 0; }
+  .welcome-hero { grid-area: 1 / 1; padding-bottom: .5rem; }
+  .welcome-pillars { grid-area: 2 / 1; padding: 0 1.25rem 1.25rem; }
+  .welcome-auth { grid-area: 1 / 2 / span 2; }
+}
+.group-invited { border-color: var(--accent) !important; background: var(--accent-soft) !important; }
+.group-card { display: grid; gap: .7rem; align-content: start; min-width: 0; padding: 1rem; border: 1px solid var(--edge); border-radius: 1rem; background: var(--surface); }
+.group-card h2, .group-browse h2 { display: flex; align-items: center; gap: .45rem; font-size: 1.05rem; font-weight: 700; color: var(--ink); }
+.group-card h3 { font-size: .98rem; font-weight: 700; color: var(--ink); }
+.group-steps { display: grid; gap: .3rem; padding-left: 1.2rem; list-style: decimal; color: var(--quiet); font-size: .9rem; }
+.group-list { display: grid; gap: .5rem; }
+.group-pick { display: grid; gap: .1rem; width: 100%; padding: .7rem .85rem; border: 1px solid var(--edge); border-radius: .75rem; background: var(--surface-2); color: var(--ink); text-align: left; cursor: pointer; }
+.group-pick:hover { border-color: var(--accent); }
+.group-layout { display: grid; gap: 1rem; min-width: 0; }
+.group-main { display: grid; gap: 1rem; align-content: start; min-width: 0; }
+.group-share { display: flex; flex-wrap: wrap; gap: .5rem; }
+.group-share input { flex: 1 1 12rem; }
+.group-browse { display: grid; gap: .75rem; min-width: 0; }
+.group-browse-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.group-chips { display: flex; flex-wrap: wrap; gap: .4rem; }
+.group-chip { min-height: 2.2rem; padding: .25rem .8rem; border: 1px solid var(--edge-strong); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: .84rem; font-weight: 600; cursor: pointer; }
+.group-chip.is-active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.group-restaurants { display: grid; gap: .85rem; }
+.group-restaurant-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; }
+.group-restaurant-head svg { display: inline; vertical-align: -1px; color: var(--accent); }
+.group-dishes { display: grid; gap: .55rem; min-width: 0; }
+.group-dish { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: .7rem; padding: .5rem; border-radius: .8rem; background: var(--surface-2); }
+.group-browse > .group-dishes > .group-dish { border: 1px solid var(--edge); background: var(--surface); }
+.group-dish .food-photo-caption { display: none; }
+.group-dish-main { display: grid; gap: .15rem; min-width: 0; color: var(--ink); overflow-wrap: anywhere; }
+.group-dish-meta { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .5rem; font-size: .76rem; }
+.group-dish-price { font-weight: 700; }
+.group-dish .btn-primary { min-width: 5.2rem; min-height: 2.6rem; justify-content: center; }
+.group-view .view-header { scroll-margin-top: 1rem; }
+.group-view .stepper-btn { min-width: 2.4rem; min-height: 2.4rem; }
+.group-more { justify-self: center; }
+.group-basket { scroll-margin-top: 1rem; }
+.group-member { display: grid; gap: .45rem; padding: .7rem .75rem; border-radius: .8rem; background: var(--surface-2); }
+.group-member-heading, .group-total { display: flex; justify-content: space-between; gap: .5rem; color: var(--ink); }
+.group-line { display: grid; grid-template-columns: minmax(0, 1fr) auto 4.4rem; align-items: center; gap: .5rem; color: var(--ink); font-size: .9rem; overflow-wrap: anywhere; }
+.group-line-price { text-align: right; }
+.group-total { padding-top: .6rem; border-top: 1px solid var(--edge); font-size: 1.05rem; }
+.group-checkout { width: 100%; justify-content: center; min-height: 2.9rem; }
+.group-review { border-color: var(--accent); }
+.group-destination { display: grid; gap: .5rem; }
+.group-destination summary { cursor: pointer; color: var(--quiet); font-size: .85rem; }
+.group-wait { display: flex; align-items: center; gap: .4rem; padding: .65rem .75rem; border-radius: .75rem; background: var(--surface-2); color: var(--ink); font-size: .88rem; }
+.group-jump { position: sticky; bottom: .6rem; z-index: 5; display: flex; align-items: center; gap: .55rem; min-height: 3rem; padding: .5rem 1rem; border: 0; border-radius: 999px; background: var(--accent-fill); color: var(--accent-ink); box-shadow: var(--shadow); cursor: pointer; }
+.group-jump strong { margin-left: auto; }
+.mobile-bottom-nav { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+@media (min-width: 48rem) {
+  .group-start { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .group-invited { grid-column: 1 / -1; }
+  .group-restaurants { grid-template-columns: repeat(auto-fill, minmax(24rem, 1fr)); }
+}
+@media (min-width: 68rem) {
+  .group-layout { grid-template-columns: minmax(0, 1fr) 21rem; align-items: start; }
+  .group-basket { position: sticky; top: 1rem; max-height: calc(100dvh - 8rem); overflow-y: auto; }
+  .group-jump { display: none; }
 }

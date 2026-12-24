@@ -38,6 +38,17 @@ test('mobile recovery from API failure', async ({ page }) => {
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(360)
 })
 
+test('a phone shows the sign-in form on the first screen in both themes', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  for (const theme of ['light', 'dark']) {
+    await page.getByLabel('Theme').selectOption(theme)
+    await expect(page.getByRole('button', { name: 'Create account', exact: true })).toBeInViewport({ ratio: 1 })
+    await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeInViewport({ ratio: 1 })
+  }
+  expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(390)
+})
+
 test('signed-out registration scrolls above the footer at the CI viewport', async ({ page }) => {
   // Playwright's CI default is 1280x720; also cover a shorter desktop window.
   for (const height of [720, 600]) {

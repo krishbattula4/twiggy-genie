@@ -1,7 +1,10 @@
 import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Ban, X } from 'lucide-react'
-import type { OrderReceipt } from '../api'
+import { serverNow, type OrderReceipt } from '../api'
+
+/** What progress needs. A group member sees this much of the host's order and nothing more. */
+export type TrackedOrder = Pick<OrderReceipt, 'status' | 'placed_at' | 'simulation'> & { cart: Pick<OrderReceipt['cart'], 'eta'> }
 
 type Stage = 'placed' | 'accepted' | 'preparing' | 'transit' | 'delivered' | 'cancelled'
 
@@ -9,68 +12,67 @@ const STEP_INDEX: Record<string, number> = {
   PLACED: 0, ACCEPTED: 1, PREPARING: 2, OUT_FOR_DELIVERY: 3, DELIVERED: 4,
 }
 
-/** Fraction of a simulated stage, using only server-recorded events and the simulated estimate. */
+/** Fraction of a simulated stage between two server deadlines. */
 function elapsedRatio(from: number, to: number, now: number) {
   if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return null
   return Math.min(1, Math.max(0, (now - from) / (to - from)))
 }
 
-function computeSimulatedProgress(order: OrderReceipt, now: number): { percent: number; label: string; stage: Stage } {
-  const at = (status: string) => Date.parse(order.events.find(item => item.status === status)?.occurred_at ?? '')
-  if (order.status === 'CANCELLED') {
-    return { percent: 0, label: 'Order cancelled · simulation stopped', stage: 'cancelled' }
-  }
-  if (order.status === 'DELIVERED') {
-    return { percent: 100, label: 'Delivered (simulated)', stage: 'delivered' }
-  }
-  if (order.status === 'PLACED') {
-    return { percent: 4, label: 'Waiting for kitchen acceptance (simulated)', stage: 'placed' }
-  }
-  if (order.status === 'ACCEPTED') {
-    return { percent: 18, label: 'Kitchen accepted · starting prep (simulated)', stage: 'accepted' }
-  }
-  if (order.status === 'PREPARING') {
-    const prepMinutes = order.cart.eta?.prep_minutes
-    const ratio = prepMinutes == null
-      ? null : elapsedRatio(at('PREPARING'), Date.parse(order.placed_at) + prepMinutes * 60_000, now)
-    // Preparing stop (36%) up to, but never reaching, the on-the-way stop (68%).
-    return { percent: 36 + (ratio ?? 0) * 28, label: 'Cooking in the kitchen (simulated)', stage: 'preparing' }
-  }
-  const travelMinutes = order.cart.eta?.travel_minutes
-  const out = at('OUT_FOR_DELIVERY')
-  const ratio = travelMinutes == null ? null : elapsedRatio(out, out + travelMinutes * 60_000, now)
-  if (ratio == null) return { percent: 68, label: 'On the way · simulated progress (no ETA)', stage: 'transit' }
-  return {
-    percent: 68 + ratio * 26,
-    label: 'On the way · simulated progress',
-    stage: 'transit',
+function dueAt(order: TrackedOrder, status: string) {
+  return Date.parse(status === 'PLACED' ? order.placed_at : order.simulation?.due[status] ?? '')
+}
+
+/** Position between two stops. It approaches the next stop, but only a server event reaches it. */
+function computeSimulatedProgress(order: TrackedOrder, now: number): { percent: number; travel: number; label: string; stage: Stage } {
+  const between = (from: string, to: string) => elapsedRatio(dueAt(order, from), dueAt(order, to), now) ?? 0
+  switch (order.status) {
+    case 'CANCELLED':
+      return { percent: 0, travel: 0, label: 'Order cancelled · simulation stopped', stage: 'cancelled' }
+    case 'DELIVERED':
+      return { percent: 100, travel: 1, label: 'Delivered (simulated)', stage: 'delivered' }
+    case 'PLACED':
+      return { percent: 4 + between('PLACED', 'ACCEPTED') * 12, travel: 0, label: 'Waiting for kitchen acceptance (simulated)', stage: 'placed' }
+    case 'ACCEPTED':
+      return { percent: 18 + between('ACCEPTED', 'PREPARING') * 14, travel: 0, label: 'Kitchen accepted · starting prep (simulated)', stage: 'accepted' }
+    case 'PREPARING':
+      return { percent: 36 + between('PREPARING', 'OUT_FOR_DELIVERY') * 28, travel: 0, label: 'Cooking in the kitchen (simulated)', stage: 'preparing' }
+    default: {
+      const travel = between('OUT_FOR_DELIVERY', 'DELIVERED')
+      return { percent: 68 + travel * 26, travel, label: 'On the way · simulated progress', stage: 'transit' }
+    }
   }
 }
 
-/** Time left on the simulated estimate. The server advances every stage on this same schedule. */
-function remainingEta(order: OrderReceipt, now: number) {
-  const total = order.cart.eta?.total_minutes
-  const placed = Date.parse(order.placed_at)
-  if (total == null || !Number.isFinite(placed) || order.status === 'DELIVERED' || order.status === 'CANCELLED') return null
-  const arrival = placed + total * 60_000
-  // A wrong device clock must not promise more than the original estimate.
-  const left = Math.min(total * 60_000, arrival - now)
+/** Countdown to the simulator's own delivery deadline, on the server's clock. */
+function simulatedTimeLeft(order: TrackedOrder, now: number) {
+  const left = Math.ceil((dueAt(order, 'DELIVERED') - now) / 1000)
+  if (!Number.isFinite(left) || order.status === 'DELIVERED' || order.status === 'CANCELLED') return null
+  if (left <= 0) return 'Arriving now'
+  return left >= 600 ? `${Math.ceil(left / 60)} min` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`
+}
+
+/** The distance-based estimate a real order would have. The simulator never changes it. */
+function realWorldEstimate(order: TrackedOrder) {
+  const eta = order.cart.eta
+  if (eta?.total_minutes == null || eta.travel_minutes == null) return null
+  const seconds = (dueAt(order, 'DELIVERED') - dueAt(order, 'PLACED')) / 1000
   return {
-    text: left <= 0 ? 'Arriving now' : left <= 60_000 ? 'Under 1 min left' : `${Math.ceil(left / 60_000)} min left`,
-    arrival: new Date(arrival).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }),
+    text: `${eta.total_minutes} min`,
+    detail: `${eta.prep_minutes} min cooking + ${eta.travel_minutes} min travel`,
+    spedUp: seconds < eta.total_minutes * 60 ? `This simulation takes about ${Math.max(1, Math.round(seconds / 60))} min.` : null,
   }
 }
 
 function KitchenScene() {
   return (
     <span className="sim-kitchen-pot is-cooking">
-      <svg viewBox="0 0 160 132" fill="none" focusable="false">
+      <svg viewBox="0 -34 160 166" fill="none" focusable="false">
         <g className="steam" strokeLinecap="round">
-          <path className="steam-wisp steam-wisp-1" d="M52 58C44 48 60 40 52 26" />
-          <path className="steam-wisp steam-wisp-2" d="M80 56C70 44 90 34 80 16" />
-          <path className="steam-wisp steam-wisp-3" d="M108 58C100 48 116 40 108 26" />
-          <path className="steam-wisp steam-wisp-4" d="M66 58C60 48 72 42 66 32" />
-          <path className="steam-wisp steam-wisp-5" d="M94 58C88 48 100 42 94 32" />
+          <path className="steam-wisp steam-wisp-1" d="M50 56C38 42 62 26 48 2" />
+          <path className="steam-wisp steam-wisp-2" d="M80 54C66 36 94 16 80 -14" />
+          <path className="steam-wisp steam-wisp-3" d="M110 56C98 42 122 26 112 2" />
+          <path className="steam-wisp steam-wisp-4" d="M65 56C57 44 73 34 65 14" />
+          <path className="steam-wisp steam-wisp-5" d="M95 56C87 44 103 34 95 14" />
         </g>
         <g className="pot-lid">
           <path d="M42 68C42 60 118 60 118 68Z" fill="var(--accent-fill)" />
@@ -144,7 +146,7 @@ function SuccessMark() {
 }
 
 /** Decorative. Each stage has its own picture and only the travelling stage shows the bike. */
-function StageScene({ stage, percent }: { stage: Stage; percent: number }) {
+function StageScene({ stage, travel }: { stage: Stage; travel: number }) {
   return (
     <div className={`sim-scene scene-${stage}`} aria-hidden="true">
       {(stage === 'placed' || stage === 'accepted') && (
@@ -163,8 +165,7 @@ function StageScene({ stage, percent }: { stage: Stage; percent: number }) {
           <span className="scene-skyline" />
           <span className="scene-road" />
           <span className="scene-house"><HouseSvg /></span>
-          {/* The travel stage covers 68–94% of the route. Spread it across the whole street. */}
-          <span className="sim-scooter is-moving" style={{ ['--travel' as string]: Math.min(1, Math.max(0, (percent - 68) / 26)) }}>
+          <span className="sim-scooter is-moving" style={{ ['--travel' as string]: travel }}>
             <span className="bike-body"><BikeSvg /></span>
           </span>
         </>
@@ -181,19 +182,20 @@ function StageScene({ stage, percent }: { stage: Stage; percent: number }) {
 }
 
 /** Shared by Orders and the Genie receipt so both show the same simulator stage. */
-export function OrderProgress({ order, active }: { order: OrderReceipt; active: boolean }) {
-  const [now, setNow] = useState(Date.now())
+export function OrderProgress({ order, active }: { order: TrackedOrder; active: boolean }) {
+  const [now, setNow] = useState(serverNow)
   const { status } = order
   useEffect(() => {
     if (!active || status === 'DELIVERED' || status === 'CANCELLED') return
-    setNow(Date.now())
-    const timer = window.setInterval(() => setNow(Date.now()), 1000)
+    setNow(serverNow())
+    const timer = window.setInterval(() => setNow(serverNow()), 1000)
     return () => window.clearInterval(timer)
-  }, [active, status, order.order_id])
+  }, [active, order, status])
 
   const progress = computeSimulatedProgress(order, now)
   const step = STEP_INDEX[status] ?? -1
-  const remaining = remainingEta(order, now)
+  const remaining = simulatedTimeLeft(order, now)
+  const estimate = realWorldEstimate(order)
   return (
     <div className={`sim-route-card sim-${progress.stage}`} role="group" aria-label="Simulated delivery progress">
       <div className="sim-route-head">
@@ -203,14 +205,14 @@ export function OrderProgress({ order, active }: { order: OrderReceipt; active: 
         </div>
         {remaining && (
           <p className="sim-remaining tabular">
-            <strong>{remaining.text}</strong>
-            <span>Arrives about {remaining.arrival}</span>
+            <span>Simulated time left</span>
+            <strong>{remaining}</strong>
           </p>
         )}
       </div>
       {progress.stage !== 'cancelled' && (
         <>
-          <StageScene stage={progress.stage} percent={progress.percent} />
+          <StageScene stage={progress.stage} travel={progress.travel} />
           <div className="sim-track-stage" aria-hidden="true">
             <div className="sim-track-rail">
               <div className="sim-track-fill" style={{ width: `${progress.percent}%` }} />
@@ -224,8 +226,11 @@ export function OrderProgress({ order, active }: { order: OrderReceipt; active: 
           </div>
         </>
       )}
-      {remaining && order.cart.eta && (
-        <p className="muted-copy sim-eta-note tabular">Estimated {order.cart.eta.total_minutes} min when ordered · simulated</p>
+      {estimate && progress.stage !== 'cancelled' && (
+        <p className="sim-eta-note tabular">
+          <span>Real-world estimate: <strong>{estimate.text}</strong></span>
+          <span className="muted-copy">{estimate.detail}{estimate.spedUp && `. ${estimate.spedUp}`}</span>
+        </p>
       )}
     </div>
   )
