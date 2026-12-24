@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, Check, Copy, Link2, Lock, Plus, Search, Share2, ShoppingBag, Star, Users } from 'lucide-react'
 import { account, AccountError, type CustomerSession, type Dish, formatEta, formatRupees, type Cart, type Preview, type Profile, type Restaurant, syncServerClock } from './api'
+import { AllergyNotice } from './components/Allergens'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
 import { DietBadge } from './components/FoodCard'
@@ -16,6 +17,7 @@ type GroupRef = { id: string; owner: boolean; state: string; expires_at: string 
 type Member = { alias: string; self: boolean; items: Record<string, number>; subtotal_paise: number }
 type Group = GroupRef & {
   blocked?: boolean
+  needs_clarification?: boolean
   version: number; total_paise: number; budget_paise: number; invitation_expires_at?: string | null
   restaurant_id?: string | null; restaurant_name?: string | null
   item_details?: Record<string, { name: string; unit_paise: number }>
@@ -44,7 +46,7 @@ const GROUP_MESSAGES: Record<string, string> = {
   over_budget: 'That goes over the group budget or a member’s saved budget. Choose something cheaper or fewer items.',
   diet_conflict: 'That dish does not suit everyone’s diet.',
   allergen_conflict: 'That dish lists an allergen someone in the group avoids.',
-  allergen_unknown: 'A member has an allergy Genie does not recognise. They need to clarify it in Account.',
+  allergen_unknown: 'Someone’s allergy can’t be confirmed with our menus, so the group can’t add dishes. Ask everyone to check Allergies in Account.',
   different_restaurant: 'The group is already ordering from another restaurant.',
   group_locked: 'The host is checking out, so dishes cannot change now.',
   group_limit: 'This group is full, or you already host ten active groups.',
@@ -78,7 +80,7 @@ function Stepper({ name, quantity, canAdd, onChange }: { name: string; quantity:
   )
 }
 
-export function GroupOrder({ hidden, token, profile, cart, destination, hasDestination, onCommerceChange, onOrderChange, onTrackOrder }: {
+export function GroupOrder({ hidden, token, profile, cart, destination, hasDestination, onCommerceChange, onOrderChange, onTrackOrder, onFixAllergy }: {
   hidden: boolean
   token: CustomerSession
   profile: Profile
@@ -88,6 +90,7 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
   onCommerceChange: () => void
   onOrderChange: () => void
   onTrackOrder: (orderId: string) => void
+  onFixAllergy: () => void
 }) {
   const [group, setGroup] = useState<Group>()
   const [groups, setGroups] = useState<GroupRef[]>()
@@ -215,6 +218,7 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
     return () => window.clearTimeout(timer)
   }, [text])
 
+  const unclear = profile.unknown_allergens.length > 0
   const open = group?.state === 'OPEN'
   const version = group?.version
   useEffect(() => {
@@ -411,14 +415,14 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
           </ol>
           <label>Group budget in rupees<input type="number" min="1" max="100000" step="1" required value={budget} onChange={event => setBudget(event.target.value)} /></label>
           {profile.budget != null && Number(budget) > profile.budget && <p className="inline-warn">Your saved budget of ₹{profile.budget.toLocaleString('en-IN')} also limits the group. Raise it in Account to spend more.</p>}
-          <button className="btn-primary" type="submit" disabled={busy}>{busy ? 'Working…' : 'Create group'}</button>
+          <button className="btn-primary" type="submit" disabled={busy || unclear}>{busy ? 'Working…' : 'Create group'}</button>
         </form>
         {!invite && (
           <form className="group-card" onSubmit={submitLink}>
             <h2>Join with a link</h2>
             <p className="muted-copy">Open the link a host sent you, or paste it here.</p>
             <label>Invitation link<input type="text" inputMode="url" required value={link} onChange={event => setLink(event.target.value)} placeholder="Paste an invitation link" /></label>
-            <button type="submit" className="btn-soft" disabled={busy}>Join group</button>
+            <button type="submit" className="btn-soft" disabled={busy || unclear}>Join group</button>
           </form>
         )}
       </div>
@@ -469,7 +473,7 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
             ))}
           </div>
         )}
-        {menuError && <p className="inline-alert" role="alert">{menuError}</p>}
+        {menuError && !group?.needs_clarification && <p className="inline-alert" role="alert">{menuError}</p>}
         {!menu && !menuError && <p className="muted-copy" role="status">Finding dishes for everyone…</p>}
         {menu && !menu.restaurants.length && (
           <div className="empty-state">
@@ -503,7 +507,8 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
           <span className="muted-copy" role="status">{updating ? 'Saving…' : plural(view.members.length, 'member')}</span>
         </div>
         {view.restaurant_name && <p className="cart-restaurant"><strong>{view.restaurant_name}</strong></p>}
-        {view.blocked && <p className="inline-warn" role="alert">This basket no longer suits everyone, because a profile or the menu changed. Remove the affected dishes to continue.</p>}
+        {view.needs_clarification ? !unclear && <p className="inline-warn" role="alert">{GROUP_MESSAGES.allergen_unknown}</p>
+          : view.blocked && <p className="inline-warn" role="alert">This basket no longer suits everyone, because a profile or the menu changed. Remove the affected dishes to continue.</p>}
         {view.members.map(member => (
           <section key={member.alias} className="group-member" aria-label={memberName(member)}>
             <div className="group-member-heading"><strong>{memberName(member)}</strong><span className="tabular">{formatRupees(member.subtotal_paise)}</span></div>
@@ -588,6 +593,7 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
         </div>}
       </div>
       {!hidden && celebration && <OrderCelebration celebration={celebration} />}
+      <AllergyNotice profile={profile} onFix={onFixAllergy}>You can’t join or add to a group order until you clarify it.</AllergyNotice>
       {error && <p className="inline-alert" role="alert">{error}</p>}
       {!group ? renderStart() : (
         <div className="group-layout">

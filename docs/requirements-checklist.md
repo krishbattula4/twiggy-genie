@@ -603,3 +603,35 @@ Checks: 322 backend tests with 34 subtests, 52 browser tests, Ruff, type check, 
 | Sign-in | On the first screen of a 390 by 844 phone, in both themes |
 
 Affected regressions only: 85 backend and 47 browser tests passed. The offline official run is unchanged case by case and no MCP tool code changed. The full suites run in CI.
+
+## P12-K allergies, Genie layout and password visibility, 2026-12-25
+
+Local implementation on top of `3ffbd48`. Not committed or deployed when written. No migration, production write or live inference.
+
+| Requirement | Before | Local result |
+| --- | --- | --- |
+| "sea food" saved as an allergy | Every catalog read returned 422 `allergen_unknown`, shown as "Could not load the catalog" | Explained in Account. Menus open for viewing only. Nothing can be added, grouped or ordered |
+| Clear wordings | "no peanut I am allergic with peanut" left Genie asking which allergen | Understood. Unclear terms are asked about until a listed allergen is named |
+| Page overflow at 1280 by 620 | 49 px, then 161 px, matching a hidden "Option 3" label | 0 at eight window sizes in both themes |
+| Following new replies | Always scrolled to the bottom | Position unchanged while a reply and three order stages arrived. 0 of 27 replies missed after the fix |
+| Recommendations | Tall grid at the end of the chat, under unrelated replies | One row under its own reply, with "Show all" |
+| Password visibility | None | Eye button on sign-in and registration, by mouse and keyboard |
+
+Checks: 363 backend tests with 34 subtests and 59 browser tests passed, with Ruff, type check, lint, build and dataset hashes. The offline official run matches the P12-J run in all 59 cases (51 decided, 8 incomplete) apart from timings, and all eight MCP schemas are identical. Recordings and screenshots are in `.cache/p12-k`, kept private.
+
+### P12-K regression audit, 2026-12-25
+
+The organizer's full scoring rubric is not available to this project, so this audit covers the features named in the brief. It reuses the test results above.
+
+| Feature | Evidence | Result |
+| --- | --- | --- |
+| Streaming tool traces | Genie and desktop workspace browser tests, stream tests | Passed |
+| Past-order memory | Restaurant switching and reorder browser tests | Passed |
+| Live tracking inside chat | Genie order, tracking and reconnection browser tests | Passed |
+| Voice | Consent, draft-only and full playback browser tests | Passed |
+| Hinglish | Genie language tests and browser chats | Passed |
+| Shared-link group ordering | Three group browser tests and the group integration tests | Passed |
+| Time-of-day suggestions | Two backend suggestion tests. Disabled only while an allergy is unclear | Passed |
+| Tracker position after ordering | Recorded: the chat opens at the top of the tracker, and the reading position stays fixed through later stages | Passed |
+
+No new blocker was found. Eight original evaluation cases remain incomplete, as before P12-K. The tracker position was checked in a recording, not by a permanent test. One new layout test first failed on a 12 px gap below the newest reply. The gap was fixed and the test passed. The checkout, voice panel and catalog suites ran before that last 12 px adjustment.

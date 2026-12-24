@@ -3587,11 +3587,6 @@ button.tool-chip:hover {
   padding-left: 0;
 }
 
-.choices {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 0.65rem;
-}
 
 .food-card {
   border: 1px solid var(--edge);
@@ -4005,9 +4000,6 @@ button.tool-chip:hover {
   }
   .prompt-chips {
     grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  .choices {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .choices-block {
     padding-left: 2.65rem;
@@ -5046,15 +5038,8 @@ button.tool-chip:hover {
 .chat-ideas { display: flex; flex-wrap: wrap; gap: .5rem; padding-left: 2.65rem; }
 .chat-idea { min-height: 2.4rem; padding: .4rem .85rem; border: 1px solid var(--edge-strong); border-radius: 999px; background: var(--surface); color: var(--ink); font-size: .84rem; text-align: left; cursor: pointer; }
 .chat-idea:hover { border-color: var(--accent); color: var(--accent); }
-@media (min-width: 40rem) {
-  .choices > :last-child:nth-child(odd) { grid-column: 1 / -1; }
-}
 @media (min-width: 100rem) {
   .workspace.view-chat:not(.has-right-rail) { --chat-width: 66rem; }
-  .workspace.view-chat:not(.has-right-rail) .choices { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .workspace.view-chat:not(.has-right-rail) .choices > :last-child:nth-child(odd) { grid-column: auto; }
-  .workspace.view-chat:not(.has-right-rail) .choices > :last-child:nth-child(3n + 1) { grid-column: 1 / -1; }
-  .workspace.view-chat:not(.has-right-rail) .choices > :last-child:nth-child(3n + 2) { grid-column: span 2; }
 }
 @media (max-width: 39.99rem) {
   .chat-welcome { padding: .35rem .25rem .25rem; gap: .5rem; }
@@ -5136,3 +5121,83 @@ button.tool-chip:hover {
   .group-basket { position: sticky; top: 1rem; max-height: calc(100dvh - 8rem); overflow-y: auto; }
   .group-jump { display: none; }
 }
+
+/* P12-K: the signed-in page never scrolls. Each scroll area contains its own absolutely placed
+   content; otherwise hidden labels inside it stretch the whole page below the footer. */
+:root[data-signed-in="true"],
+:root[data-signed-in="true"] body { height: 100%; min-height: 0; overflow: hidden; }
+.conversation, .center-column, .left-rail, .right-rail, .sidebar-history, .drawer-body, .rail-stack > *, .choices { position: relative; }
+.conversation { overscroll-behavior: contain; }
+@media (min-width: 68rem) {
+  .right-rail { overflow: hidden; }
+  .right-rail .rail-stack { height: 100%; min-height: 0; gap: 0; padding: 0; }
+  .right-rail .rail-stack > * { flex: 0 1 auto; min-height: min(9rem, 45%); margin: 0; padding: 1rem; overflow-y: auto; overscroll-behavior: contain; }
+}
+/* Short windows and high browser zoom: keep the controls and give the rest to the conversation. */
+@media (max-height: 34rem) {
+  :root[data-signed-in="true"] .site-footer,
+  :root[data-signed-in="true"] .brand-tagline,
+  .composer-privacy:not(.is-status),
+  .composer-meta-row:not(:has(.is-status, .review-pill-btn)) { display: none; }
+  :root[data-signed-in="true"] .site-header { padding-block: .2rem; }
+  .genie-header { padding-block: .3rem; }
+  .composer-dock { padding-block: .35rem; }
+  .conversation { padding-block: .6rem; }
+  .bottom-tab { min-height: 2.4rem; }
+}
+@media (max-height: 24rem) {
+  .bottom-tab > span:last-child { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .bottom-tab { position: relative; min-height: 2rem; }
+  .genie-header { flex-direction: row; align-items: center; padding-block: .1rem; }
+  .genie-header-top { display: contents; }
+  .genie-title-group { margin-right: auto; }
+  .genie-title-group > :not(.genie-title-line), .genie-header .mode-dot-label { display: none; }
+  .genie-header-controls { order: 2; }
+  .genie-icon-actions { order: 3; }
+  .composer-inner > .muted-copy { display: none; }
+}
+
+/* Recommendations: one compact row that scrolls sideways, or every card */
+.choices-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-height: 2rem; }
+.choices-controls { display: flex; align-items: center; gap: .25rem; }
+.choices-controls .icon-btn:disabled { opacity: .35; }
+.choices { display: flex; gap: .65rem; overflow-x: auto; padding: .2rem .15rem .55rem; scroll-snap-type: x proximity; scroll-padding-inline: .15rem; overscroll-behavior-x: contain; border-radius: .75rem; }
+.choices > .food-card { flex: 0 0 min(20rem, 88%); scroll-snap-align: start; justify-content: space-between; }
+.choices.is-expanded { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16.5rem, 100%), 1fr)); overflow: visible; }
+.choices .food-card-title { font-size: .95rem; line-height: 1.25; }
+.choices .food-compact-visual { width: 72px; height: auto; }
+.choices .food-photo-compact img, .choices .food-photo-compact .food-photo-fallback { height: 64px; }
+.choices .food-compact-main { gap: .22rem; }
+.choices .food-card-meta { gap: .15rem .4rem; }
+.choices-note { color: var(--quiet); font-size: .74rem; }
+.jump-latest { position: absolute; bottom: calc(100% + .6rem); left: 50%; translate: -50% 0; z-index: 5; display: inline-flex; align-items: center; gap: .35rem; min-height: 2.25rem; padding: .3rem .9rem; border: 1px solid var(--edge-strong); border-radius: 999px; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font-size: .82rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
+.jump-latest:hover { border-color: var(--accent); color: var(--accent); }
+.jump-new { padding: .02rem .45rem; border-radius: 999px; background: var(--accent-fill); color: var(--accent-ink); font-size: .7rem; }
+.composer-dock { position: relative; }
+
+/* Allergies */
+.allergen-picker { display: grid; gap: .5rem; min-width: 0; }
+.account-signed-in .allergen-picker { grid-column: 1 / -1; }
+.allergen-title { font-size: .8rem; }
+.allergen-add { display: flex; gap: .5rem; }
+.allergen-add input { flex: 1 1 auto; }
+.allergen-terms { display: grid; gap: .45rem; }
+.allergen-term { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .25rem .35rem .25rem .7rem; border-radius: .7rem; background: var(--surface-2); font-size: .86rem; }
+.allergen-term.is-unclear { display: grid; gap: .4rem; padding: .6rem .7rem; background: var(--warn-soft); }
+.allergen-term-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.allergen-term-head svg { display: inline; vertical-align: -2px; }
+.allergen-term .group-chip { text-align: left; }
+.allergy-notice { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .7rem; padding: .55rem .9rem; border-radius: .75rem; background: var(--warn-soft); color: var(--ink); font-size: .86rem; }
+.allergy-notice p { flex: 1 1 16rem; overflow-wrap: anywhere; }
+.allergy-notice svg { flex-shrink: 0; }
+.genie-shell > .allergy-notice { flex-shrink: 0; border-radius: 0; }
+.inline-alert .btn-soft { margin-left: auto; }
+
+/* Password visibility */
+.password-field { display: grid; gap: .28rem; min-width: 0; }
+.password-box { position: relative; }
+.account-fields .password-box input { padding-right: 3rem; }
+.password-box input::-ms-reveal, .password-box input::-ms-clear { display: none; }
+.password-toggle { position: absolute; inset-block: 0; right: 0; display: grid; place-items: center; width: 2.75rem; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--quiet); cursor: pointer; }
+.password-toggle:hover:not(:disabled) { color: var(--ink); }
+.password-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }

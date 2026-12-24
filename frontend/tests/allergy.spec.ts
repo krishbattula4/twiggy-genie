@@ -1,0 +1,58 @@
+import { expect, test } from '@playwright/test'
+import { button, register } from './journey'
+
+test('an unclear allergy can browse, never order, and is settled only by the customer', async ({ page }) => {
+  await register(page, '3000')
+  await button(page, 'Account & profile').click()
+  const custom = page.getByLabel('Another allergy')
+  await custom.fill('prawns')
+  await custom.press('Enter')
+  await expect(page.getByText('avoids shellfish')).toBeVisible()
+  await expect(button(page, 'Shellfish')).toHaveAttribute('aria-pressed', 'true')
+  await button(page, 'Remove prawns').click()
+  // Text left in the box is saved, never dropped.
+  await custom.fill('sea food')
+  await button(page, 'Save profile').click()
+  await expect(page.getByRole('alert')).toContainText('Ordering stays paused')
+  await expect(page.getByText('“sea food” needs clarification')).toBeVisible()
+  await expect(button(page, 'Shellfish')).toHaveAttribute('aria-pressed', 'false')
+
+  await button(page, 'Catalog').click()
+  const catalog = page.getByRole('region', { name: 'Catalog' })
+  await expect(catalog.getByText('Ordering is paused.')).toBeVisible()
+  await expect(catalog.locator('.food-card').first()).toBeVisible()
+  await expect(catalog.getByText('Could not load the catalog')).toHaveCount(0)
+  await expect(catalog.getByRole('button', { name: /^Add / })).toHaveCount(0)
+  await catalog.locator('.food-card').first().getByRole('button').first().click()
+  await expect(button(page, 'View only').first()).toBeDisabled()
+  await button(page, 'Group order').click()
+  await expect(button(page, 'Create group')).toBeDisabled()
+  await button(page, 'Genie chat').click()
+  await page.getByLabel('Message Genie').fill('kuch veg suggest karo')
+  await page.getByLabel('Message Genie').press('Enter')
+  await expect(page.locator('.bubble-text').last()).toContainText(/clarify it in account|account mein use clear/i)
+  await expect(page.locator('.choices')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Clarify allergy' }).first().click()
+  await button(page, 'Only shellfish. Fish is safe for me').click()
+  await button(page, 'Save profile').click()
+  await expect(page.getByRole('alert')).toHaveText('Profile saved.')
+  await button(page, 'Catalog').click()
+  await expect(async () => {
+    if (!await catalog.getByRole('button', { name: /^Add / }).count()) await catalog.locator('.food-card').first().getByRole('button').first().click()
+    await expect(catalog.getByRole('button', { name: /^Add / }).first()).toBeEnabled({ timeout: 2000 })
+  }).toPass()
+  await expect(page.getByText('Ordering is paused.')).toHaveCount(0)
+})
+
+test('catalog failures say what happened and can be retried', async ({ page }) => {
+  await register(page, '3000')
+  await page.route('**/api/restaurants?**', route => route.fulfill({ status: 503, body: 'down' }))
+  await button(page, 'Catalog').click()
+  await button(page, 'Search').click()
+  const alert = page.getByRole('region', { name: 'Catalog' }).getByRole('alert')
+  await expect(alert).toContainText('Try again in a minute')
+  await page.unroute('**/api/restaurants?**')
+  await alert.getByRole('button', { name: 'Try again' }).click()
+  await expect(alert).toHaveCount(0)
+})

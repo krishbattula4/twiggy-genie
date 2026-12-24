@@ -9,6 +9,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from ..allergens import label
 from ..models import Address, Profile, ProfileAllergen, Replay, Restaurant, User
 from .contracts import Conflict, Effective
 from .policy import medoid, within_catalog_coverage
@@ -45,10 +46,12 @@ class Context:
             populate_existing=True,
         )
         terms = db.scalars(select(ProfileAllergen).where(ProfileAllergen.user_id == self.uid)).all()
+        # Terms saved before a synonym was reviewed still use it. Unknown terms stay unknown.
+        known = {x.original_term: x.token or label(x.original_term) for x in terms}
         self.rules = Effective(
             diet=self.profile.diet,
-            allergens=sorted({x.token for x in terms if x.token}),
-            unresolved=sorted(x.original_term for x in terms if not x.token),
+            allergens=sorted({token for token in known.values() if token}),
+            unresolved=sorted(term for term, token in known.items() if not token),
             max_total_paise=self.profile.default_budget_paise,
             max_eta_minutes=None,
         )

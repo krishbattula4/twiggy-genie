@@ -1,6 +1,8 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { MapPin, ShieldCheck, Trash2, User } from 'lucide-react'
 import { account, AccountError, CustomerSession, type LoginResult, waitForReady, type Address, type Profile } from './api'
+import { AllergenPicker } from './components/Allergens'
+import { PasswordField } from './components/PasswordField'
 import { clearStoredMemoryPreference } from './components/PreferenceMemory'
 import { DestinationForm, type DestinationPin } from './components/DestinationForm'
 
@@ -51,19 +53,11 @@ function Preferences({ profile }: { profile?: Profile }) {
           {diets.map(diet => <option key={diet}>{diet}</option>)}
         </select>
       </label>
-      <label>
-        Allergens (one per line)
-        <textarea name="allergens" rows={2} defaultValue={profile?.allergens.join('\n')} />
-      </label>
+      <AllergenPicker profile={profile} />
       <label>
         Default budget in ₹ (optional)
         <input name="budget" type="number" min="1" max="100000" defaultValue={profile?.budget ?? ''} />
       </label>
-      {profile && profile.unknown_allergens.length > 0 && (
-        <p className="inline-warn">
-          Needs clarification — {profile.unknown_allergens.join(', ')}
-        </p>
-      )}
     </>
   )
 }
@@ -296,7 +290,8 @@ export function Account({
           { ...preferences, version: session.profile.version }, signal)
         signal.throwIfAborted()
         setSession({ ...session, profile })
-        setMessage('Profile saved.')
+        setMessage(profile.unknown_allergens.length
+          ? 'Profile saved. Ordering stays paused until every allergy is clarified.' : 'Profile saved.')
       } else if (pendingToken) {
         await finishSignIn(pendingToken, signal)
       } else {
@@ -387,16 +382,7 @@ export function Account({
                 Email
                 <input name="email" type="email" autoComplete="username" required />
               </label>
-              <label>
-                Password (15–128 characters)
-                <input
-                  type="password"
-                  name="password"
-                  autoComplete={register ? 'new-password' : 'current-password'}
-                  minLength={15}
-                  required
-                />
-              </label>
+              <PasswordField register={register} />
             </>
           )}
           {(session || register) && <Preferences profile={session?.profile} />}

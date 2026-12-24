@@ -87,7 +87,7 @@ async function mockApi(page: Page, options: {
 
 async function fillCredentials(page: Page) {
   await page.getByLabel('Email').fill('synthetic@example.org')
-  await page.getByLabel('Password').fill('synthetic-password-for-tests')
+  await page.getByLabel(/^Password/).fill('synthetic-password-for-tests')
 }
 
 async function signIn(page: Page) {
@@ -180,7 +180,7 @@ for (const status of [503, 429, 'timeout'] as const) {
     const calls = await mockApi(page, { login: [200], profiles: [status, 200] })
     await signIn(page)
     await expect(page.getByRole('alert')).toContainText('Sign-in succeeded, but profile loading')
-    await expect(page.getByLabel('Password')).toHaveCount(0)
+    await expect(page.getByLabel(/^Password/)).toHaveCount(0)
     expect(calls).toMatchObject({ login: 1, profile: 1 })
     const retry = page.getByRole('button', { name: 'Retry profile' })
     if (status === 429) await expect(retry).toBeDisabled()

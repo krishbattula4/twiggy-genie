@@ -9,6 +9,7 @@ from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from .allergens import label, vocabulary
 from .inputs import (
     AddressCreate,
     AddressEdit,
@@ -16,7 +17,6 @@ from .inputs import (
     Preferences,
     ProfileEdit,
     Registration,
-    label,
 )
 from .models import Address, Cart, Profile, ProfileAllergen, SessionGrant, User
 from .security import (
@@ -57,6 +57,7 @@ def serialize_profile(db: Session, profile: Profile):
         .where(ProfileAllergen.user_id == profile.user_id)
         .order_by(ProfileAllergen.original_term)
     ).all()
+    known = {term.original_term: term.token or label(term.original_term) for term in terms}
     amount = profile.default_budget_paise
     return {
         "user_id": profile.user_id,
@@ -65,8 +66,8 @@ def serialize_profile(db: Session, profile: Profile):
         "diet": profile.diet,
         "budget": amount // 100 if amount is not None else None,
         "allergens": [t.original_term for t in terms],
-        "known_allergens": sorted({t.token for t in terms if t.token}),
-        "unknown_allergens": [t.original_term for t in terms if not t.token],
+        "known_allergens": sorted({token for token in known.values() if token}),
+        "unknown_allergens": [term for term, token in known.items() if not token],
     }
 
 
@@ -80,6 +81,12 @@ def provision(db: Session, user: User, values: Preferences):
         destination = address.id
     db.add(Cart(user_id=user.id, destination_id=destination))
     db.flush()
+
+
+@router.get("/allergens")
+def allergens():
+    """Public reference data for the profile form. It never receives what a customer typed."""
+    return vocabulary()
 
 
 @router.post("/auth/register", status_code=201)

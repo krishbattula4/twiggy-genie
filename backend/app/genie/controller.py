@@ -4,6 +4,7 @@ import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4, uuid5
 
+from ..allergens import CLARIFY
 from ..commerce.contracts import MESSAGES
 from . import consent, store
 from .gateway import Rejected
@@ -21,7 +22,13 @@ QUESTIONS = {
     "budget": ("What is the maximum total in rupees?", "Total budget kitne rupaye hai?"),
     "city": ("Which city?", "Kaunsa shehar?"),
     "swap": ("Which replacement option?", "Kaunsa option lena hai?"),
-    "allergen": ("Which listed allergen should I exclude?", "Kis allergen ko hatana hai?"),
+    "allergen": (
+        "I can't match that to an allergen our menus record, so I won't guess or suggest dishes "
+        "yet. Menus record dairy, egg, gluten, peanut, shellfish, soy and tree nuts. Which "
+        "should I avoid?",
+        "Yeh allergen hamare menu mein record nahi hai, isliye main andaza nahi lagaunga. Menu "
+        "mein dairy, egg, gluten, peanut, shellfish, soy aur tree nuts hain. Kaunsa hatana hai?",
+    ),
     "destination": ("Can you save a destination in the cart?", "Cart mein address save karenge?"),
     "review": ("Can you request a fresh preview?", "Naya preview chahiye?"),
     "order": ("Which simulated order ID?", "Kaunsi order ID?"),
@@ -73,6 +80,16 @@ class Controller:
     async def ask(self, reason):
         self.memory["pending"] = reason
         await self.emit("clarification_required", reason=reason)
+        if reason == "allergen" and (unclear := CLARIFY.get(self.memory.get("unclear", ""))):
+            await self.say(unclear["message"])
+            names = [name.replace("_", " ") for c in unclear["choices"] for name in c["labels"]]
+            if names:
+                names = " or ".join(dict.fromkeys(names))
+                return await self.say(
+                    f"Reply with {names} only if that covers your allergy. I can't check for "
+                    "anything our menus don't record.",
+                    f"Agar isse aapki allergy poori cover hoti hai, tabhi {names} likhein.",
+                )
         await self.say(*QUESTIONS[reason])
 
     async def cart(self):
@@ -103,7 +120,12 @@ class Controller:
             if exc.code in {"destination_missing", "eta_unknown"}:
                 await self.ask("destination")
             elif exc.code == "allergen_unknown":
-                await self.say("Update the unrecognized allergen in your profile first.")
+                await self.say(
+                    "Your profile lists an allergy our menus can't confirm, so I won't suggest or "
+                    "add dishes. Clarify it in Account. You can still look through Catalog.",
+                    "Aapki profile ki ek allergy hamare menu se confirm nahi hoti, isliye main "
+                    "dish suggest ya add nahi karunga. Account mein use clear karein.",
+                )
             else:
                 await self.say(MESSAGES[exc.code])
                 if exc.code == "cart_changed":
@@ -351,6 +373,7 @@ class Controller:
                     ]
                 if alt_items:
                     self.memory["cards"] = [m.model_dump(mode="json") for m in alt_items[:5]]
+                    self.memory["cards_turn"] = str(self.turn.request_id)
                     self.memory["units"] = plan.quantity or 1
                     await self.emit("recommendations", cards=self.memory["cards"])
                     await self.say(
@@ -391,6 +414,7 @@ class Controller:
             )
             return
         self.memory["cards"] = [m.model_dump(mode="json") for m in items[:5]]
+        self.memory["cards_turn"] = str(self.turn.request_id)
         self.memory["units"] = plan.quantity or 1
         await self.emit("recommendations", cards=self.memory["cards"])
         if plan.clarify_terms:

@@ -48,3 +48,17 @@ Group order has its own navigation entry. Creating a group shows the invitation 
 ## Chat spacing
 
 The conversation fills the space above the message box. The welcome is centred. Short chats rest on the message box with an introduction and ideas above and below. A last odd recommendation spans the free columns.
+
+## Signed-in window and Genie scrolling
+
+- The signed-in page never scrolls. The conversation, cart, trace, history and each view scroll inside their own area. Every scroll area is a positioned element, so hidden labels inside it cannot stretch the page.
+- Genie follows new content only after the customer sends a message or while they are at the latest message. Otherwise nothing moves and "Jump to latest" appears, marked "New" when something arrived.
+- Automatic positioning is never animated. It shows what the reply produced: options, the approval or the order.
+- Short windows and high zoom hide the footer and secondary notes, never controls.
+- Options sit under the reply that found them, in one row of compact cards that scrolls sideways. "Show all" opens a grid. Older searches stay as "Earlier options" without buttons or numbers, because "option 1" always means the newest search.
+
+## Allergies and passwords
+
+- Allergies use one button per recorded label plus free text. An unclear term is explained, with only the choices that are safe to offer. Text left in the box is saved.
+- One notice explains paused ordering in Genie, Catalog and Group order, with a button to clarify it.
+- Passwords are hidden by default. An eye button inside the field shows or hides them. Sending the form or changing between sign-in and registration hides them again.

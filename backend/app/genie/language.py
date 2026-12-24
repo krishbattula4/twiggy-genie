@@ -4,9 +4,10 @@ import re
 import unicodedata
 from dataclasses import dataclass
 
+from ..allergens import CLARIFY, label
+from ..allergens import normalize as allergen_key
 from ..commerce.cart import request_limits
 from ..commerce.contracts import Limits
-from ..inputs import label
 from ..models import CITIES
 
 YES = {"yes", "confirm", "yes confirm", "haan", "haan confirm karo", "हाँ", "हां", "हाँ पक्का"}
@@ -137,9 +138,15 @@ BUDGET = re.compile(
     r"(under|below|less than|within|up to|max(?:imum)?|budget(?: of| is)?)\s*(?:₹|rs\.?)?\s*(\d+)"
     r"|(?:₹|rs\.?)\s*(\d+)|(\d+)\s*(?:rupees|rs|rupaye|ke andar)"
 )
+# Terms of more than one word are listed, so "sea food" is never read as "sea".
+TERM = r"(?:tree nuts?|sea(?: ?- ?| )foods?|\w+)"
+AVOID = r"(?:allergic (?:to|with|from|of)|allergy (?:to|with|from|of)|without|excluding|avoid|no)"
 EXCLUSION = re.compile(
-    r"\b(?:allergic to|allergy to|without|excluding|avoid|no|exclude|free of|bina)\s+"
-    r"(tree nuts?|\w+)|\b(tree nuts?|\w+)[ -]free\b"
+    rf"\b(?:{AVOID}|exclude|free of|bina)\s+({TERM})|\b({TERM})[ -]free\b"
+    rf"|\b({TERM}) (?:allergy|allergies|intolerance)\b"
+)
+EXCLUSION_LIST = re.compile(
+    rf"\b{AVOID}\s+{TERM}((?:\s*(?:,|&|\band\b|\bor\b)\s*{TERM})+)"
 )
 
 
@@ -342,38 +349,43 @@ def parse(raw, memory):
         else None
     )
     blocked = []
+    earlier = memory.pop("unknown", False)
+
+    def exclude(term):
+        """Record an exclusion. Anything not understood blocks the request until clarified."""
+        if token := label(term):
+            blocked.append(token)
+        else:
+            memory["unknown"] = True
+            # Only reviewed vocabulary is kept, never the customer's own words.
+            memory["unclear"] = key if (key := allergen_key(term)) in CLARIFY else ""
+
     rest = UNVERIFIED_NUTRITION_RE.sub(" ", text) if unverified_nutrition else text
     # Consume entire exclusion lists locally, including comma-separated terms.
     # An unknown item leaves a sticky clarification before a subsequent edit.
-    for match in re.finditer(
-        r"\b(?:allergic to|without|avoid|excluding|no)\s+(?:tree nuts?|\w+)"
-        r"((?:\s*(?:,|&|\band\b|\bor\b)\s*(?:tree nuts?|\w+))+)",
-        raw.casefold(),
-    ):
+    for match in EXCLUSION_LIST.finditer(raw.casefold()):
         for term in re.split(r"\s*(?:,|&|\band\b|\bor\b)\s*", match[1]):
-            if term and label(term):
-                blocked.append(label(term))
-            elif term and term not in VOCAB:
-                memory["unknown"] = True
+            if term and (label(term) or term not in VOCAB):
+                exclude(term)
     for match in EXCLUSION.finditer(rest):
-        term = label(match[1] or match[2])
-        if not term:
-            memory["unknown"] = True
-        else:
-            blocked.append(term)
+        exclude(match[1] or match[2] or match[3])
         rest = rest.replace(match[0], " ")
     if re.search(r"\b(allerg\w*|intoleran\w*|exclude\w*|without|avoid|free|bina)\b", rest):
         memory["unknown"] = True
     if blocked:
-        for item in re.findall(r"\band\s+(tree nuts?|\w+)", rest):
-            if label(item):
-                blocked.append(label(item))
-            elif item not in VOCAB:
-                memory["unknown"] = True
-    if memory.get("unknown") and memory.get("pending") == "allergen" and label(text):
-        blocked.append(label(text))
-        memory.pop("unknown")
-        rest = ""
+        for item in re.findall(rf"\band\s+({TERM})", rest):
+            if label(item) or item not in VOCAB:
+                exclude(item)
+    if earlier and not memory.get("unknown"):
+        # Only a clear answer to the question settles it: listed names, or a full exclusion.
+        named = re.split(r"\s*(?:,|&|\band\b|\baur\b)\s*", raw.casefold().strip(" .!?"))
+        if memory.get("pending") == "allergen" and all(map(label, named)):
+            blocked.extend(map(label, named))
+            rest = ""
+        elif memory.get("pending") != "allergen" or not blocked:
+            memory["unknown"] = True
+    if not memory.get("unknown"):
+        memory.pop("unclear", None)
     deadline = re.search(r"(?:within\s+)?(\d+)\s*(?:mins?|minutes?)\b", rest)
     minutes = int(deadline[1]) if deadline else None
     if deadline:

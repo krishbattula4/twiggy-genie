@@ -303,6 +303,7 @@ export function account<T>(path: '/genie/cart-switch', method: 'POST', token: Cu
 export function account<T>(path: '/genie/cloudflare-consent', method: 'PUT' | 'DELETE', token: CustomerSession, body?: object): Promise<T>
 export function account<T>(
   path:
+    | '/allergens'
     | '/auth/register'
     | '/auth/login'
     | '/profile'

@@ -222,6 +222,8 @@ async def produce(state, uid, auth, payload, queue, token_id):
             ))
         if kind == "assistant_delta":
             record["replies"].append(fields["text"])
+        if kind == "recommendations":
+            record["cards"] = fields["cards"]
         if kind == "clarification_required":
             record["clarification"] = fields["reason"]
         if kind == "error":

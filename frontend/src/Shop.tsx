@@ -36,6 +36,7 @@ import {
 } from './api'
 import type { Session } from './Account'
 import { Drawer } from './components/Drawer'
+import { AllergyNotice } from './components/Allergens'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
 import { CheckoutReview, type Checkout } from './components/CheckoutReview'
 import { DestinationForm, type DestinationPin } from './components/DestinationForm'
@@ -63,6 +64,19 @@ function viewFromHash(): ViewId {
   return hash === 'catalog' || hash === 'group' || hash === 'orders' || hash === 'memory' || hash === 'account' ? hash : 'chat'
 }
 
+const CATALOG_TEXT: Record<string, string> = {
+  allergen_unknown: 'Our menus can’t confirm an allergy in your profile. Clarify it in Account to see dishes you can order.',
+  eta_unknown: 'Choose a delivery destination inside the city’s catalog area, then search again.',
+}
+
+/** Says what happened and what to do next. The server's code decides, never a guess. */
+function catalogFailure(error: unknown) {
+  if (!(error instanceof AccountError)) return 'The catalog did not respond. Check your connection, then try again.'
+  if (error.status === 401) return 'Your session ended. Sign in again to see the catalog.'
+  if (error.status === 429) return 'Too many searches at once. Wait a moment, then try again.'
+  return CATALOG_TEXT[error.code ?? ''] ?? (error.code ? error.message : 'The catalog is unavailable right now. Try again in a minute.')
+}
+
 function warning(error: unknown) {
   if (error instanceof AccountError) {
     return error.status === 401 ? 'Sign in again to continue.' : error.message
@@ -80,7 +94,7 @@ const BLOCKER_TEXT: Record<string, string> = {
   city_conflict: 'Choose a restaurant and destination in your profile city.',
   diet_conflict: 'Remove dishes that conflict with your diet.',
   allergen_conflict: 'Remove dishes listing an excluded allergen.',
-  allergen_unknown: 'Clarify unrecognized allergens in your account preferences.',
+  allergen_unknown: 'Clarify your allergy in Account. Our menus can’t confirm it, so this cart can’t be ordered.',
   metadata_unknown: 'Remove dishes with incomplete allergen metadata.',
 }
 
@@ -263,6 +277,8 @@ export function Shop({
   const [cartLoadFailed, setCartLoadFailed] = useState(false)
   const cartGeneration = useRef(0)
   const [catalogLoading, setCatalogLoading] = useState(true)
+  // Browsing is allowed with an unclear allergy. The server marks every dish as not orderable.
+  const viewOnly = profile.unknown_allergens.length > 0
   const [catalogError, setCatalogError] = useState('')
   const [reload, setReload] = useState(0)
   const [traceEntries, setTraceEntries] = useState<TraceEntry[]>([])
@@ -354,13 +370,13 @@ export function Shop({
     let active = true
     setCatalogLoading(true)
     setCatalogError('')
-    account<Page>(`/restaurants?availability=${availabilityRef.current}`, 'GET', token).then(restaurants => {
+    account<Page>(`/restaurants?availability=${availabilityRef.current}${viewOnly ? '&view_only=true' : ''}`, 'GET', token).then(restaurants => {
       if (!active) return
       setPage(restaurants); setQuery(''); setTimeLabel(''); setClosingNotes({})
-    }).catch(() => { if (active) setCatalogError('Could not load the catalog. Search to try again.') })
+    }).catch(failure => { if (active) setCatalogError(catalogFailure(failure)) })
       .finally(() => { if (active) setCatalogLoading(false) })
     return () => { active = false }
-  }, [token, profile.version])
+  }, [token, profile.version, viewOnly])
 
   const run = useCallback(async (work: () => Promise<void>, keepCheckout = false) => {
     if (workRef.current) return
@@ -381,8 +397,11 @@ export function Shop({
   function browse(menu?: string, offset = 0, text = '') {
     void run(async () => {
       const args = new URLSearchParams({ query: text, offset: String(offset), availability: availabilityRef.current })
+      if (viewOnly) args.set('view_only', 'true')
       const path = menu ? '/' + menu + '/menu' : ''
-      const data = await account<Page>(`/restaurants${path}?${args}`, 'GET', token)
+      let data: Page
+      try { data = await account<Page>(`/restaurants${path}?${args}`, 'GET', token) }
+      catch (failure) { setCatalogError(catalogFailure(failure)); return }
       setPage(data)
       setCatalogError('')
       setQuery(text)
@@ -891,6 +910,7 @@ export function Shop({
             tracking={tracking}
             contextVersion={`${profile.version}:${addressRefresh}`}
             hidden={activeView !== 'chat'}
+            notice={<AllergyNotice profile={profile} onFix={() => navigateTo('account')}>Genie won’t suggest or add dishes until you clarify it.</AllergyNotice>}
             headerControls={
               <div className="genie-summary-controls">
                 {renderTraceButton()}
@@ -930,7 +950,11 @@ export function Shop({
                 </div>
               </div>
 
-              {catalogError && <p className="inline-alert" role="alert">{catalogError}</p>}
+              <AllergyNotice profile={profile} onFix={() => navigateTo('account')}>You can look through menus, but nothing can be added. Dishes may contain it.</AllergyNotice>
+              {catalogError && <div className="inline-alert" role="alert">
+                <span>{catalogError}</span>
+                <button type="button" className="btn-soft btn-compact" disabled={busy} onClick={() => browse(menu?.id, 0, query)}>Try again</button>
+              </div>}
               <fieldset disabled={busy || catalogLoading} className="catalog-fieldset">
                 <form className="search-form" onSubmit={e => { e.preventDefault(); browse(menu?.id, 0, query) }}>
                   <div className="search-input-wrap">
@@ -954,7 +978,7 @@ export function Shop({
                   }}>
                     <option value="all">All</option><option value="open">Open</option><option value="closed">Closed</option>
                   </select></label>
-                  <button type="button" className="btn-soft" onClick={suggestNow}>Suggestions for this time</button>
+                  <button type="button" className="btn-soft" disabled={viewOnly} title={viewOnly ? 'Clarify your allergy first' : undefined} onClick={suggestNow}>Suggestions for this time</button>
                 </div>}
                 {timeLabel && <p className="muted-copy">{timeLabel} · Uses catalog hours and meal-time heuristics. Live kitchen availability is unverified.</p>}
 
@@ -992,7 +1016,7 @@ export function Shop({
                             disabled={!orderable || !cart || cartLoading}
                             onClick={() => addDish(dish, restaurant)}
                           >
-                            {orderable ? 'Add ' + dish.name : 'Unavailable'}
+                            {orderable ? 'Add ' + dish.name : viewOnly ? 'View only' : 'Unavailable'}
                           </button>
                         ) : (<>
                           {closingNotes[dish.id] && <span className="badge badge-danger">{closingNotes[dish.id]}</span>}
@@ -1062,6 +1086,7 @@ export function Shop({
             token={token}
             profile={profile}
             cart={cartLoading ? undefined : cart}
+            onFixAllergy={() => navigateTo('account')}
             onTrackOrder={showOrder}
             onOrderChange={() => setOrdersRefresh(n => n + 1)}
             onCommerceChange={() => {

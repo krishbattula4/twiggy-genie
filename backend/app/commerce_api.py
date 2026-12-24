@@ -21,11 +21,11 @@ from .commerce.checkout import external_placement, preview
 from .commerce.context import Context, transaction
 from .commerce.contracts import (
     Basket,
+    Browse,
     CartSnapshot,
     Change,
     Conflict,
     DishID,
-    Filters,
     Key,
     Limits,
     Preview,
@@ -112,13 +112,13 @@ Read = Annotated[Context, Depends(browsing, scope="function")]
 
 
 @commerce.get("/restaurants")
-def restaurants(ctx: Read, filters: Annotated[Filters, Query()]) -> Results:
-    return discover(ctx, filters)
+def restaurants(ctx: Read, filters: Annotated[Browse, Query()]) -> Results:
+    return discover(ctx, filters, view_only=filters.view_only)
 
 
 @commerce.get("/restaurants/{restaurant_id}/menu")
-def menu(restaurant_id: RestaurantID, ctx: Read, filters: Annotated[Filters, Query()]) -> Results:
-    return discover(ctx, filters, restaurant_id)
+def menu(restaurant_id: RestaurantID, ctx: Read, filters: Annotated[Browse, Query()]) -> Results:
+    return discover(ctx, filters, restaurant_id, view_only=filters.view_only)
 
 
 @commerce.get("/cart")

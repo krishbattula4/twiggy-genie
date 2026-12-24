@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   AlertCircle,
+  ArrowDown,
   ArrowUpRight,
   Ban,
   CheckCircle2,
@@ -25,6 +26,7 @@ import {
   type Preview,
   type TraceEntry,
 } from './api'
+import { ChoiceStrip } from './components/ChoiceStrip'
 import { FoodCard } from './components/FoodCard'
 import { GenieMascot } from './components/GenieMascot'
 import { VoiceControls } from './components/VoiceControls'
@@ -42,6 +44,8 @@ export type HistoryRecord = {
   pending?: boolean
   error?: string
   tools: TraceEntry[]
+  cards?: Page['matches']
+  order_id?: string
 }
 
 type Review = { stage: number; quote: Preview; action: string }
@@ -55,6 +59,7 @@ type State = {
   active_budget_paise?: number | null
   history: HistoryRecord[]
   cards: Page['matches']
+  cards_turn?: string | null
   review?: Review
   order?: string
   cart_switch?: {
@@ -113,6 +118,7 @@ export function Genie({
   contextVersion,
   hidden = false,
   headerControls,
+  notice,
   onInspectTrace,
   onTraceUpdate,
   onHistoryChange,
@@ -128,6 +134,7 @@ export function Genie({
   tracking?: TrackingStatus
   hidden?: boolean
   headerControls?: ReactNode
+  notice?: ReactNode
   onInspectTrace?: () => void
   onTraceUpdate?: (entries: TraceEntry[], live: boolean) => void
   onHistoryChange?: (items: HistoryRecord[], ai: boolean) => void
@@ -225,19 +232,96 @@ export function Genie({
     prevHiddenRef.current = hidden
   }, [hidden, busy])
 
+  // Reading position. The chat follows new content only while the reader is at the latest message.
+  const thread = useRef<HTMLDivElement>(null)
+  const follow = useRef(true)
+  const anchorTurn = useRef<string | null>(null)
+  const placedAt = useRef(0)
+  const visible = useRef(false)
+  const settledHeight = useRef(0)
+  const touchedAt = useRef(0)
+  const [away, setAway] = useState(false)
+  const [unseen, setUnseen] = useState(false)
+
+  const settle = useCallback(() => {
+    const box = transcript.current
+    if (!box?.clientHeight) { visible.current = false; return }
+    const returning = !visible.current
+    visible.current = true
+    settledHeight.current = box.scrollHeight
+    if (!box.querySelector('[data-turn]')) {
+      // The welcome screen starts at its top.
+      setAway(false)
+      return
+    }
+    if (follow.current) {
+      const latest = box.scrollHeight - box.clientHeight
+      const turn = anchorTurn.current ? box.querySelector<HTMLElement>(`[data-turn="${anchorTurn.current}"]`) : null
+      let top = latest
+      if (turn) {
+        // Show what this reply produced: its options, the approval it asks for or the order it placed.
+        // An active order below never hides a newer reply, and a long reply starts at its question.
+        const edge = box.getBoundingClientRect().top - box.scrollTop
+        const start = (node: HTMLElement) => node.getBoundingClientRect().top - edge - 12
+        const result = turn.querySelector<HTMLElement>('.choices-block') ?? box.querySelector<HTMLElement>('.review-card')
+          ?? (turn.dataset.order ? box.querySelector<HTMLElement>('.receipt-card') : null)
+        const end = result ? start(result) + result.offsetHeight + 36 - box.clientHeight : 0
+        top = !result ? start(turn) : end > start(result) ? start(result) : Math.max(start(turn), end)
+        top = Math.max(0, Math.min(latest, top))
+      }
+      // Never animated: positions in between would look like the reader scrolling away.
+      box.scrollTo({ top, behavior: 'instant' })
+      placedAt.current = box.scrollTop
+    } else if (returning) box.scrollTo({ top: placedAt.current, behavior: 'instant' })
+    setAway(box.scrollHeight - box.scrollTop - box.clientHeight > 64)
+  }, [])
+
+  const jumpToLatest = useCallback(() => {
+    follow.current = true
+    anchorTurn.current = null
+    setUnseen(false)
+    settle()
+  }, [settle])
+
   useEffect(() => {
     const box = transcript.current
-    if (box) box.scrollTop = box.scrollHeight
-  }, [data, events, pending, receipt, reviewVisibleKey(data?.review, data?.cards?.length)])
+    if (!box || !thread.current) return
+    const observer = new ResizeObserver(settle)
+    observer.observe(box)
+    observer.observe(thread.current)
+    const read = () => {
+      if (!box.clientHeight || Math.abs(box.scrollTop - placedAt.current) < 2) return
+      // Content that shrinks also moves the scroll position. Only the reader may stop following.
+      const byReader = performance.now() - touchedAt.current <= 500
+      if (box.scrollHeight !== settledHeight.current && !byReader) return
+      placedAt.current = box.scrollTop
+      const near = box.scrollHeight - box.scrollTop - box.clientHeight <= 64
+      follow.current = near
+      if (!near || byReader) anchorTurn.current = null
+      if (near) setUnseen(false)
+      setAway(!near)
+    }
+    const touch = () => { touchedAt.current = performance.now() }
+    const inputs = ['wheel', 'touchmove', 'pointerdown', 'keydown']
+    box.addEventListener('scroll', read, { passive: true })
+    inputs.forEach(name => box.addEventListener(name, touch, { passive: true }))
+    return () => {
+      observer.disconnect()
+      box.removeEventListener('scroll', read)
+      inputs.forEach(name => box.removeEventListener(name, touch))
+    }
+  }, [settle])
 
-  function reviewVisibleKey(rev?: Review, cardsCount = 0) {
-    return `${rev?.stage ?? 0}-${cardsCount}`
-  }
+  // Replies, tools and tracking never move someone who is reading earlier messages.
+  useEffect(() => {
+    if (!follow.current) setUnseen(true)
+  }, [data?.revision, events.length, liveReceipt?.status])
 
   async function recover(clear = false) {
     setBusy(true)
     setError('')
     try {
+      if (clear) jumpToLatest()
       if (clear && data) {
         await account('/genie', 'DELETE', token, { session: data.session, revision: data.revision })
         setReceipt(undefined)
@@ -322,6 +406,9 @@ export function Genie({
     const controller = new AbortController()
     stop.current = controller
     const id = crypto.randomUUID()
+    follow.current = true
+    anchorTurn.current = id
+    setUnseen(false)
     setPending({ id, text })
     const turnAt = new Date().toISOString()
     try {
@@ -440,6 +527,46 @@ export function Genie({
     return undefined
   })()
 
+  // Options stay with the reply that found them, whatever is asked afterwards.
+  const cardsTurn = data?.cards.length ? data.cards_turn
+    ?? [...data.history].reverse().find(item => item.tools.some(tool => tool.outcome === 'ok' && /^(search_restaurants|get_menu)$/.test(tool.name)))?.request_id
+    : undefined
+  const recommendations = !!data?.cards.length && (
+    <ChoiceStrip onExpand={() => { follow.current = false }}>
+      {data!.cards.map(({ restaurant, dish, orderable, eta }, i) => (
+        <FoodCard
+          key={dish.id}
+          restaurant={restaurant}
+          dish={dish}
+          eta={eta}
+          isMenuView
+          compact
+          index={i + 1}
+          actions={
+            <>
+              <button
+                type="button"
+                className="btn-primary btn-compact"
+                disabled={!orderable || busy || data?.busy}
+                onClick={() => send('add option ' + (i + 1))}
+              >
+                {orderable ? 'Choose option ' + (i + 1) : 'Unavailable'}
+              </button>
+              <button
+                type="button"
+                className="btn-ghost btn-compact"
+                disabled={busy || data?.busy}
+                onClick={() => send('menu option ' + (i + 1))}
+              >
+                Menu {i + 1}
+              </button>
+            </>
+          }
+        />
+      ))}
+    </ChoiceStrip>
+  )
+
   // A new chat keeps its introduction and ideas on screen until real content replaces them.
   const resting = Boolean(data) && !busy && !data?.busy && !pending && !events.length && !data?.cards.length && !review && !proposal && !chatOrderId
   const short = resting && data!.history.length <= 3
@@ -494,6 +621,7 @@ export function Genie({
           </div>
         )}
       </div>
+      {notice}
       {deleteOpen && !hidden && <ConfirmDialog title="Delete chat" message="Delete this chat and its pending review? Your cart stays." confirmLabel="Delete chat" onCancel={() => setDeleteOpen(false)} onConfirm={() => { setDeleteOpen(false); void recover(true) }} />}
       {switchOpen && proposal && !hidden && <CartSwitchDialog
         from={proposal.from_restaurant} count={proposal.item_count}
@@ -506,7 +634,7 @@ export function Genie({
       />}
 
       <div className="conversation" ref={transcript} aria-live="polite">
-        <div className="conversation-inner">
+        <div className="conversation-inner" ref={thread}>
           {(data?.cloudflare_offer || data?.cloudflare_consented) && (
             <section aria-label="Optional Cloudflare AI" className="consent-card">
               <h2 className="sub-heading">Optional Cloudflare AI</h2>
@@ -556,8 +684,10 @@ export function Genie({
             </div>
           )}
 
+          {recommendations && !data.history.some(item => item.request_id === cardsTurn) && recommendations}
+
           {data?.history.map(item => (
-            <article key={item.request_id} id={`turn-${item.request_id}`} tabIndex={-1} className="chat-turn">
+            <article key={item.request_id} id={`turn-${item.request_id}`} data-turn={item.request_id} data-order={item.order_id} tabIndex={-1} className="chat-turn">
               <div className="bubble-user-row">
                 <span className="bubble bubble-user">{item.user_text ?? (item.user_text === null ? 'Message omitted for privacy' : 'Earlier message not retained')}</span>
               </div>
@@ -590,11 +720,18 @@ export function Genie({
                   )}
                 </div>
               </div>
+              {item.request_id === cardsTurn ? recommendations : !!item.cards?.length && (
+                <ChoiceStrip earlier onExpand={() => { follow.current = false }}>
+                  {item.cards.map(({ restaurant, dish, eta }) => (
+                    <FoodCard key={dish.id} restaurant={restaurant} dish={dish} eta={eta} isMenuView compact />
+                  ))}
+                </ChoiceStrip>
+              )}
             </article>
           ))}
 
           {pending && !data?.history.some(item => item.request_id === pending.id) && (
-            <div className="bubble-user-row"><span className="bubble bubble-user">{pending.text}{pending.unrecorded && <small className="muted-copy"> · Submission was not recorded</small>}</span></div>
+            <div className="bubble-user-row" data-turn={pending.id}><span className="bubble bubble-user">{pending.text}{pending.unrecorded && <small className="muted-copy"> · Submission was not recorded</small>}</span></div>
           )}
 
           {events.length > 0 && (
@@ -612,47 +749,6 @@ export function Genie({
             {canSwitch ? <button type="button" className="btn-soft" disabled={busy || data?.busy} onClick={() => setSwitchOpen(true)}>Review cart switch</button>
               : <p>Your cart changed. Choose the dish again to review a new switch.</p>}
           </div>}
-
-          {!!data?.cards.length && (
-            <div className="choices-block">
-              <h2 className="sub-heading">Recommended options</h2>
-              <p className="muted-copy">Generated representative images may differ from the actual dish or serving.</p>
-              <p className="muted-copy">Recommendations show estimates at the time of the search. Current ETA is checked in your cart.</p>
-              <div className="choices">
-                {data.cards.map(({ restaurant, dish, orderable, eta }, i) => (
-                  <FoodCard
-                    key={dish.id}
-                    restaurant={restaurant}
-                    dish={dish}
-                    eta={eta}
-                    isMenuView
-                    compact
-                    index={i + 1}
-                    actions={
-                      <>
-                        <button
-                          type="button"
-                          className="btn-primary btn-compact"
-                          disabled={!orderable || busy || data?.busy}
-                          onClick={() => send('add option ' + (i + 1))}
-                        >
-                          {orderable ? 'Choose option ' + (i + 1) : 'Unavailable'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost btn-compact"
-                          disabled={busy || data?.busy}
-                          onClick={() => send('menu option ' + (i + 1))}
-                        >
-                          Menu {i + 1}
-                        </button>
-                      </>
-                    }
-                  />
-                ))}
-              </div>
-            </div>
-          )}
 
           {liveReceipt && (
             <article aria-label="Live simulated order" className={`receipt-card ${liveReceipt.status === 'CANCELLED' ? 'is-cancelled' : ''}`}>
@@ -730,6 +826,9 @@ export function Genie({
       </div>
 
       <div className="composer-dock">
+        {away && <button type="button" className="jump-latest" onClick={jumpToLatest}>
+          <ArrowDown aria-hidden size={14} /><span>Jump to latest</span>{unseen && <span className="jump-new">New</span>}
+        </button>}
         <div className="composer-inner">
           {data?.active_budget_paise != null && <p className="muted-copy tabular">Genie request limit {formatRupees(data.active_budget_paise)} · saved profile and cart limits also apply.</p>}
           {switchNotice && <p className="muted-copy" role="status">{switchNotice}</p>}
@@ -778,7 +877,7 @@ export function Genie({
           </fieldset>
 
           <div className="composer-meta-row">
-            <p className="composer-privacy" aria-live="polite">
+            <p className={`composer-privacy ${voiceStatus ? 'is-status' : ''}`} aria-live="polite">
               <ShieldCheck aria-hidden size={12} />
               {voiceStatus ? (
                 <span>{voiceStatus}</span>

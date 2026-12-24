@@ -123,6 +123,7 @@ def conversation(engine, owner, turn=None, reset=False, record=None):
                 history=row.history,
                 review=public(row.review),
                 cards=row.memory.get("cards", []),
+                cards_turn=row.memory.get("cards_turn"),
                 order=row.memory.get("order"),
                 active_budget_paise=row.memory.get("limits", {}).get("max_total_paise"),
                 cart_switch=public_switch(row.memory.get("cart_switch")),

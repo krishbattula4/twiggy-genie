@@ -152,10 +152,11 @@ def live_progress(data, people):
 
 def summary(group, data, people, viewer):
     db = group._sa_instance_state.session
-    blocked = False
+    blocked = unclear = False
     try:
         validate(db, data, people)
-    except Conflict:
+    except Conflict as exc:
+        unclear = exc.code == "allergen_unknown"  # The menu already refuses with this code.
         # A changed catalog or profile must not hide a member's existing basket
         # or prevent recovery. Do not disclose the member or private restriction.
         blocked = True
@@ -184,6 +185,7 @@ def summary(group, data, people, viewer):
         owner=viewer == data["owner"],
         state=data["state"],
         blocked=blocked,
+        needs_clarification=unclear,
         total_paise=sum(totals.values()),
         budget_paise=data["budget"],
         expires_at=data["expires"],

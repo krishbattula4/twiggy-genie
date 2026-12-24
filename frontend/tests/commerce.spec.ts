@@ -8,7 +8,7 @@ test('browse, edit cart, recover from budget error and preview without checkout'
   const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
   async function credentials() {
     await page.getByLabel('Email').fill(email)
-    await page.getByLabel('Password').fill(password)
+    await page.getByLabel(/^Password/).fill(password)
   }
   await click('Create account')
   await credentials()

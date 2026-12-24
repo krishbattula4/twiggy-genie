@@ -137,3 +137,12 @@ provider traffic and deployment remain separate decisions.
 - Group pages stop refreshing after delivery or cancellation, and slow to at most 30 seconds between attempts while requests fail.
 - Test databases can be created only on the local computer. A smoke run against a public address needs `--confirm-remote-writes`, after a script contacted the hosted service by mistake.
 - On phones the sign-in form comes directly after a short introduction, so it fits on the first screen.
+
+## P12-K allergies, Genie layout and password visibility, 2026-12-25
+
+- The owner reported that saving "sea food" broke the catalog. The refusal was a correct safety stop. The page hid the reason and offered no way to settle it.
+- A synonym is accepted only when the recorded label covers everything the word can mean. Seafood, nuts, fish, wheat and cheese are never guessed. The menus do not record fish, so a customer who keeps "fish" or "sea food" can browse but not order.
+- Browsing with an unclear allergy is limited to the website's restaurant and menu reads and must be requested. MCP and default API replies still refuse.
+- Terms saved earlier are recognised when a synonym is reviewed later. Nothing is rewritten and no migration is needed.
+- The page overflow came from visually hidden labels placed relative to the page instead of the conversation. Containing them was chosen over hiding the symptom alone.
+- Each reply keeps the public menu data of its options inside the existing conversation record of at most 20 turns.

@@ -276,3 +276,11 @@ tool list and one menu, and signed out. No order or provider call was made. The 
 P12-J group ordering: The owner reported that group members could not search or order. Claude Code reproduced it with two local customers and found the server replies were valid but the page was unusable, then rebuilt the page and added a member-safe group menu. Failures during the work: the first version left the previous restaurant's dishes clickable while a menu loaded, and the host missed the delivery celebration on the group page. Browser tests found both and both were fixed. Two short-lived sign-in tokens for a disposable local database were printed in the local session by a probe script. They have expired and gave no access elsewhere.
 
 P12-J final review: The owner asked for a review before publication. Claude Code found and fixed an ended guest account blocking its whole group, stored groups that were never removed, polling that never stopped, a test database helper that would accept a remote server, and a slower schedule for evaluation identities that no requirement called for. A failing browser test exposed a guest's edit being dropped during fast host edits. It was fixed rather than rerun.
+
+P12-K: The owner reported the "sea food" failure, sent a recording of the Genie layout faults and asked for a password
+visibility button. Claude Code reproduced the exact replies, measured the published page beside the fix and recorded the
+result. Failures during the work: the first override meant to reproduce the overflow did not, so the published code was
+served and measured instead. Smooth scrolling made the page mistake its own movement for the reader's, which missed 11 of
+27 replies until positioning became immediate. High zoom first hid the Cart and Trace buttons, which were restored. One
+delivery announcement check failed while four browser suites shared the computer, then passed alone and in two full runs
+of its suite. No commit, deployment, migration, provider call or production write.

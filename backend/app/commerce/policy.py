@@ -3,7 +3,7 @@
 from functools import lru_cache
 from math import asin, ceil, cos, radians, sin, sqrt
 
-from ..inputs import label
+from ..allergens import label
 from ..models import LABELS
 from .contracts import Effective, Estimate, Limits
 

@@ -5,24 +5,7 @@ from typing import Annotated
 from email_validator import EmailNotValidError, validate_email
 from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
-from .models import CITIES, DIETS, LABELS
-
-ALIASES = {
-    "peanuts": "peanut",
-    "groundnut": "peanut",
-    "groundnuts": "peanut",
-    "eggs": "egg",
-    "milk": "dairy",
-    "soya": "soy",
-    "tree nuts": "tree_nut",
-    "tree nut": "tree_nut",
-    "tree_nuts": "tree_nut",
-}
-
-
-def label(term: str) -> str | None:
-    key = " ".join(term.casefold().split())
-    return key if key in LABELS else ALIASES.get(key)
+from .models import CITIES, DIETS
 
 
 def clean(value: str) -> str:

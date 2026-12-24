@@ -160,6 +160,9 @@ export function PreferenceMemory({
 
       const knownAllergens = new Set(profile.known_allergens ?? [])
       const checked: Suggestion[] = top.map(item => {
+        if (profile.unknown_allergens.length > 0 || rules?.unresolved?.length) {
+          return { ...item, status: 'blocked', reason: 'Clarify your allergy in Account first. Our menus can’t confirm it.' }
+        }
         const menu = menuMap.get(item.restaurantId)
         const match = menu?.matches.find(m => m.dish.id === item.dishId)
         const rest = menu?.restaurant
@@ -171,9 +174,6 @@ export function PreferenceMemory({
         }
         if (rest.is_open === false) {
           return { ...item, status: 'blocked', reason: 'Restaurant is currently closed.', price: match.dish.price }
-        }
-        if (profile.unknown_allergens.length > 0 || rules?.unresolved?.length) {
-          return { ...item, status: 'blocked', reason: 'Resolve unknown allergen terms in your profile first.', price: match.dish.price }
         }
         if (match.dish.allergens === null) {
           return { ...item, status: 'blocked', reason: 'Allergen metadata is incomplete.', price: match.dish.price }

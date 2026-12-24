@@ -24,7 +24,9 @@ MESSAGES = {
     "closed": "This restaurant is closed.",
     "diet_conflict": "This item conflicts with your dietary restrictions.",
     "allergen_conflict": "This dish lists an excluded allergen.",
-    "allergen_unknown": "Clarify the unrecognized allergen before continuing.",
+    "allergen_unknown": "This allergy does not match one label our menus record, so nothing can be "
+    "checked or ordered. Clarify it first: dairy, egg, gluten, peanut, shellfish, soy or "
+    "tree nut. Never guess.",
     "metadata_unknown": "The dish has incomplete allergen metadata.",
     "over_budget": "Reduce the quantity or choose a lower price.",
     "eta_unknown": "Select an owned destination within the city's catalog coverage.",
@@ -124,6 +126,12 @@ class Filters(Limits):
         clean(self.query or "-")
         clean(self.cuisine or "-")
         return self
+
+
+class Browse(Filters):
+    """Website only. MCP tools keep the plain Filters contract."""
+
+    view_only: bool = False
 
 
 class Write(BaseModel):

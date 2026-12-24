@@ -1,15 +1,25 @@
 from sqlalchemy import or_, select
 
+from ..allergens import possible_labels
 from ..models import Dish, Restaurant
 from .context import Context
 from .contracts import Conflict, ConflictSummary, Filters, Item, Match, Merchant, Results
 from .policy import dish_issues, estimate, intersect, total_issues
 
 
-def discover(ctx: Context, filters: Filters, restaurant_id: str | None = None) -> Results:
-    rules = intersect(ctx.rules, filters)
+def discover(
+    ctx: Context, filters: Filters, restaurant_id: str | None = None, *, view_only: bool = False
+) -> Results:
+    """Eligible dishes. An unresolved allergy refuses the search unless it is only for viewing.
+
+    A view-only page marks nothing orderable and also hides labels the allergy might include.
+    """
+    rules = checked = intersect(ctx.rules, filters)
     if rules.unresolved:
-        raise Conflict("allergen_unknown")
+        if not view_only:
+            raise Conflict("allergen_unknown")
+        hidden = possible_labels(rules.unresolved).union(rules.allergens)
+        checked = rules.model_copy(update={"allergens": sorted(hidden), "unresolved": []})
     city = filters.city or ctx.profile.city
     merchant = None
     if restaurant_id:
@@ -71,7 +81,7 @@ def discover(ctx: Context, filters: Filters, restaurant_id: str | None = None) -
     collect_summary = filters.offset == 0 and not rules.unresolved
     with ctx.db.execute(q.execution_options(yield_per=100)) as rows:
         for r, d in rows:
-            issues = dish_issues(d, rules)
+            issues = dish_issues(d, checked)
             if issues:
                 if collect_summary:
                     if "diet_conflict" in issues:
@@ -105,7 +115,7 @@ def discover(ctx: Context, filters: Filters, restaurant_id: str | None = None) -
                     restaurant=Merchant.model_validate(r),
                     dish=Item.model_validate(d),
                     eta=eta,
-                    orderable=r.is_open and local,
+                    orderable=r.is_open and local and not rules.unresolved,
                 )
             )
     summary = None

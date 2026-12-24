@@ -65,7 +65,7 @@ test('signed-out registration scrolls above the footer at the CI viewport', asyn
     await footer.scrollIntoViewIfNeeded()
     await expect(footer).toBeInViewport()
     await page.getByLabel('Email').fill(crypto.randomUUID() + '@example.org')
-    await page.getByLabel('Password').fill(crypto.randomUUID())
+    await page.getByLabel(/^Password/).fill(crypto.randomUUID())
     await page.getByLabel('City').selectOption('Pune')
     await page.getByLabel('Diet').selectOption('veg')
     await submit.scrollIntoViewIfNeeded()

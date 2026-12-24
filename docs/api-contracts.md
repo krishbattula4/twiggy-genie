@@ -14,6 +14,7 @@ Send JSON to the same origin. Protected requests use `Authorization: Bearer <tok
 | --- | --- | --- |
 | GET /api/health | Public | 200 `{"status":"ok"}` without I/O |
 | GET /api/ready | Public | 200 `{"status":"ready"}` when PostgreSQL is reachable at revision 0007, otherwise 503 |
+| GET /api/allergens | Public | 200 with labels, reviewed synonyms, terms that need clarification and the message for other terms |
 | POST /api/auth/register | Email, password and preferences | 201 with id, normalized email and kind |
 | POST /api/auth/login | Email and password. Optional `X-Session-Continuity: 1` for regular customers | 200 with `token`, valid for 15 minutes. Opt-in also returns `renewal` and `expires_in` (access seconds) |
 | POST /api/auth/renew | `Authorization: Session <renewal>` only, empty body | 200 with `token`, `expires_in` and a replacement `renewal`. Each grant works once. The deadline stays two hours after password login. 401 on replay, expiry, logout or disabled account. No consent transfer |
@@ -85,6 +86,8 @@ All routes require a current regular or evaluation bearer. Success is HTTP 200. 
 
 **Filters.** Use city (profile by default), query (up to 80 characters), cuisine (up to 60), min_price and max_price (inclusive whole rupees per dish), min_rating (0–5), price_band (1–4), spice_level (0–5), jain_friendly and the limits below. Search matches restaurant or dish names and filters restaurant rating. Menu matches dish names and filters dish rating. Only discovery applies availability (open by default, closed or all). A different city is browse-only. Use offset 0–3000 and limit 1–50 (default 20). Rating descends, then merchant ID, price and dish ID ascend.
 
+**Viewing with an unclear allergy.** An unresolved allergen term returns 422 `allergen_unknown` from discovery, suggestions, group menus, cart additions and checkout. The two restaurant reads accept `view_only=true` for the website. They then list dishes with `orderable` false on every match, hide labels the term might include, and still return the term in `constraints.unresolved`. MCP tools have no such option.
+
 **Limits.** Set diet, allergens (repeated query parameter or JSON array), budget, under, max_total_paise or max_eta_minutes (1–1440). Use whole rupees 1–100000 for budget and under. For example budget 300 allows 30000 paise and under 300 allows 29999. The exact cap can be 1–10000000 paise. The tightest cap wins. Discovery checks one unit. Positive edits retain stricter explicit limits until the last line leaves. Profile limits are always reloaded. Discovery filters apply to that query and preview limits to that quote. Pass desired limits on add to persist them. Unknown ETA cannot satisfy a deadline.
 
 **Writes.** Supply optional expected_version and idempotency_key in JSON except on DELETE. Keys are 1–100 ASCII letters, digits, dots, underscores, colons or hyphens. Repeating the same owner, operation, key and payload returns the original response, even if the cart later changes or a quote expires. A changed payload conflicts. Use a new key for a new action. Without a key each add increments. Quantities must be integers and the resulting line must be 1–99. Mixed restaurants conflict. Missing destinations permit edits without a deadline but block preview. Removal and clearing remain available for recovery.
@@ -125,5 +128,7 @@ REST and MCP discovery/menu filters accept inclusive `min_spice` and `max_spice`
 ## Group menu and progress
 
 `GET /api/groups/{id}/menu` lists open restaurants and dishes that suit every member. Members only. Optional parameters are `query` (dish, restaurant, cuisine or veg terms), `restaurant_id`, `suggested` and `limit` (1 to 60). Once the basket has a dish, the reply always covers that restaurant and `fixed` is true. Each dish has `affordable`, which is false when one more would exceed the group cap or a saved budget. The combined restrictions are not returned, because they could reveal another member's profile.
+
+`needs_clarification` in a group reply is true when a member's allergy term is unresolved. It does not name the member or the term.
 
 `GET /api/groups/{id}` includes `progress` for every member after placement. It holds `status`, `placed_at`, `events`, `simulation` and `cart.eta`. The order ID and destination stay with the host. Group reads and edits have separate rate limits.

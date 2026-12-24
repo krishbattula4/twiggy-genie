@@ -5,7 +5,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 async function login(page: Page, email: string, password: string) {
   await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
+  await page.getByLabel(/^Password/).fill(password)
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expect(page.getByLabel('Message Genie')).toBeEnabled()
 }
@@ -16,7 +16,7 @@ async function register(page: Page, budget = '500') {
   await page.goto('/')
   await page.getByRole('button', { name: 'Create account', exact: true }).click()
   await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
+  await page.getByLabel(/^Password/).fill(password)
   await page.getByLabel('City').selectOption('Pune')
   await page.getByLabel('Diet').selectOption('veg')
   await page.getByLabel('Default budget').fill(budget)

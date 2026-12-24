@@ -29,7 +29,7 @@ export type Login = { email: string; password: string }
 
 export async function signIn(page: Page, { email, password }: Login) {
   await page.getByLabel('Email').fill(email)
-  await page.getByLabel('Password').fill(password)
+  await page.getByLabel(/^Password/).fill(password)
   await button(page, 'Sign in').click()
   await expect(page.getByLabel('Message Genie')).toBeEnabled()
 }
@@ -39,7 +39,7 @@ export async function register(page: Page, budget: string): Promise<Login> {
   await page.goto('/')
   await button(page, 'Create account').click()
   await page.getByLabel('Email').fill(login.email)
-  await page.getByLabel('Password').fill(login.password)
+  await page.getByLabel(/^Password/).fill(login.password)
   await page.getByLabel('City').selectOption('Pune')
   await page.getByLabel('Diet').selectOption('veg')
   await page.getByLabel('Default budget').fill(budget)
