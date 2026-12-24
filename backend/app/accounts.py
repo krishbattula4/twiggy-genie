@@ -1,3 +1,6 @@
+import hashlib
+import re
+import secrets
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -15,12 +18,13 @@ from .inputs import (
     Registration,
     label,
 )
-from .models import Address, Cart, Profile, ProfileAllergen, User
+from .models import Address, Cart, Profile, ProfileAllergen, SessionGrant, User
 from .security import (
     DB,
     HASH_SLOTS,
     HASHER,
     LIFETIME,
+    SESSION_SECONDS,
     Member,
     Owner,
     token,
@@ -106,7 +110,74 @@ def login(payload: Credentials, request: Request, db: DB):
         raise unauthorized()
     if not user or user.disabled:
         raise unauthorized()
-    return {"token": token(user, request.app.state.secret, datetime.now(UTC))}
+    secret = request.app.state.secret
+    if user.kind != "regular" or request.headers.getlist("x-session-continuity") != ["1"]:
+        return {"token": token(user, secret, datetime.now(UTC))}
+
+    # Serialize with logout after password verification, never during hashing.
+    version = user.auth_version
+    db.refresh(user, with_for_update=True)
+    if user.disabled or user.auth_version != version or user.kind != "regular":
+        raise unauthorized()
+    now = datetime.now(UTC).replace(microsecond=0)
+    db.execute(delete(SessionGrant).where(
+        SessionGrant.user_id == user.id, SessionGrant.expires_at <= now,
+    ))
+    renewal = secrets.token_urlsafe(48)
+    db.add(SessionGrant(
+        user_id=user.id, auth_version=version, digest=_digest(renewal),
+        expires_at=now + timedelta(seconds=SESSION_SECONDS),
+    ))
+    result = {
+        "token": token(user, secret, now),
+        "renewal": renewal,
+        "expires_in": LIFETIME[user.kind],
+    }
+    db.commit()
+    return result
+
+
+def _digest(grant: str) -> bytes:
+    return hashlib.sha256(grant.encode("ascii")).digest()
+
+
+@router.post("/auth/renew")
+def renew(request: Request, db: DB):
+    headers = request.headers.getlist("authorization")
+    if len(headers) != 1 or not re.fullmatch(r"Session [A-Za-z0-9_-]{64}", headers[0], re.I | re.A):
+        raise unauthorized()
+    previous = _digest(headers[0][8:])
+    # Lock the owner first, as logout does. A concurrent worker must still
+    # match the old digest in the UPDATE after the winning transaction commits.
+    user = db.scalar(
+        select(User).join(SessionGrant).where(SessionGrant.digest == previous)
+        .with_for_update(of=User)
+    )
+    if user is None or user.disabled or user.kind != "regular":
+        raise unauthorized()
+    now = datetime.now(UTC)
+    if user.expires_at and user.expires_at <= now:
+        raise unauthorized()
+    replacement = secrets.token_urlsafe(48)
+    deadline = db.scalar(
+        update(SessionGrant)
+        .where(
+            SessionGrant.user_id == user.id,
+            SessionGrant.digest == previous,
+            SessionGrant.auth_version == user.auth_version,
+            SessionGrant.expires_at > now,
+        )
+        .values(digest=_digest(replacement))
+        .returning(SessionGrant.expires_at)
+    )
+    if deadline is None:
+        raise unauthorized()
+    # A new access identifier has no Cloudflare consent. Keep the original hard stop.
+    end = int(deadline.timestamp())
+    access = token(user, request.app.state.secret, now, session_end=end)
+    seconds = min(LIFETIME[user.kind], end - int(now.timestamp()))
+    db.commit()
+    return {"token": access, "renewal": replacement, "expires_in": seconds}
 
 
 @router.get("/auth/me")
@@ -117,6 +188,7 @@ def me(owner: Owner):
 @router.post("/auth/logout", status_code=204)
 def logout(owner: Owner, db: DB):
     db.execute(update(User).where(User.id == owner.id).values(auth_version=User.auth_version + 1))
+    db.execute(delete(SessionGrant).where(SessionGrant.user_id == owner.id))
     db.commit()
     return Response(status_code=204)
 

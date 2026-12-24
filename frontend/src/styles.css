@@ -3138,6 +3138,36 @@ button:disabled {
   margin-bottom: 0.15rem;
 }
 
+/* Pin the title inside the scrolling column below the site header. */
+.view-orders .center-column {
+  scroll-padding-top: 4rem;
+  overflow-anchor: none;
+}
+
+.view-orders .view-surface {
+  flex-shrink: 0;
+}
+
+.orders-heading {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  background: var(--bg);
+  padding-block: 0.5rem;
+  border-bottom: 1px solid var(--edge);
+}
+
+.orders-heading .view-title {
+  margin: 0;
+}
+
+.tracker-detail-head .muted-code {
+  overflow-wrap: anywhere;
+}
+
 .view-header-actions {
   display: flex;
   align-items: center;

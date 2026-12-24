@@ -6,6 +6,7 @@ import { checkHealth } from './api'
 import { Account, type Session } from './Account'
 import { GenieMascot } from './components/GenieMascot'
 import { Shop } from './Shop'
+import { clearStoredMemoryPreference } from './components/PreferenceMemory'
 import './styles.css'
 
 function initialTheme() {
@@ -85,6 +86,16 @@ function Home() {
   const [addressRefresh, setAddressRefresh] = useState(0)
   const [authNotice, setAuthNotice] = useState('')
   const [signingOut, setSigningOut] = useState(false)
+
+  useEffect(() => {
+    if (!session) return
+    session.token.onExpiry = () => {
+      clearStoredMemoryPreference()
+      setSession(undefined)
+      setAuthNotice('Your session ended. Sign in again to resume tracking.')
+    }
+    return () => { session.token.onExpiry = undefined }
+  }, [session])
 
   useEffect(() => {
     document.documentElement.dataset.signedIn = session ? 'true' : 'false'

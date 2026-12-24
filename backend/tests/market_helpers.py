@@ -17,7 +17,7 @@ PREFS = {"city": "Pune", "diet": "nonveg", "allergens": []}
 
 
 class Customer:
-    def __init__(self, client, engine, *, regular=False, **values):
+    def __init__(self, client, engine, *, regular=False, continuity=False, **values):
         self.client = client
         self.engine = engine
         body = PREFS | values
@@ -27,7 +27,10 @@ class Customer:
                 "password": secrets.token_urlsafe(32),
             }
             assert client.post("/api/auth/register", json=body | login).status_code == 201
-            result = client.post("/api/auth/login", json=login)
+            options = {"X-Session-Continuity": "1"} if continuity else {}
+            result = client.post("/api/auth/login", json=login, headers=options)
+            if continuity:
+                self.renewal = result.json()["renewal"]
         else:
             result = client.post("/api/eval/token", json=body)
         assert result.status_code == 200

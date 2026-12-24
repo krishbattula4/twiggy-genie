@@ -16,8 +16,8 @@ import {
 } from 'lucide-react'
 import {
   account,
+  type CustomerSession,
   AccountError,
-  endpoint,
   formatEta,
   formatRupees,
   type Cart,
@@ -172,7 +172,7 @@ export function OrderTracker({
   onRefreshCart,
   onGoToChat,
 }: {
-  token: string
+  token: CustomerSession
   cart?: Cart
   activeOrderId?: string
   refreshKey: number
@@ -349,6 +349,7 @@ export function OrderTracker({
     }
     let cancelled = false
     let retryCount = 0
+    let resumedAfterExpiry = false
     let reconnectTimer: number | undefined
     let controller: AbortController | null = null
 
@@ -363,13 +364,12 @@ export function OrderTracker({
       streamAbortRef.current = controller
       setStreamState(retryCount === 0 ? 'connecting' : 'reconnecting')
       try {
-        const response = await fetch(endpoint(`/orders/${encodeURIComponent(selectedId)}/stream`), {
+        const response = await token.request(`/orders/${encodeURIComponent(selectedId)}/stream`, {
           method: 'GET',
           cache: 'no-store',
           credentials: 'omit',
           redirect: 'error',
           headers: {
-            Authorization: 'Bearer ' + token,
             Accept: 'text/event-stream',
           },
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(100000)]),
@@ -425,6 +425,7 @@ export function OrderTracker({
               const payload = JSON.parse(jsonText) as OrderReceipt & { code?: string; message?: string; status?: string }
               if (cancelled) return
               if (currentEvent === 'order_status' && payload.order_id === selectedId) {
+                resumedAfterExpiry = false
                 inspectTransitions([payload])
                 setTracked(previous => previous?.order_id === payload.order_id && previous.events.length > payload.events.length ? previous : payload)
                 setOrders(prev => prev.some(item => item.order_id === payload.order_id)
@@ -442,6 +443,17 @@ export function OrderTracker({
                 reconnectTimer = window.setTimeout(() => { void connect() }, 500)
                 return
               } else if (currentEvent === 'error') {
+                // A tab suspended mid-stream can resume after the server has closed
+                // that bearer. Reauthorize once and reconnect to the same order.
+                if (payload.code === 'authentication_required' && !resumedAfterExpiry) {
+                  resumedAfterExpiry = true
+                  if (await token.resumeTracking()) {
+                    if (cancelled) return
+                    controller?.abort()
+                    reconnectTimer = window.setTimeout(() => { void connect() }, 500)
+                    return
+                  }
+                }
                 setError(payload.message || 'Live tracking stopped.')
                 setStreamState('error')
                 finished = true
@@ -714,10 +726,9 @@ export function OrderTracker({
 
       {celebration && celebration.orderId !== current?.order_id && celebrationBanner}
 
-      <div className="view-header">
+      <div className="view-header orders-heading">
         <div>
           <h1 className="view-title">Orders &amp; live tracking</h1>
-          <p className="muted-copy">Simulated order lifecycle via authenticated SSE. Progress is schematic — no live GPS or map data is fabricated.</p>
         </div>
         <button
           type="button"
@@ -729,6 +740,7 @@ export function OrderTracker({
           <span>Refresh</span>
         </button>
       </div>
+      <p className="muted-copy">Simulated progress follows live server updates. No GPS tracking.</p>
 
       {error && (
         <p className="inline-alert" role="alert">
@@ -868,7 +880,7 @@ export function OrderTracker({
                 <div className="tracker-detail-head">
                   <div>
                     <h3>{current.cart.restaurant?.name ?? 'Order receipt'}</h3>
-                    <p className="muted-code">{current.order_id}</p>
+                    <p className="muted-code">Order ID: {current.order_id}</p>
                   </div>
                   <div className="tracker-head-right">
                     <span className={`stream-pill stream-${streamState}`}>

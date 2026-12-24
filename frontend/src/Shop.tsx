@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import {
   Activity,
   AlertCircle,
@@ -300,9 +300,9 @@ export function Shop({
     return () => { window.removeEventListener('hashchange', update); window.removeEventListener('popstate', update) }
   }, [])
 
-  useEffect(() => {
-    centerRef.current?.scrollTo({ top: 0, behavior: 'auto' })
-    window.scrollTo({ top: 0, behavior: 'auto' })
+  useLayoutEffect(() => {
+    centerRef.current?.scrollTo({ top: 0, behavior: 'instant' })
+    window.scrollTo({ top: 0, behavior: 'instant' })
   }, [activeView])
 
   const refresh = () => {
@@ -831,7 +831,6 @@ export function Shop({
 
         <div className="center-column" ref={centerRef}>
           <Genie
-            key={token}
             token={token}
             cart={cart}
             orders={orders}
@@ -1002,7 +1001,7 @@ export function Shop({
           {activeView === 'account' && (
             <section id="account-section" className="view-surface view-narrow" aria-label="Account and preferences">
               {accountPanel}
-              <GroupOrder key={token} token={token} cart={cartLoading ? undefined : cart} onCommerceChange={() => {
+              <GroupOrder token={token} cart={cartLoading ? undefined : cart} onCommerceChange={() => {
                 void run(async () => applyCartUpdate(await account<Cart>('/cart', 'GET', token)))
                 setOrdersRefresh(n => n + 1)
               }} />

@@ -18,6 +18,8 @@ from .models import User
 ISSUER = "twiggy"
 AUDIENCE = "twiggy-api"
 LIFETIME = {"regular": 900, "evaluation": 3600}
+# Fixed at password login. A renewal cannot extend the original session.
+SESSION_SECONDS = 2 * 60 * 60
 HASHER = PasswordHasher(type=Type.ID, memory_cost=32768, time_cost=2, parallelism=1)
 DUMMY = HASHER.hash(secrets.token_urlsafe(32))
 HASH_SLOTS = BoundedSemaphore(2)
@@ -63,9 +65,15 @@ def verify_password(digest: str | None, password: str) -> bool:
     return digest is not None
 
 
-def token(user: User, secret: bytes, issued_at: datetime) -> str:
+def token(
+    user: User, secret: bytes, issued_at: datetime, *, session_end: int | None = None
+) -> str:
     now = int(issued_at.timestamp())
     end = now + LIFETIME[user.kind]
+    if session_end is not None:
+        end = min(end, session_end)
+        if end <= now:
+            raise unauthorized()
     return jwt.encode(
         {
             "sub": str(user.id),

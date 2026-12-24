@@ -126,7 +126,12 @@ async def protect(request: Request, call_next):
     started = monotonic()
     if path == "/mcp" and request.scope["path"] != path:
         return JSONResponse({"error": "not_found"}, 404)
-    limits = {"/api/auth/register": 12, "/api/auth/login": 30, "/api/eval/token": 120}
+    limits = {
+        "/api/auth/register": 12,
+        "/api/auth/login": 30,
+        "/api/auth/renew": 60,
+        "/api/eval/token": 120,
+    }
     if path.startswith(("/api/groups", "/api/recommendations")):
         limits[path] = 120
     peer = request.client.host if request.client else "unknown"
@@ -177,7 +182,7 @@ async def database_error(_: Request, __: SQLAlchemyError):
 
 @app.get("/api/ready")
 def ready(db: DB):
-    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0006":
+    if db.scalar(text("SELECT version_num FROM alembic_version")) != "0007":
         raise HTTPException(503)
     return {"status": "ready"}
 

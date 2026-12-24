@@ -1,5 +1,21 @@
 # Requirements and evidence
 
+## P12-G session security and verification
+
+Source review found that the initial renewal credential was reusable. Regular customer logins that request continuity now receive a single-use opaque grant. Revision 0007 stores only its digest, owner, authorization version and original expiry. A password login sets the two-hour limit. Logout revokes the account's grants and access tokens. No consent, evaluation or MCP contract changes are required.
+
+The owner authorized source publication only. Five targeted PostgreSQL checks passed on a disposable database for concurrent replay, grant rotation and expiry, logout and isolation, the clock-controlled delivery stream, migration round trips with schema drift detection, and readiness. Of two callers presenting one grant, one received 200 and the other received 401. The winning replacement remained usable. A focused browser test exchanged two consecutive credentials, recovered tracking and returned to login on denial. These focused results overlap the original 43 backend and five browser cases below.
+
+### Earlier local session and tracking verification
+
+The earlier isolated hosted order reached DELIVERED after 1,080 seconds. That run used manual sign-in to recover the receipt. Genie, the server event history and the Delivered filter agreed. Opting into Memory showed one eligible suggestion for the delivered dish and disabling it cleared the card. The cancelled account and the pre-delivery check showed zero suggestions. Logout returned 204 and a subsequent profile read rejected the revoked credential. This evidence covers the deployed baseline.
+
+The owner authorized local continuity repair and targeted checks. A password login can request continuity for up to two hours. Regular access still expires in 15 minutes. The evaluation response and one-hour evaluation lifetime are unchanged. A new access identifier requires fresh Cloudflare consent. See [security design](security-design.md#p12-g-customer-session-continuity).
+
+- Disposable PostgreSQL: 35 account and eight order-stream tests passed across the targeted runs. Clock control demonstrated refusal of the old bearer at 901 seconds, renewal for the same owner, all five simulated events through delivery and rejection of a different owner. Separate cases covered the hard deadline, disabled accounts, logout, consent isolation and evaluation-token separation.
+- Five focused browser scenarios passed across the targeted runs. Advancing the browser clock by 18 minutes triggered a single shared renewal and continued Genie tracking. A mid-stream authentication failure resumed once. A denied grant returned the user to login. Real-profile reload and logout, explicit checkout approvals, visible MCP milliseconds, labelled references, reorder and reduced motion were checked. The Orders heading stayed fully visible after scrolling at 360 and 390 pixels. Both light and dark mobile screenshots were inspected.
+- Ruff on touched Python files, TypeScript, ESLint, local Vite build and whitespace checks passed. The delivery evidence was reused. Automatic continuity has only been tested locally.
+
 ## P12-E source verification
 
 On `9587970`, Antigravity reported 72 targeted backend tests and eight P12 browser scenarios passing with disposable PostgreSQL, plus dataset verification, Ruff, frontend typecheck, lint and build. Coverage includes rollback on a later blocked reorder line, budget enforcement, stale snapshots, restaurant-switch consent across four entry points, and simulator tracking.

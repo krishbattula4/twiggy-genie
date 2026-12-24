@@ -20,6 +20,106 @@ export class AccountError extends Error {
   }
 }
 
+export type LoginResult = { token: string; renewal?: string; expires_in?: number }
+
+// One instance per password login. No storage, cookies, background keepalive or shared users.
+export class CustomerSession {
+  #access: string
+  #grant?: string
+  private renewAt: number
+  private pending?: Promise<void>
+  onExpiry?: () => void
+  onRotation?: () => void
+
+  constructor(login: LoginResult) {
+    this.#access = login.token
+    this.#grant = login.renewal
+    this.renewAt = this.deadline(login.expires_in)
+  }
+
+  private deadline(seconds?: number) {
+    if (!this.#grant || !seconds) return Infinity
+    // Leave headroom for a complete 90-second tracking stream and network latency.
+    // A clipped final bearer already reaches the hard stop. Do not churn
+    // credentials on every request during the last two minutes.
+    return Date.now() + (seconds > 120 ? seconds - 120 : seconds) * 1000
+  }
+
+  private async renew() {
+    const response = await fetch(endpoint('/auth/renew'), {
+      method: 'POST', credentials: 'omit', cache: 'no-store', redirect: 'error',
+      signal: AbortSignal.timeout(12000),
+      headers: { Authorization: 'Session ' + this.#grant },
+    })
+    if (!response.ok) {
+      if (response.status === 401) this.clear()
+      throw new AccountError(response.status, undefined, retryAfter(response))
+    }
+    const next: LoginResult = await response.json()
+    // The server consumed this grant. Never retry a spent credential or
+    // resurrect a session whose owner signed out while the request was pending.
+    if (!this.#grant || !next.token || !next.renewal || next.renewal === this.#grant
+        || !Number.isInteger(next.expires_in) || (next.expires_in ?? 0) < 1) {
+      this.clear()
+      throw new AccountError(401)
+    }
+    this.#grant = next.renewal
+    this.#access = next.token
+    this.renewAt = this.deadline(next.expires_in)
+    this.onRotation?.()
+  }
+
+  async resumeTracking() {
+    if (!this.#grant) return false
+    this.pending ??= this.renew().finally(() => { this.pending = undefined })
+    await this.pending
+    return true
+  }
+
+  async request(path: string, options: RequestInit) {
+    const send = async () => {
+      if (this.pending || (this.#grant && Date.now() >= this.renewAt)) {
+        await this.resumeTracking()
+      }
+      if (!this.#access) throw new AccountError(401)
+      const headers = new Headers(options.headers)
+      headers.set('Authorization', 'Bearer ' + this.#access)
+      return fetch(endpoint(path), { ...options, headers })
+    }
+    const previous = this.#access
+    const response = await send()
+    // A suspended tab or clock skew can leave a read with an expired bearer.
+    // Retry reads and revocation only. Never replay a checkout or a Genie turn.
+    const canRetry = options.method === 'GET' || path === '/auth/logout'
+    if (response.status === 401 && this.#grant && canRetry) {
+      if (previous === this.#access) await this.resumeTracking()
+      return send()
+    }
+    return response
+  }
+
+  async logout() {
+    this.onExpiry = undefined
+    try {
+      const response = await this.request('/auth/logout', {
+        method: 'POST', credentials: 'omit', redirect: 'error', cache: 'no-store',
+        signal: AbortSignal.timeout(25000),
+      })
+      if (!response.ok) throw new AccountError(response.status)
+    } finally {
+      this.clear()
+    }
+  }
+
+  clear() {
+    this.#access = ''
+    this.#grant = undefined
+    this.onExpiry?.()
+    this.onExpiry = undefined
+    this.onRotation = undefined
+  }
+}
+
 function retryAfter(response: Response): number {
   const header = response.headers.get('Retry-After')
   if (!header) return 60000
@@ -180,10 +280,9 @@ export const formatEta = (value?: Estimate | null) =>
       : 'ETA unavailable'
     : `Estimated ${value.total_minutes} min · simulated`
 
-export function account(path: '/auth/logout', method: 'POST', token: string): Promise<void>
-export function account<T>(path: '/genie', method: 'GET' | 'DELETE', token: string, body?: object): Promise<T>
-export function account<T>(path: '/genie/cart-switch', method: 'POST', token: string, body: object): Promise<T>
-export function account<T>(path: '/genie/cloudflare-consent', method: 'PUT' | 'DELETE', token: string, body?: object): Promise<T>
+export function account<T>(path: '/genie', method: 'GET' | 'DELETE', token: CustomerSession, body?: object): Promise<T>
+export function account<T>(path: '/genie/cart-switch', method: 'POST', token: CustomerSession, body: object): Promise<T>
+export function account<T>(path: '/genie/cloudflare-consent', method: 'PUT' | 'DELETE', token: CustomerSession, body?: object): Promise<T>
 export function account<T>(
   path:
     | '/auth/register'
@@ -199,23 +298,24 @@ export function account<T>(
     | '/orders'
     | `/orders${string}`,
   method: 'GET' | 'PUT' | 'POST' | 'DELETE',
-  token?: string,
+  token?: CustomerSession,
   body?: object,
   signal?: AbortSignal,
 ): Promise<T>
-export async function account(path: string, method: string, token?: string, body?: object, signal?: AbortSignal): Promise<unknown> {
+export async function account(path: string, method: string, token?: CustomerSession, body?: object, signal?: AbortSignal): Promise<unknown> {
   const timeout = path === '/auth/login' || path === '/auth/register' ? 30000
     : path === '/profile' && method === 'GET' ? 25000 : 12000
   const timeoutSignal = AbortSignal.timeout(timeout)
-  const response = await fetch(endpoint(path), {
+  const options: RequestInit = {
     method, redirect: 'error', credentials: 'omit', cache: 'no-store',
     signal: signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal,
     headers: {
-      ...(token && { Authorization: 'Bearer ' + token }),
+      ...(path === '/auth/login' && { 'X-Session-Continuity': '1' }),
       ...(body && { 'Content-Type': 'application/json' }),
     },
     body: body && JSON.stringify(body),
-  })
+  }
+  const response = token ? await token.request(path, options) : await fetch(endpoint(path), options)
   if (!response.ok) {
     const data = await response.json().catch(() => null)
     throw new AccountError(response.status, data?.message, retryAfter(response))

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { account, formatRupees, type Cart, type Match, type Page, type Preview } from './api'
+import { account, type CustomerSession, formatRupees, type Cart, type Match, type Page, type Preview } from './api'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
 import { FoodPhoto } from './components/FoodPhoto'
 
@@ -16,7 +16,7 @@ type Group = GroupRef & {
 }
 const expiry = (value?: string | null) => value ? new Date(value).toLocaleString('en-IN') : 'Unavailable'
 
-export function GroupOrder({ token, cart, onCommerceChange }: { token: string; cart?: Cart; onCommerceChange: () => void }) {
+export function GroupOrder({ token, cart, onCommerceChange }: { token: CustomerSession; cart?: Cart; onCommerceChange: () => void }) {
   const [group, setGroup] = useState<Group>()
   const [groups, setGroups] = useState<GroupRef[]>([])
   const [budget, setBudget] = useState('500')

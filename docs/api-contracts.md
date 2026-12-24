@@ -13,11 +13,12 @@ Send JSON to the same origin. Protected requests use `Authorization: Bearer <tok
 | Method and path | Input | Success |
 | --- | --- | --- |
 | GET /api/health | Public | 200 `{"status":"ok"}` without I/O |
-| GET /api/ready | Public | 200 `{"status":"ready"}` when PostgreSQL is reachable at revision 0006, otherwise 503 |
+| GET /api/ready | Public | 200 `{"status":"ready"}` when PostgreSQL is reachable at revision 0007, otherwise 503 |
 | POST /api/auth/register | Email, password and preferences | 201 with id, normalized email and kind |
-| POST /api/auth/login | Email and password | 200 with token, valid for 15 minutes |
+| POST /api/auth/login | Email and password. Optional `X-Session-Continuity: 1` for regular customers | 200 with `token`, valid for 15 minutes. Opt-in also returns `renewal` and `expires_in` (access seconds) |
+| POST /api/auth/renew | `Authorization: Session <renewal>` only, empty body | 200 with `token`, `expires_in` and a replacement `renewal`. Each grant works once. The deadline stays two hours after password login. 401 on replay, expiry, logout or disabled account. No consent transfer |
 | GET /api/auth/me | Either bearer | 200 with id, email (null for evaluation) and kind |
-| POST /api/auth/logout | Either bearer | 204. Revokes all access tokens for that principal |
+| POST /api/auth/logout | Either bearer | 204. Revokes all access tokens and renewal grants for that principal |
 | GET /api/profile | Either bearer | 200 with user_id, preferences, known_allergens, unknown_allergens and version |
 | PUT /api/profile | Regular bearer, full preferences and current version | 200 with updated profile. A city change clears the default address |
 | GET /api/addresses | Either bearer | 200 with active owned addresses |
@@ -47,7 +48,7 @@ POST /api/eval/token creates a fresh principal, profile, simulated city default 
 {"token":"<generated-user-token>"}
 ```
 
-For registration supply the additional fields shown below. Replace the password placeholder locally. Login uses only email and password and returns the same token envelope.
+For registration supply the additional fields shown below. Replace the password placeholder locally. Login uses the same token envelope by default. For password login with continuity, replace both in-memory credentials after each successful exchange. Discard the old grant. Never send a grant as a bearer or store it in a URL.
 
 ```json
 {"email":"member@example.org","password":"<private passphrase>","diet":"jain","city":"Pune","allergens":[]}

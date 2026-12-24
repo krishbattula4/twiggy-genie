@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CheckCircle2, ShieldAlert, Sparkles, Trash2 } from 'lucide-react'
 import {
   account,
+  type CustomerSession,
   type Cart,
   type Dish,
   type OrderReceipt,
@@ -42,7 +43,7 @@ export function PreferenceMemory({
   cart,
   onAddDish,
 }: {
-  token: string
+  token: CustomerSession
   hidden?: boolean
   profile: Profile
   orders: OrderReceipt[]

@@ -1,5 +1,15 @@
 # AI assistance and provider limits
 
+## P12-G security review and source publication
+
+The owner authorized review and publication of the verified P12-G source. Codex identified that a replayed renewal credential could mint additional bearers. Codex replaced the reusable grant with single-use random credentials, digest storage, a fixed deadline and atomic rotation. It added the local migration and tested concurrent use, logout and replacement across two exchanges. The initial static check flagged two overlong Python lines. Codex split both lines. The existing clock-controlled evidence was reused. Hosted migration, deployment and live inference remained outside the authorization.
+
+### Local repair and recovery
+
+The owner authorized a local fix for customer session expiry, live simulated tracking and the Orders interface after a hosted order exceeded the 15-minute bearer lifetime. Codex implemented bounded in-memory continuity, clock-controlled regressions, labelled references and the sticky Orders title. The original hosted flow needed manual sign-in. Codex recovered the completed delivery, history, Memory and logout results from the finished browser run and reused its screenshots.
+
+Initial local test failures involved a missing simulated destination, a duplicated API prefix, a second customer on the wrong test clock and a fixed browser clock that did not advance past Retry-After. The expiry test needed an explicit read because the existing chat stream stayed mounted when switching views. The corrected targeted checks passed. The owner requested local work only. No additional hosted delivery, provider call, commit or deployment was used for the repair.
+
 ## P12-E source review
 
 The owner authorized review and source publication on `9587970`. Antigravity assisted with restaurant switching, atomic reorder, order history, simulator visuals, memory pagination, styling and regression tests. Initial checks exposed missing receipt fields in a browser fixture and clipped thumbnail text. The implementation guards partial receipts and uses an icon fallback.

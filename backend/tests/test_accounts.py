@@ -2,6 +2,7 @@ import logging
 import secrets
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
 import jwt
@@ -12,8 +13,10 @@ from sqlalchemy import func, select, text, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app import accounts, security
+from app.genie.eligibility import CF_NOTICE, cf_consented
 from app.main import app
-from app.models import DIETS, Address, Cart, Profile, User
+from app.models import DIETS, Address, Cart, CloudflareConsent, Profile, User
 from app.security import HASHER
 
 PREFS = {"diet": "veg", "city": "Hyderabad", "budget": 500, "allergens": ["peanut"]}
@@ -132,6 +135,113 @@ def test_concurrent_duplicate(client):
             )
         )
     assert sorted(codes) == [201, 409]
+
+
+def test_bounded_session_grant(client, engine, monkeypatch):
+    creds = credentials()
+    result = client.post("/api/auth/register", json=creds | PREFS)
+    assert result.status_code == 201
+    uid = UUID(result.json()["id"])
+    start = datetime.now(UTC).replace(microsecond=0)
+
+    class Clock(datetime):
+        elapsed = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            return (start + timedelta(seconds=cls.elapsed)).astimezone(tz)
+
+    for module in (accounts, security, jwt.api_jwt):
+        monkeypatch.setattr(module, "datetime", Clock)
+
+    def login():
+        return client.post(
+            "/api/auth/login", json=creds, headers={"X-Session-Continuity": "1"}
+        ).json()
+
+    def renew(grant):
+        return client.post("/api/auth/renew", headers={"Authorization": "Session " + grant})
+
+    def read(access):
+        return client.get("/api/auth/me", headers=bearer(access))
+
+    def claims(access):
+        return jwt.decode(
+            access, app.state.secret, algorithms=["HS256"], audience=security.AUDIENCE
+        )
+
+    first = login()
+    original = claims(first["token"])
+    assert original["exp"] - original["iat"] == 900
+    assert read(first["renewal"]).status_code == 401
+    assert renew(first["token"]).status_code == 401
+    assert client.post("/api/auth/renew", headers=bearer(first["token"])).status_code == 401
+    evaluation = client.post("/api/eval/token", json=PREFS).json()
+    assert set(evaluation) == {"token"}
+    assert renew(evaluation["token"]).status_code == 401
+    with Session(engine) as db:
+        db.add(CloudflareConsent(
+            user_id=uid, token_id=UUID(original["jti"]), auth_version=original["ver"],
+            notice=CF_NOTICE, accepted_at=start, expires_at=start + timedelta(minutes=15),
+        ))
+        db.commit()
+        assert cf_consented(db, uid, UUID(original["jti"]), start)
+        rotated = renew(first["renewal"]).json()
+        new_id = UUID(claims(rotated["token"])["jti"])
+        assert not cf_consented(db, uid, new_id, start)
+
+    Clock.elapsed = 900
+    assert read(first["token"]).status_code == 401
+    assert renew(first["renewal"]).status_code == 401
+    renewed = renew(rotated["renewal"])
+    assert renewed.status_code == 200 and renewed.headers["cache-control"] == "no-store"
+    assert set(renewed.json()) == {"token", "expires_in", "renewal"}
+    assert read(renewed.json()["token"]).json()["id"] == str(uid)
+    assert renewed.json()["expires_in"] == 900
+    Clock.elapsed = security.SESSION_SECONDS - 31
+    final = renew(renewed.json()["renewal"]).json()
+    assert final["expires_in"] == 31
+    assert claims(final["token"])["exp"] == original["iat"] + security.SESSION_SECONDS
+    Clock.elapsed = security.SESSION_SECONDS
+    assert read(final["token"]).status_code == 401
+    assert renew(final["renewal"]).status_code == 401
+
+
+def test_session_isolation_and_logout(client, engine):
+    def customer():
+        creds = credentials()
+        assert client.post("/api/auth/register", json=creds | PREFS).status_code == 201
+        return client.post(
+            "/api/auth/login", json=creds, headers={"X-Session-Continuity": "1"}
+        ).json()
+
+    def renew(login):
+        return client.post(
+            "/api/auth/renew", headers={"Authorization": "Session " + login["renewal"]}
+        )
+
+    alice, bob = customer(), customer()
+    with ThreadPoolExecutor(2) as threads:
+        responses = list(threads.map(renew, [alice, alice]))
+    assert sorted(r.status_code for r in responses) == [200, 401]
+    winner = next(r.json() for r in responses if r.status_code == 200)
+    assert winner["renewal"] != alice["renewal"]
+    assert renew(alice).status_code == 401
+    # The winning grant is usable once, even after the losing request.
+    latest = renew(winner).json()
+    active = latest["token"]
+    assert client.post("/api/auth/logout", headers=bearer(active)).status_code == 204
+    assert renew(alice).status_code == 401
+    assert renew(latest).status_code == 401
+    for access in (active, alice["token"], winner["token"]):
+        assert client.get("/api/profile", headers=bearer(access)).status_code == 401
+    bob_session = renew(bob).json()
+    other = bob_session["token"]
+    me = client.get("/api/auth/me", headers=bearer(other)).json()
+    assert me == client.get("/api/auth/me", headers=bearer(bob["token"])).json()
+    with engine.begin() as db:
+        db.execute(update(User).where(User.id == UUID(me["id"])).values(disabled=True))
+    assert renew(bob_session).status_code == 401
 
 
 def test_token_validation(client, engine):

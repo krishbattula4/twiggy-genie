@@ -1,5 +1,7 @@
 import json
 import secrets
+from datetime import UTC, datetime, timedelta
+from functools import partial
 from uuid import uuid4
 
 import pytest
@@ -46,6 +48,54 @@ def _parse_sse(body: str) -> list[tuple[str, dict]]:
             items.append((event_name, json.loads(line[6:])))
             event_name = ""
     return items
+
+
+def test_order_survives_access_expiry_without_signing_in_again(client, market, monkeypatch):
+    import jwt
+
+    from app import accounts, commerce_api, security
+    from app.commerce.context import transaction
+
+    buyer = Customer(client, market, regular=True, continuity=True)
+    assert buyer.request("POST", "/addresses/simulated").status_code == 201
+    order = _place_order(buyer)
+    url = f"/api/orders/{order.order_id}/stream"
+    # Advance signature verification and the simulator independently of wall time.
+
+    class Clock(datetime):
+        elapsed = 0
+
+        @classmethod
+        def now(cls, tz=None):
+            return (order.placed_at + timedelta(seconds=cls.elapsed)).astimezone(tz)
+
+    monkeypatch.setattr(jwt.api_jwt, "datetime", Clock)
+    monkeypatch.setattr(accounts, "datetime", Clock)
+    monkeypatch.setattr(security, "datetime", Clock)
+    monkeypatch.setattr(
+        commerce_api, "transaction", partial(transaction, clock=lambda: Clock.now(UTC))
+    )
+    Clock.elapsed = 901
+    assert client.get(url, headers=buyer.headers).status_code == 401
+    result = client.post(
+        "/api/auth/renew", headers={"Authorization": "Session " + buyer.renewal}
+    )
+    assert result.status_code == 200
+    current = {"Authorization": "Bearer " + result.json()["token"]}
+    assert client.get("/api/auth/me", headers=current).json()["id"] == str(buyer.uid)
+    Clock.elapsed = max(1080, order.cart.eta.total_minutes * 60)
+    response = client.get(url, headers=current)
+    assert response.status_code == 200
+    events = _parse_sse(response.text)
+    assert events[-1] == (
+        "tracking_complete", {"order_id": str(order.order_id), "status": "DELIVERED"}
+    )
+    assert [item["status"] for item in events[0][1]["events"]] == [
+        "PLACED", "ACCEPTED", "PREPARING", "OUT_FOR_DELIVERY", "DELIVERED"
+    ]
+    assert client.get(url, headers=buyer.headers).status_code == 401
+    other = Customer(client, market, regular=True)
+    assert client.get(url, headers=other.headers).status_code == 404
 
 
 def test_order_stream_requires_auth_and_ownership(client, market):

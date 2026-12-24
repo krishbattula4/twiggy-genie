@@ -1,13 +1,13 @@
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
 import { MapPin, ShieldCheck, Trash2, User } from 'lucide-react'
-import { account, AccountError, waitForReady, type Address, type Profile } from './api'
+import { account, AccountError, CustomerSession, type LoginResult, waitForReady, type Address, type Profile } from './api'
 import { clearStoredMemoryPreference } from './components/PreferenceMemory'
 import { DestinationForm, type DestinationPin } from './components/DestinationForm'
 
 const cities = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
 const diets = ['veg', 'jain', 'eggetarian', 'nonveg']
 export type { Profile }
-export type Session = { token: string; profile: Profile }
+export type Session = { token: CustomerSession; profile: Profile }
 
 function failureDetail(error: unknown) {
   if (error instanceof AccountError) return `HTTP ${error.status}`
@@ -74,7 +74,7 @@ function SavedAddresses({
   refreshKey,
   onChange,
 }: {
-  token: string
+  token: CustomerSession
   profileCity: string
   refreshKey: number
   onChange?: () => void
@@ -221,7 +221,7 @@ export function Account({
   const inFlight = useRef(false)
   const authAttempt = useRef<AbortController | null>(null)
   const [progress, setProgress] = useState('')
-  const [pendingToken, setPendingToken] = useState<string>()
+  const [pendingToken, setPendingToken] = useState<CustomerSession>()
   const [retryAt, setRetryAt] = useState(0)
   const [localMessage, setLocalMessage] = useState('')
   const message = onNotice ? (notice ?? '') : localMessage
@@ -243,7 +243,7 @@ export function Account({
     return false
   }
 
-  async function finishSignIn(token: string, signal: AbortSignal) {
+  async function finishSignIn(token: CustomerSession, signal: AbortSignal) {
     setProgress('Loading your profile…')
     try {
       const profile = await account<Profile>('/profile', 'GET', token, undefined, signal)
@@ -315,10 +315,11 @@ export function Account({
         } else {
           stage = 'Sign-in'
           setProgress('Signing in…')
-          const { token } = await account<{ token: string }>('/auth/login', 'POST', undefined, credentials, signal)
+          const login = await account<LoginResult>('/auth/login', 'POST', undefined, credentials, signal)
           signal.throwIfAborted()
+          const { token } = login
           if (typeof token !== 'string' || !token || token.length > 2048) throw new Error('Unexpected sign-in response')
-          await finishSignIn(token, signal)
+          await finishSignIn(new CustomerSession(login), signal)
         }
       }
     } catch (error) {
@@ -326,7 +327,7 @@ export function Account({
       const status = error instanceof AccountError ? error.status : 0
       if (session && (status === 401 || status === 409)) {
         clearStoredMemoryPreference()
-        setSession(undefined)
+        session.token.clear()
         setMessage('Your session or profile changed. Sign in again.')
       } else {
         setMessage(submissionFailure(stage, error, rateLimit(error)))
@@ -350,7 +351,7 @@ export function Account({
     clearStoredMemoryPreference()
     setSession(undefined)
     try {
-      await account('/auth/logout', 'POST', session.token)
+      await session.token.logout()
       setMessage('Signed out.')
     } catch {
       setMessage('Signed out locally. Server revocation could not be confirmed.')

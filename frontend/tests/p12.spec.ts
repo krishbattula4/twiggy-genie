@@ -115,6 +115,9 @@ test('valid preview and high-value second approval through live chat cancellatio
   const receipt = page.getByRole('article', { name: 'Live simulated order' })
   await expect(receipt.getByText('Simulation · PLACED')).toBeVisible()
   await expect(receipt.getByText('Live tracking connected')).toBeVisible()
+  await expect(receipt.getByText(/^Order ref\. [a-f0-9]{8}/)).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Toggle MCP trace inspector' })).toContainText(/\d+ ms/)
+  await expect(page.locator('.tool-chip:visible').last()).toContainText(/\d+ ms/)
   await page.getByRole('button', { name: 'Cancel order', exact: true }).click()
   await expect(receipt.getByText('Simulation · CANCELLED')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Cancel order', exact: true })).toBeDisabled()
@@ -313,7 +316,13 @@ test('legacy transcript is honest and voice playback reads every chunk in select
   await expect(page.getByRole('button', { name: 'Play last reply' })).toBeEnabled()
 })
 
-test('tracker reconnects after an interrupted stream and stops on rate limit', async ({ page }) => {
+test('tracker reconnects after expiry, renews once and stops on rate limit', async ({ page }) => {
+  const signedIn = Date.now()
+  await page.clock.setFixedTime(signedIn)
+  let renewals = 0
+  page.on('response', response => {
+    if (new URL(response.url()).pathname === '/api/auth/renew' && response.ok()) renewals++
+  })
   const id = randomUUID()
   const at = new Date().toISOString()
   const dish = { id: 'D9001', name: 'Garden', price: 100, allergens: [], veg_type: 'veg', jain_friendly: true, spice_level: 0 }
@@ -345,6 +354,8 @@ test('tracker reconnects after an interrupted stream and stops on rate limit', a
   const hiddenConnections = connects
   await page.waitForTimeout(850)
   expect(connects).toBe(hiddenConnections)
+  // Resume past the 15-minute bearer lifetime. History and SSE share one renewal.
+  await page.clock.setFixedTime(signedIn + 18 * 60_000)
   await page.evaluate(() => {
     Reflect.deleteProperty(document, 'visibilityState')
     document.dispatchEvent(new Event('visibilitychange'))
@@ -353,6 +364,8 @@ test('tracker reconnects after an interrupted stream and stops on rate limit', a
   const liveReceipt = chat.getByRole('article', { name: 'Live simulated order' })
   await expect(liveReceipt.getByText('Simulation · DELIVERED', { exact: true })).toBeVisible()
   await expect(chat.getByRole('button', { name: 'Cancel order' })).toBeDisabled()
+  expect(renewals).toBe(1)
+  await expect(liveReceipt.getByText('Order ref. ' + id.slice(0, 8), { exact: false })).toBeVisible()
   const chatConnections = connects
   await page.getByRole('button', { name: /Orders/ }).click()
   const tracker = page.getByRole('region', { name: 'Orders and live tracking' })
@@ -365,6 +378,8 @@ test('tracker reconnects after an interrupted stream and stops on rate limit', a
   const count = connects
   await page.waitForTimeout(1500)
   expect(connects).toBe(count)
+  // Date.now is fixed for this regression. Advance beyond the server's Retry-After.
+  await page.clock.setFixedTime(signedIn + 19 * 60_000)
   // Disable memory while its actual menu revalidation is pending. The delayed
   // response must not repopulate suggestions after consent is withdrawn.
   let release!: () => void
@@ -390,6 +405,49 @@ test('tracker reconnects after an interrupted stream and stops on rate limit', a
   await page.getByRole('button', { name: /Orders/ }).click()
   await expect(tracker.getByText('Live tracking disconnected. Click refresh to reconnect.')).toBeVisible({ timeout: 22000 })
   expect(connects - beforeFailures).toBe(5)
+})
+
+test('an expired live stream resumes once and a revoked session returns to login', async ({ page }) => {
+  const id = randomUUID()
+  let streams = 0
+  let renewals = 0
+  await page.route('**/api/genie', route => route.fulfill({ json: {
+    session: 'test', revision: 1, ai: false, busy: false, cards: [], order: id, history: [],
+  } }))
+  await page.route('**/api/orders/*/stream', route => {
+    streams++
+    const event = streams === 1 ? 'error' : 'tracking_complete'
+    const payload = streams === 1 ? { code: 'authentication_required' } : { order_id: id, status: 'DELIVERED' }
+    return route.fulfill({
+      contentType: 'text/event-stream',
+      body: `event: ${event}\ndata: ${JSON.stringify(payload)}\n\n`,
+    })
+  })
+  await page.route('**/api/auth/renew', async route => {
+    renewals++
+    if (renewals <= 2) await route.continue()
+    else await route.fulfill({ status: 401, json: { error: 'unauthorized' } })
+  })
+  await register(page)
+  await expect.poll(() => streams).toBe(2)
+  expect(renewals).toBe(1)
+  const now = Date.now()
+  await page.clock.setFixedTime(now + 18 * 60_000)
+  await page.getByRole('button', { name: /Orders/ }).click()
+  // The second exchange must present the replacement. A spent grant gets 401.
+  const refresh = page.getByRole('button', { name: 'Refresh', exact: true })
+  const rotated = page.waitForResponse(r => new URL(r.url()).pathname === '/api/auth/renew' && r.ok())
+  await refresh.click()
+  await rotated
+  await expect(refresh).toBeEnabled()
+  expect(renewals).toBe(2)
+  await page.clock.setFixedTime(now + 2 * 60 * 60_000)
+  await refresh.click()
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeVisible()
+  await expect(page.getByText('Your session ended. Sign in again to resume tracking.')).toBeVisible()
+  expect(renewals).toBe(3)
+  expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)]))
+    .toEqual(['theme'])
 })
 
 test('order history filters, simulator scooter/steam, one-shot celebration, reorder switching and reduced motion', async ({ page }) => {
@@ -519,6 +577,18 @@ test('order history filters, simulator scooter/steam, one-shot celebration, reor
   await page.setViewportSize({ width: 390, height: 844 })
   await page.getByLabel('Theme').selectOption('light')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+  const title = tracker.getByRole('heading', { level: 1 })
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 800 })
+    await tracker.locator('.sim-route-card').evaluate(node => node.scrollIntoView({ block: 'center' }))
+    await expect(title).toBeInViewport({ ratio: 1 })
+    expect(await title.evaluate(el =>
+      el.getBoundingClientRect().top >= document.querySelector('.site-header')!.getBoundingClientRect().bottom - 1,
+    )).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await expect(tracker.getByText('Order ID: ' + transitId)).toBeVisible()
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
   await tracker.locator('.sim-route-card').scrollIntoViewIfNeeded()
   await page.screenshot({ path: path.join(screenshots, '390-light-orders-transit.png'), animations: 'disabled' })
   await page.getByLabel('Theme').selectOption('dark')

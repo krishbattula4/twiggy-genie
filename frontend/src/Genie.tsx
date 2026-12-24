@@ -15,7 +15,7 @@ import {
 } from 'lucide-react'
 import {
   account,
-  endpoint,
+  type CustomerSession,
   formatEta,
   formatRupees,
   type Cart,
@@ -118,7 +118,7 @@ export function Genie({
   onChatOrderChange,
   onRefreshTracking,
 }: {
-  token: string
+  token: CustomerSession
   onCart: (value: Cart) => void
   contextVersion?: string
   cart?: Cart
@@ -163,6 +163,13 @@ export function Genie({
   const placed = liveReceipt?.status === 'PLACED'
 
   useEffect(() => { onChatOrderChange?.(chatOrderId) }, [chatOrderId, onChatOrderChange])
+
+  useEffect(() => {
+    token.onRotation = () => {
+      setData(previous => previous ? { ...previous, ai: false, cloudflare_consented: false } : previous)
+    }
+    return () => { token.onRotation = undefined }
+  }, [token])
 
   const load = () => account<State>('/genie', 'GET', token)
 
@@ -316,13 +323,12 @@ export function Genie({
     setPending({ id, text })
     const turnAt = new Date().toISOString()
     try {
-      const response = await fetch(endpoint('/genie/turn'), {
+      const response = await token.request('/genie/turn', {
         method: 'POST',
         cache: 'no-store',
         credentials: 'omit',
         redirect: 'error',
         headers: {
-          Authorization: 'Bearer ' + token,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
@@ -641,7 +647,9 @@ export function Genie({
                   {liveReceipt.status === 'CANCELLED' ? <Ban aria-hidden size={18} /> : <CheckCircle2 aria-hidden size={18} />}
                   <span>Simulation · {liveReceipt.status.replaceAll('_', ' ')}</span>
                 </h2>
-                <span className="muted-code">{liveReceipt.order_id.slice(0, 8)}</span>
+                <span className="muted-code" title={liveReceipt.order_id}>
+                  Order ref. {liveReceipt.order_id.slice(0, 8)}&hellip;
+                </span>
               </div>
               <Summary cart={liveReceipt.cart} />
               {!terminal && <p className="muted-copy">{currentTracking?.state === 'live' ? 'Live tracking connected' : currentTracking?.state === 'error' ? currentTracking.error || 'Live tracking disconnected.' : currentTracking?.state === 'reconnecting' ? 'Reconnecting to live tracking…' : 'Connecting to live tracking…'}</p>}

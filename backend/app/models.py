@@ -43,6 +43,14 @@ class User(Resource, Base):
     )
 
 
+class SessionGrant(Base):
+    __tablename__ = "customer_session_grants"
+    digest: Mapped[bytes] = mapped_column(sa.LargeBinary, primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(sa.ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    auth_version: Mapped[int]
+    expires_at: Mapped[datetime] = mapped_column(sa.DateTime(timezone=True))
+
+
 class Conversation(Base):
     __tablename__ = "genie_sessions"
     id: Mapped[UUID] = mapped_column(primary_key=True, default=uuid4)
