@@ -4,9 +4,9 @@ Genie can select `@cf/openai/gpt-oss-20b` for one bounded tool proposal per elig
 
 ## REST contract and data handling
 
-The adapter posts to `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions` with the server's bearer token. A fixed model, system instruction, allowlisted request words, coarse conversational context and sorted function declarations form the entire payload. Chat Completions supports streamed tool calls for this model. Cloudflare documents a non-streaming contract for its separate Responses endpoint. [Model card](https://developers.cloudflare.com/workers-ai/models/gpt-oss-20b/) · [Endpoint compatibility](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/) · [Tool-call streaming changes](https://developers.cloudflare.com/workers-ai/changelog/#2026-02-17)
+The adapter posts to `https://api.cloudflare.com/client/v4/accounts/{account_id}/ai/v1/chat/completions` with the server's bearer token. A fixed model, system instruction, allowlisted request words, coarse conversational context and sorted function declarations form the entire payload. The request sets `stream` to false. The published schema for a complete Chat Completions reply has one usage object with prompt, completion and total tokens all required. The schema for the streamed form describes only an event stream, and live streams reported interim counters that disagreed. Genie's own replies to the browser still stream. [Reply schema, published for another model on the same endpoint](https://developers.cloudflare.com/workers-ai/models/gemma-4-26b-a4b-it/sync-output.json) · [Streamed schema for this model](https://developers.cloudflare.com/workers-ai/models/gpt-oss-20b/streaming-output.json) · [Model card](https://developers.cloudflare.com/workers-ai/models/gpt-oss-20b/) · [Endpoint compatibility](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/) · [Tool-call streaming changes](https://developers.cloudflare.com/workers-ai/changelog/#2026-02-17)
 
-The server buffers up to 64 KiB within a 15-second deadline. It accepts one complete function at choice and tool index zero, a tool-call finish reason, valid arguments and an SSE completion marker. It keeps only fixed status categories, bounded usage counts, chunk count and the validated function name in attempt metrics. Reasoning, free-form output, provider bodies, function identifiers and credentials stay out of history. Provider redirects, environment proxies, retries, built-in tools, tool-result uploads and automatic follow-up requests are disabled.
+The server buffers up to 64 KiB within a 15-second deadline. It accepts one complete JSON reply with one choice, one function call, a tool-call finish reason, valid arguments and complete usage. It keeps only fixed status categories, validated token counts (input, output, total, cached, reasoning), reply size, duration and the validated function name in attempt metrics. Reasoning, free-form output, provider bodies, function identifiers and credentials stay out of history. Provider redirects, environment proxies, retries, built-in tools, tool-result uploads and automatic follow-up requests are disabled.
 
 Cloudflare treats inputs and outputs as customer content. Standard stateless inference is covered by its limited-retention and no-training commitments, subject to stated exceptions. Operational telemetry and abuse screening can still apply. Logging, caching, batch operations and external services have separate retention implications. The application uses the direct endpoint and filters user text, identifiers, catalog values, location, amounts and approval handles before dispatch. [Data usage](https://developers.cloudflare.com/workers-ai/platform/data-usage/) · [Cloudflare service-specific terms](https://www.cloudflare.com/service-specific-terms-developer-platform/)
 
@@ -35,6 +35,28 @@ Cloudflare's December 14, 2026 pricing lists 10,000 free neurons per account per
 | Per account, across logins | Shared pilot limits | 2/minute, 12/rolling day |
 | Lifetime pilot reservations | 24 | No production lifetime limit |
 
+### Reading metering diagnostics
+
+Each settled attempt logs one line with its outcome, HTTP status, duration, reply size,
+token counts and `estimated_neurons`. The estimate uses the published prices. Cloudflare
+documents no per-reply neuron figure, so the dashboard remains the reference. A complete
+HTTP 200 reply without valid usage counts as `invalid_metering`:
+
+| Failure | Meaning |
+| --- | --- |
+| `usage_missing`, `usage_shape`, `usage_counts` | Usage is absent, malformed or incomplete |
+| `usage_total`, `usage_zero` | The total does not add up, or a count is zero |
+| `usage_reasoning*`, `usage_cached*` | A reported breakdown is malformed or larger than its total |
+| `response_json`, `response_media`, `response_size` | The reply is not one complete JSON object within 64 KiB |
+
+`response_shape`, `finish_*` and `tool_validation` refuse the proposal with known usage, so
+they set no cooldown. Neither do `timeout` and `network`. They keep the full reservation,
+which covers the largest request at the published prices.
+
+Evaluation reports keep the two apart. Each scenario has an `inference` value of `model`,
+`mixed`, `failed` or `none`, with failure reasons. In a live run only `model` can pass.
+A failed attempt completed in local mode is reported as `inference_failed_local_fallback`.
+
 ### Reading cooldown diagnostics
 
 After settlement, the server logs a fixed reason, failure category and UTC deadline.
@@ -45,7 +67,7 @@ deadline across both modes controls admission. Previous deadlines remain in forc
 Expiry only removes that time restriction. Check rolling consumption, pilot lifetime
 and session eligibility independently. No automatic resubmission occurs.
 
-Production leaves 1,000 neurons of daily account headroom under the documented free allowance. The longer rolling window covers the UTC reset and short dispatch delay; switching to production does not reset current pilot usage, and switching back retains the pilot lifetime count. Existing conversation locking, per-owner/peer admission and three process-local turn slots remain. A 429 sets at least a one-minute cooldown with longer upstream Retry-After honored. Exhaustion before dispatch, upstream 429 and valid over-bound usage continue through the deterministic controller, with a visible local-mode message and no automatic retry or provider switch. Invalid proposals and other provider failures retain the existing interrupted-turn handling. The 9,000 cap covers this ledger only; external usage, account tier, pricing changes and upstream behavior must be reconciled before live use.
+Production leaves 1,000 neurons of daily account headroom under the documented free allowance. The longer rolling window covers the UTC reset and short dispatch delay; switching to production does not reset current pilot usage, and switching back retains the pilot lifetime count. Existing conversation locking, per-owner/peer admission and three process-local turn slots remain. A 429 sets at least a one-minute cooldown with longer upstream Retry-After honored. Exhaustion before dispatch, upstream 429 and valid over-bound usage continue through the deterministic controller, with a visible local-mode message and no automatic retry or provider switch. Invalid proposals and other provider failures also continue there. The reply says the answer comes from local mode without AI, and the attempt record keeps the failure. The 9,000 cap covers this ledger only; external usage, account tier, pricing changes and upstream behavior must be reconciled before live use.
 
 ## Before any separately authorized activation
 
@@ -54,4 +76,4 @@ Production leaves 1,000 neurons of daily account headroom under the documented f
 3. Apply the new migration only after approval, on the direct database connection, and verify the resulting trigger and privileges. Extend the restricted runtime role with SELECT, INSERT and DELETE on `cloudflare_session_consents`, for the authenticated consent service. Keep UPDATE/DELETE on ledger metadata and Gemini eligibility denied and attempt privileges unchanged. Test the non-owner runtime, transfer and revocation fences. Do not carry over old Cloudflare pilot eligibility rows as consent; fresh authenticated opt-in is required.
 4. After distinct approval for traffic, select `AI_PROVIDER=cloudflare`, `CF_QUOTA_MODE=production` for public evaluation (pilot for bounded developer testing), pin `PROVIDER_LEDGER_ID`, and explicitly enable the global switch on the one reviewed runtime. Invalid mode or review, absent consent and expired grants use deterministic local mode. Evaluators can opt in using their standard signed evaluation token; the token response, MCP schemas and tool execution do not depend on consent or provider availability. The P6/P8 live harnesses remain Gemini-specific.
 
-Local tests cover mocked transport and disposable PostgreSQL only. Hosted interoperability, actual upstream metering, model selection quality and live account eligibility require separate verification.
+Local tests cover mocked transport and disposable PostgreSQL only. The non-streaming reply has not been verified against the live service. Hosted interoperability, actual upstream metering, model selection quality and live account eligibility require separate verification.

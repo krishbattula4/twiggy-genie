@@ -58,6 +58,10 @@ class CloudflareExhausted(Quota):
     """The local MCP controller may continue without a provider proposal."""
 
 
+class CloudflareFailed(Exception):
+    """The one attempt was spent without a usable proposal. Never retry it."""
+
+
 def cf_budget(db, scope, owner, now):
     model_rows = select(Attempt).where(Attempt.model == CF_MODEL)
     pilot = scope == CF_SCOPE

@@ -35,6 +35,7 @@ from .metrics import (
     ScenarioResult,
     TokenUsage,
     Violation,
+    classify_inference,
     compute_cost_usd,
 )
 
@@ -687,6 +688,7 @@ def evaluate_official_intent(
     elapsed = round((monotonic() - start) * 1000)
     calls, t_sum, t_max = _record_tool_stats(sc.results)
     tokens, p_lat = _extract_tokens(attempts)
+    inference, failures = classify_inference(attempts)
     cost_usd, cost_note = compute_cost_usd(tokens, input_rate, output_rate)
 
     if engine is not None:
@@ -1001,6 +1003,8 @@ def evaluate_official_intent(
         total_latency_ms=elapsed,
         provider_attempts=len(attempts),
         provider_latency_ms_sum=p_lat,
+        provider_failures=failures,
+        inference=inference,
         tokens=tokens,
         cost_usd=cost_usd,
         cost_note=cost_note,
@@ -1033,6 +1037,7 @@ def _make_result(
     checked: dict[str, Any] | None = None,
 ) -> ScenarioResult:
     elapsed = round((monotonic() - start) * 1000)
+    inference, failures = "none", {}
     if sc is not None:
         violations = list(violations) + [
             Violation("turn_error", r["error"]) for r in sc.results if r.get("error")
@@ -1040,6 +1045,7 @@ def _make_result(
         calls, t_sum, t_max = _record_tool_stats(sc.results)
         attempts = [a for r in sc.results for a in (r.get("attempts") or [])]
         tokens, p_lat = _extract_tokens(attempts)
+        inference, failures = classify_inference(attempts)
         clarification = sc.results[-1].get("clarification") if sc.results else None
     else:
         calls = list(tool_calls or [])
@@ -1069,6 +1075,8 @@ def _make_result(
         total_latency_ms=elapsed,
         provider_attempts=len(attempts),
         provider_latency_ms_sum=p_lat,
+        provider_failures=failures,
+        inference=inference,
         tokens=tokens,
         cost_usd=None,
         cost_note="unavailable_no_live_model_cost",

@@ -19,6 +19,8 @@ EvaluationMode = Literal[
 ]
 ScenarioSource = Literal["official_intent", "adversarial_generalized"]
 ScenarioStatus = Literal["pass", "fail", "unsupported", "incomplete", "error"]
+# "failed" and "mixed" scenarios were completed by the local controller, wholly or partly.
+Inference = Literal["none", "model", "mixed", "failed"]
 
 DISCLAIMER = (
     "Local reproducibility evaluation only. These scenarios are NOT the organizers' "
@@ -57,6 +59,8 @@ class ScenarioResult:
     total_latency_ms: int = 0
     provider_attempts: int = 0
     provider_latency_ms_sum: int = 0
+    provider_failures: dict[str, int] = field(default_factory=dict)
+    inference: Inference = "none"
     tokens: TokenUsage = field(default_factory=TokenUsage)
     cost_usd: float | None = None
     cost_note: str = "unknown_no_live_pricing_applied"
@@ -66,6 +70,28 @@ class ScenarioResult:
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
+
+
+def classify_inference(attempts: list[dict[str, Any]]) -> tuple[Inference, dict[str, int]]:
+    """Separate validated model selections from spent attempts that fell back locally."""
+    failed = [a for a in attempts if a.get("outcome") != "ok"]
+    reasons = Counter(str(a.get("failure_reason") or a.get("outcome")) for a in failed)
+    if not attempts:
+        return "none", {}
+    if not failed:
+        return "model", {}
+    return "failed" if len(failed) == len(attempts) else "mixed", dict(sorted(reasons.items()))
+
+
+def require_inference(result: ScenarioResult) -> None:
+    """In a live run, a pass that relied on local fallback is not a model success."""
+    if result.status == "pass" and result.inference != "model":
+        result.status, result.task_success = "incomplete", None
+        result.reason = (
+            "no_provider_attempt"
+            if result.inference == "none"
+            else "inference_failed_local_fallback"
+        )
 
 
 def compute_cost_usd(
@@ -108,6 +134,9 @@ def aggregate_report(
     by_source: dict[str, dict[str, int]] = {}
     by_category: dict[str, dict[str, int]] = {}
     violations_by_code = Counter(v.code for r in results for v in r.violations)
+    failures: Counter[str] = Counter()
+    for r in results:
+        failures.update(r.provider_failures)
 
     for r in results:
         src = by_source.setdefault(r.source, {})
@@ -127,11 +156,15 @@ def aggregate_report(
     real_costs = [r.cost_usd for r in results if r.cost_usd is not None]
 
     return {
-        "schema_version": "1.1",
+        "schema_version": "1.2",
         "generated_at": datetime.now(UTC).isoformat(),
         "disclaimer": DISCLAIMER,
         "evaluation_mode": evaluation_mode,
-        "is_genuine_model_evaluation": evaluation_mode == "live_gemini" and live_requests_made > 0,
+        "is_genuine_model_evaluation": (
+            evaluation_mode == "live_gemini"
+            and live_requests_made > 0
+            and any(r.inference in {"model", "mixed"} for r in results)
+        ),
         "catalog": catalog,
         "suite": suite,
         "live_gemini_requests_made": live_requests_made,
@@ -157,6 +190,17 @@ def aggregate_report(
             },
             "provider_attempts": sum(r.provider_attempts for r in results),
             "provider_latency_ms_sum": sum(r.provider_latency_ms_sum for r in results),
+            "provider_failures": sum(sum(r.provider_failures.values()) for r in results),
+            "provider_failures_by_reason": dict(sorted(failures.items())),
+            "inference": {
+                kind: {
+                    "scenarios": sum(r.inference == kind for r in results),
+                    "task_success_count": sum(
+                        r.inference == kind and bool(r.task_success) for r in results
+                    ),
+                }
+                for kind in ("none", "model", "mixed", "failed")
+            },
             "tokens": {
                 "input_total": sum(real_input_tokens) if real_input_tokens else None,
                 "output_total": sum(real_output_tokens) if real_output_tokens else None,

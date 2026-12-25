@@ -677,3 +677,12 @@ Known limitations:
 - "Usual" considers the 20 newest orders. Memory turns off after a refresh or sign-out.
 - An order of more than ten different dishes is repeated from Orders, not chat.
 - Not tested on the live site, which had both gaps when this was written.
+
+## P13-B.2 complete provider replies, 2026-12-25
+
+- The Cloudflare request no longer streams. One complete reply must carry consistent prompt, completion and total counts, or the proposal is refused and the reservation kept. Genie's own replies still stream.
+- A failed attempt is never resent. The customer gets a local-mode answer that says it was made without AI.
+- Evaluation reports separate `model`, `mixed`, `failed` and `none`. A live scenario that relied on local fallback cannot pass.
+- Attempt records and logs hold numbers, fixed labels and the allowlisted tool name only.
+- 205 affected provider, ledger, controller and evaluation tests passed locally. The eight MCP tools are unchanged.
+- The complete reply has not been verified against the live service.

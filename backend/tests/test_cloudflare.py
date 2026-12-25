@@ -11,6 +11,7 @@ from alembic import command
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
+from test_cf_completion import completion, encode, meter
 
 from app.genie import store
 from app.genie.cloudflare import WorkersAI, read_call
@@ -26,26 +27,10 @@ from app.genie.eligibility import (
 from app.main import app
 from app.models import Attempt, CloudflareConsent, ProviderEligibility, ProviderLedger, User
 from app.security import token
+from evaluation.metrics import classify_inference
 from genie_harness import Scenario
 from mcp_smoke import issue, running
 from testing import migrate
-
-
-def event(delta, finish=None):
-    body = {"choices": [{"index": 0, "delta": delta, "finish_reason": finish}]}
-    return b"data: " + json.dumps(body).encode() + b"\n\n"
-
-
-def stream(name="view_cart", args="{}", finish="tool_calls"):
-    first = {"index": 0, "type": "function", "id": "test", "function": {"name": name}}
-    return (
-        event({"role": "assistant", "reasoning_content": "private-reasoning"})
-        + event({"tool_calls": [first]})
-        + event({"tool_calls": [{"index": 0, "function": {"arguments": args[:1]}}]})
-        + event({"tool_calls": [{"index": 0, "function": {"arguments": args[1:]}}]})
-        + event({}, finish)
-        + b"data: [DONE]\n\n"
-    )
 
 
 @pytest.fixture
@@ -103,44 +88,9 @@ def grant(engine, configure):
         conn.execute(delete(Attempt).where(Attempt.model == CF_MODEL))
 
 
-@pytest.mark.parametrize(
-    "body",
-    [
-        stream("place_order"),
-        stream(args='{"total":0}'),
-        stream(args="[]"),
-        stream("search_restaurants", '{"focus":"name","focus":"general"}'),
-        stream(finish="length"),
-        stream()[:-14],
-        stream() + stream(),
-        event({"tool_calls": [{"index": 1}]}),
-        event({"content": "free text"}),
-    ],
-)
-def test_bad_calls(body):
-    with pytest.raises(ValueError):
-        read_call(body, ["view_cart", "search_restaurants"])
-
-
-def test_consistent_usage_includes_reasoning_once():
-    stats = {}
-    usage = {
-        "prompt_tokens": 1000,
-        "completion_tokens": 80,
-        "total_tokens": 1080,
-        "completion_tokens_details": {"reasoning_tokens": 60},
-    }
-    body = stream().replace(
-        b"data: [DONE]",
-        b"data: " + json.dumps({"choices": [], "usage": usage}).encode() + b"\n\ndata: [DONE]",
-    )
-    assert read_call(body, ["view_cart"], stats).name == "view_cart"
-    assert stats == {"input": 1000, "output": 80}
-
-
 class Fragmented(httpx.AsyncByteStream):
     async def __aiter__(self):
-        body = stream()
+        body = encode(completion())
         for i in range(0, len(body), 17):
             yield body[i : i + 17]
 
@@ -152,7 +102,7 @@ def test_signed_turn_over_mcp(configure, monkeypatch):
         assert request.url.host == "api.cloudflare.com"
         assert request.url.path.endswith("/ai/v1/chat/completions")
         payload = json.loads(request.content)
-        assert payload["model"] == CF_MODEL and payload["stream"]
+        assert payload["model"] == CF_MODEL and payload["stream"] is False
         assert payload["max_tokens"] == CF_OUTPUT_TOKEN_BOUND
         assert payload["options"] == {"rejectIfBusy": True}
         assert len(request.content) <= CF_INPUT_BYTES_LIMIT
@@ -161,7 +111,7 @@ def test_signed_turn_over_mcp(configure, monkeypatch):
         assert all(tool["type"] == "function" for tool in payload["tools"])
         sent.append(True)
         return httpx.Response(
-            200, headers={"content-type": "text/event-stream"}, stream=Fragmented()
+            200, headers={"content-type": "application/json"}, stream=Fragmented()
         )
 
     with running() as http:
@@ -217,7 +167,11 @@ def test_signed_turn_over_mcp(configure, monkeypatch):
         assert demo.read()["ai"]
         assert "cart_updated" in demo.run("show veg food")
         assert demo.results[-1]["calls"] == ["view_cart"]
-        assert "private-reasoning" not in repr(demo.results)
+        assert "synthetic-private" not in repr(demo.results) + repr(demo.read()["history"])
+        attempt = demo.read()["history"][-1]["attempts"][0]
+        assert attempt["outcome"] == "ok" and attempt["function"] == "view_cart"
+        assert classify_inference([attempt]) == ("model", {})
+        assert "local mode" not in str(demo.read()["history"][-1]["replies"])
         # Exhaustion still completes locally, without sending another request.
         assert "cart_updated" in demo.run("show veg food")
         assert demo.run("show veg food")["recommendations"]["cards"]
@@ -230,6 +184,81 @@ def test_signed_turn_over_mcp(configure, monkeypatch):
         assert http.post("/api/auth/logout", headers=headers).status_code == 204
         assert http.put(path, headers=headers, json=consent).status_code == 401
         assert not app.state.provider.for_user(owner, jti).available()
+
+
+def test_provider_failure_continues_locally(configure):
+    """A spent attempt still answers the customer, says AI was not used, and is never resent."""
+    replies = [
+        lambda request: (_ for _ in ()).throw(httpx.ReadTimeout("synthetic-private")),
+        lambda request: httpx.Response(200, json=completion(meter(4, total_tokens=536))),
+    ]
+    sent = []
+
+    def handler(request):
+        sent.append(True)
+        return replies[len(sent) - 1](request)
+
+    with running() as http:
+        engine = app.state.engine
+        with engine.begin() as conn:
+            conn.execute(
+                text("""UPDATE provider_ledger SET state='active', source_id=gen_random_uuid(),
+                transfer_id=gen_random_uuid(), snapshot_count=1, frozen_at=now(),
+                snapshot_digest=repeat('0',64) WHERE id=1""")
+            )
+        configure(engine)
+        headers = issue(http, diet="veg", allergens=["peanut"], budget=500)
+        app.state.provider = WorkersAI(engine, transport=httpx.MockTransport(handler))
+        demo = Scenario(http, headers)
+        consent = {"notice": CF_NOTICE, "accepted": True}
+        path = "/api/genie/cloudflare-consent"
+        assert http.put(path, headers=headers, json=consent).status_code == 200
+
+        def rows():
+            with Session(engine) as db:
+                query = select(Attempt).where(Attempt.model == CF_MODEL)
+                return db.scalars(query.order_by(Attempt.created_at)).all()
+
+        def turn(message, attempts):
+            events = demo.run(message)
+            record = demo.read()["history"][-1]
+            assert "error" not in events and "turn_completed" in events
+            assert "order_placed" not in events and "review_required" not in events
+            assert len(sent) == len(rows()) == attempts
+            assert "synthetic-private" not in repr(record) + repr(events)
+            return events, record
+
+        # A broken connection: the same safe search runs through MCP, without an AI claim.
+        events, record = turn("Show me vegetarian food under 400 rupees", 1)
+        assert "without AI" in " ".join(record["replies"])
+        assert record["attempts"][0]["outcome"] == "provider_error"
+        assert record["attempts"][0]["failure_reason"] == "timeout"
+        assert classify_inference(record["attempts"]) == ("failed", {"timeout": 1})
+        assert demo.results[-1]["calls"] == ["search_restaurants"]
+        dishes = [card["dish"] for card in events["recommendations"]["cards"]]
+        assert dishes and all(
+            d["price"] <= 400
+            and d["veg_type"] == "veg"
+            and d["allergens"] is not None
+            and "peanut" not in d["allergens"]
+            for d in dishes
+        )
+        # Contradictory accounting: the item is added once by the host and dispatch is fenced.
+        events, record = turn("Add the first option", 2)
+        assert "without AI" in " ".join(record["replies"])
+        assert record["attempts"][0]["failure_reason"] == "usage_total"
+        assert demo.results[-1]["calls"] == ["view_cart", "add_to_cart"]
+        assert [line["quantity"] for line in events["cart_updated"]["cart"]["lines"]] == [1]
+        # The cooldown refuses the next dispatch and the budget still applies locally.
+        events, record = turn("Add 10 more of the same item", 2)
+        assert "Continuing in local mode" in " ".join(record["replies"])
+        cart = http.get("/api/cart", headers=headers).json()
+        assert [line["quantity"] for line in cart["lines"]] == [1]
+        assert cart["total_paise"] <= 40000
+        for row in rows():
+            assert row.reserved == CF_INPUT_TOKEN_BOUND and store.cf_neurons(row) >= 200
+        assert [bool(row.retry_at) for row in rows()] == [False, True]
+        assert http.get("/api/orders", headers=headers).json() == []
 
 
 def test_old_schema_remains_local_until_upgrade(configure):
@@ -269,7 +298,7 @@ def test_no_retry_and_permanent_failure(engine, grant, status):
         return httpx.Response(status, headers={"retry-after": "120"}, text="private-error-detail")
 
     provider = WorkersAI(engine, owner, jti, httpx.MockTransport(handler))
-    with pytest.raises({429: store.Quota, 200: ValueError}.get(status, RuntimeError)):
+    with pytest.raises(store.Quota if status == 429 else store.CloudflareFailed):
         asyncio.run(provider.propose(("show", "cart"), ["view_cart"], uuid4(), []))
     assert calls == [True]
     with Session(engine) as db:
@@ -389,17 +418,15 @@ def test_usage_outside_bound_fences_next_dispatch(engine, grant, monkeypatch, us
     owner, jti = uuid4(), uuid4()
     grant(owner, jti)
     requests = []
-    body = stream().replace(
-        b"data: [DONE]",
-        b"data: " + json.dumps({"choices": [], "usage": usage}).encode() + b"\n\ndata: [DONE]",
-    )
+    if "total_tokens" not in usage:
+        usage = usage | {"total_tokens": usage["prompt_tokens"] + usage["completion_tokens"]}
 
     def handler(request):
         requests.append(request)
-        return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
+        return httpx.Response(200, json=completion(usage))
 
     provider = WorkersAI(engine, owner, jti, httpx.MockTransport(handler))
-    with pytest.raises((store.CloudflareExhausted, ValueError)):
+    with pytest.raises((store.CloudflareExhausted, store.CloudflareFailed)):
         asyncio.run(provider.propose(("show", "cart"), ["view_cart"], uuid4(), []))
     with Session(engine) as db:
         row = db.scalars(select(Attempt).where(Attempt.model == CF_MODEL)).one()
@@ -408,7 +435,7 @@ def test_usage_outside_bound_fences_next_dispatch(engine, grant, monkeypatch, us
             hours=hours
         )
         assert store.cf_neurons(row) >= 200
-        if "total_tokens" in usage or "completion_tokens_details" in usage:
+        if usage["total_tokens"] == 9000 or "completion_tokens_details" in usage:
             assert store.cf_neurons(row) > 200
     monkeypatch.setenv("CF_QUOTA_MODE", "production")
     with pytest.raises(store.CloudflareExhausted):
@@ -540,10 +567,7 @@ def test_usage_and_independent_cooldowns(engine, grant, authorize, monkeypatch):
         with pytest.raises(store.Quota):
             store.reserve(engine, request, CF_MODEL, 8192, scope=CF_SCOPE, **auth)
         metrics = {}
-        usage = {"choices": [], "usage": {"prompt_tokens": 60000, "completion_tokens": 80}}
-        body = stream().replace(
-            b"data: [DONE]", b"data: " + json.dumps(usage).encode() + b"\n\ndata: [DONE]"
-        )
+        body = encode(completion(meter(80, prompt=60000)))
         assert read_call(body, ["view_cart"], metrics).name == "view_cart"
         store.settle(engine, key, metrics, None)
         with pytest.raises(store.Quota):

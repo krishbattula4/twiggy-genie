@@ -165,3 +165,11 @@ provider traffic and deployment remain separate decisions.
 - Extra words such as "without peanuts" are never ignored. Genie says it can only repeat the order as it was.
 - "Usual" means the most repeated basket. A tie is asked, not guessed.
 - Reordering never previews or places.
+
+## P13-B.2 complete replies from Cloudflare, 2026-12-25
+
+- A live request reached the model but was refused, because the stream reported two different prompt counts. The largest interim count was 429 input and 4 output tokens. The dashboard charged 10.72 neurons, which matches 429 input and 107 output tokens at the published prices.
+- The interim counters were therefore not final totals. Taking the last or the largest would have been a guess, so the usage check was kept and the request no longer streams.
+- The complete reply must have consistent prompt, completion and total counts. Missing, zero or conflicting counts refuse the proposal and keep the reservation. This is stricter than before, when missing usage was accepted.
+- Genie's replies, tool traces, cart and order tracking still stream to the browser.
+- A failed attempt now continues in local mode and says so, instead of ending with an error. It is never sent again.

@@ -18,7 +18,8 @@ PLACING calls the MCP placement tool. Above ₹2,000 its challenge moves the tur
 
 The local P11-C.2 build also supports server selection of Cloudflare Workers AI.
 It uses the same controller, authenticated session opt-in and shared pilot/production
-quota accounting, with deterministic continuation at Cloudflare exhaustion. See the
+quota accounting, with deterministic continuation when Cloudflare is exhausted or its one attempt
+fails. That reply says it was made without AI. See the
 [Workers AI contract, migration and activation requirements](p11-c-workers-ai.md).
 
 P11-A supersedes the activation instructions below: see [hosted readiness](p11-a-readiness.md).

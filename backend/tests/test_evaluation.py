@@ -8,7 +8,13 @@ from __future__ import annotations
 import pytest
 
 from app.config import ROOT
-from evaluation.metrics import TokenUsage, aggregate_report, compute_cost_usd
+from evaluation.metrics import (
+    TokenUsage,
+    aggregate_report,
+    classify_inference,
+    compute_cost_usd,
+    require_inference,
+)
 from evaluation.runner import _validate_live_opt_in, run_evaluation
 from evaluation.scenarios import build_adversarial_cases, load_official_intents
 
@@ -69,6 +75,52 @@ def test_official_intents_checksum_and_count():
     intents = load_official_intents()
     assert len(intents) == 40
     assert len({i["id"] for i in intents}) == 40
+
+
+def test_failed_inference_is_never_a_model_success():
+    from evaluation.metrics import ScenarioResult
+
+    ok = {"outcome": "ok"}
+    bad = {"outcome": "invalid_proposal", "failure_reason": "usage_total"}
+    down = {"outcome": "provider_error"}
+    expected = {
+        "none": ([], {}, "no_provider_attempt"),
+        "model": ([ok, ok], {}, "ok"),
+        "mixed": ([ok, bad], {"usage_total": 1}, "inference_failed_local_fallback"),
+        "failed": (
+            [bad, down],
+            {"provider_error": 1, "usage_total": 1},
+            "inference_failed_local_fallback",
+        ),
+    }
+    rows = []
+    for kind, (attempts, failures, reason) in expected.items():
+        assert classify_inference(attempts) == (kind, failures)
+        row = ScenarioResult(
+            kind, "official_intent", "c", "live_gemini", "pass", True, "ok",
+            provider_attempts=len(attempts), provider_failures=failures, inference=kind,
+        )
+        require_inference(row)
+        assert row.reason == reason
+        assert (row.status, row.task_success) == (
+            ("pass", True) if kind == "model" else ("incomplete", None)
+        )
+        rows.append(row)
+
+    def report(results):
+        return aggregate_report(
+            results, evaluation_mode="live_gemini", catalog="x", suite="all", live_requests_made=6
+        )
+
+    summary = report(rows)["summary"]
+    assert summary["provider_attempts"] == 6 and summary["provider_failures"] == 3
+    assert summary["provider_failures_by_reason"] == {"provider_error": 1, "usage_total": 2}
+    assert summary["inference"]["model"] == {"scenarios": 1, "task_success_count": 1}
+    assert summary["inference"]["failed"] == {"scenarios": 1, "task_success_count": 0}
+    assert summary["task_success_count"] == 1
+    assert report(rows)["is_genuine_model_evaluation"] is True
+    # Spent requests alone do not make a model evaluation.
+    assert report([rows[0], rows[3]])["is_genuine_model_evaluation"] is False
 
 
 def test_aggregate_report_distinguishes_statuses_and_modes():

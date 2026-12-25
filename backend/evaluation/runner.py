@@ -26,7 +26,7 @@ from app.main import app
 from app.models import Attempt
 from mcp_smoke import running
 
-from .metrics import EvaluationMode, ScenarioResult, aggregate_report
+from .metrics import EvaluationMode, ScenarioResult, aggregate_report, require_inference
 from .observation import ToolObservation
 from .scenarios import (
     _all_descriptions,
@@ -205,11 +205,9 @@ def run_evaluation(
                             )
                         )
                         observation.apply(results[-1])
+                        if mode == "live_gemini":
+                            require_inference(results[-1])
                         if mode == "live_gemini" and results[-1].provider_attempts == 0:
-                            if results[-1].status == "pass":
-                                results[-1].status = "incomplete"
-                                results[-1].task_success = None
-                                results[-1].reason = "no_provider_attempt"
                             notes.append("Stopped live evaluation without a provider attempt.")
                             break
                         if mode == "live_gemini" and (

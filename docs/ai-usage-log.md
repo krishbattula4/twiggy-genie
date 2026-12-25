@@ -299,3 +299,7 @@ the first order lookup used the system clock instead of the commerce clock, whic
 and was moved into the shared commerce context. An older test expected "track my order" to ask for an ID when there were no
 orders. That was the reported defect, so the expectation changed. Four mistakes were in the new tests themselves. No commit,
 deployment, migration, provider call or production write.
+
+P13-B.2: Claude Code compared the refused usage counts with the published Cloudflare and OpenAI contracts, replaced the
+streamed provider request with a complete one and separated failed inference from local fallback in the evaluation
+metrics. All tests used fake transports. The owner approved publication.

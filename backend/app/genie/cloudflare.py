@@ -6,6 +6,7 @@ import logging
 import os
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from time import monotonic
 from uuid import UUID
 
 import anyio
@@ -26,6 +27,10 @@ from .eligibility import (
 from .provider import PROMPT, Proposal, declarations, provider_input, retry_at, validate
 
 logger = logging.getLogger("uvicorn.error")
+MAX_REPLY_BYTES = 65536
+METERS = ("status", "ms", "bytes", "input", "output", "total", "cached", "reasoning")
+# Documented finish reasons other than the accepted one. Anything else is recorded as unknown.
+FINISHES = frozenset({"stop", "length", "content_filter", "function_call"})
 
 
 def cooldown(stats, provider_deadline, now):
@@ -62,135 +67,103 @@ def invalid_usage(stats, reason):
 
 
 def record_usage(usage, stats):
-    """Merge cumulative snapshots for a single choice without refunding prior usage."""
+    """Require one complete, consistent total. Any conflict keeps the highest charge."""
 
     def valid(value, ceiling=131072):
         return type(value) is int and 0 <= value <= ceiling
 
-    if not isinstance(usage, dict):
+    if usage is None:
+        invalid_usage(stats, "usage_missing")
+    if type(usage) is not dict:
         invalid_usage(stats, "usage_shape")
     prompt, completion = usage.get("prompt_tokens"), usage.get("completion_tokens")
-    previous_input, previous_output = stats.get("input"), stats.get("output", 0)
-    if valid(prompt):
-        stats["input"] = max(previous_input or 0, prompt)
-    if valid(completion):
-        stats["output"] = max(previous_output, completion)
     total = usage.get("total_tokens")
+    if valid(prompt):
+        stats["input"] = prompt
+    if valid(completion):
+        stats["output"] = completion
+    if valid(total, 262144):
+        stats["total"] = total
     if not valid(prompt) or not valid(completion):
-        if valid(total, 262144):
-            stats["output"] = max(stats.get("output", 0), total)
+        stats["output"] = max(stats.get("output", 0), stats.get("total", 0))
         invalid_usage(stats, "usage_counts")
 
     failure = None
-    if "total_tokens" in usage and (not valid(total, 262144) or total != prompt + completion):
-        if valid(total, 262144):
-            stats["output"] = max(stats["output"], total - prompt)
+    if stats.get("total") != prompt + completion:
+        # Charge any unclassified tokens at the more expensive output rate.
+        stats["output"] = max(completion, stats.get("total", 0) - prompt)
         failure = "usage_total"
+    elif not prompt or not completion:
+        failure = "usage_zero"
 
-    details = usage.get("completion_tokens_details")
-    if details is not None:
-        reasoning = details.get("reasoning_tokens", 0) if isinstance(details, dict) else None
-        if not valid(reasoning):
-            failure = "usage_reasoning"
-        elif reasoning > completion:
-            # Ambiguous breakdown: retain both at output rates and fence dispatch.
-            stats["output"] = max(stats["output"], completion + reasoning)
-            failure = "usage_reasoning_excess"
+    # The breakdowns are optional, but a reported one must fit inside its total.
+    for group, field, label, whole in (
+        ("prompt_tokens_details", "cached_tokens", "cached", prompt),
+        ("completion_tokens_details", "reasoning_tokens", "reasoning", completion),
+    ):
+        details = usage.get(group)
+        if details is None:
+            continue
+        part = details.get(field) if type(details) is dict else False
+        if part is None:
+            continue
+        if not valid(part):
+            failure = f"usage_{label}"
+            continue
+        stats[label] = part
+        if part > whole:
+            failure = f"usage_{label}_excess"
+            if label == "reasoning":
+                # Ambiguous breakdown: retain both at output rates.
+                stats["output"] = max(stats["output"], completion + part)
     if failure:
         invalid_usage(stats, failure)
-    if previous_input is not None and previous_input != prompt:
-        invalid_usage(stats, "usage_prompt_changed")
-    if completion < previous_output:
-        invalid_usage(stats, "usage_regression")
 
 
 def read_call(body, names, stats=None):
-    """Process complete SSE records. Never forward provider text or reasoning."""
-    usage_stats = stats if stats is not None else {}
+    """Read one complete Chat Completions object. Never forward provider text or reasoning."""
+    stats = stats if stats is not None else {}
     try:
-        return parse_stream(body, names, usage_stats)
+        try:
+            reply = json.loads(body.decode("utf-8"), object_pairs_hook=unique_keys)
+        except (ValueError, RecursionError):
+            reply = None
+        if type(reply) is not dict:
+            invalid_usage(stats, "response_json")
+        # Settle the accounting first, so a bad proposal still records what it cost.
+        record_usage(reply.get("usage"), stats)
+        return read_proposal(reply, names, stats)
     except (ValueError, AttributeError, TypeError, IndexError, KeyError, RecursionError):
-        usage_stats.setdefault("failure_reason", "stream_format")
         raise ValueError("invalid_proposal") from None
 
 
-def parse_stream(body, names, usage_stats):
-    raw = body.decode("utf-8").replace("\r\n", "\n")
-    records = raw.split("\n\n")
-    if records.pop().strip():
+def read_proposal(reply, names, stats):
+    stats["failure_reason"] = "response_shape"
+    if reply.get("error") is not None or len(reply["choices"]) != 1:
         raise ValueError
-    name = call_id = ""
-    arguments = []
-    finished = done = trailer = False
-    reasoning_seen = 0
-    for record in records:
-        lines = record.splitlines()
-        data = "\n".join(line[5:].lstrip(" ") for line in lines if line.startswith("data:"))
-        if not data:
-            continue
-        if done:
-            raise ValueError
-        if data == "[DONE]":
-            if not finished:
-                usage_stats["failure_reason"] = "missing_finish"
-                raise ValueError
-            done = True
-            continue
-        chunk = json.loads(data, object_pairs_hook=unique_keys)
-        if "error" in chunk:
-            usage_stats["failure_reason"] = "stream_error"
-            raise ValueError
-        if (usage := chunk.get("usage")) is not None:
-            record_usage(usage, usage_stats)
-            details = usage.get("completion_tokens_details")
-            if details and "reasoning_tokens" in details:
-                if details["reasoning_tokens"] < reasoning_seen:
-                    invalid_usage(usage_stats, "usage_reasoning_regression")
-                reasoning_seen = details["reasoning_tokens"]
-            if finished and chunk["choices"] == [] and not trailer:
-                trailer = True
-                continue
-        if finished or len(chunk["choices"]) != 1:
-            raise ValueError
-        choice = chunk["choices"][0]
-        delta = choice["delta"]
-        if type(choice["index"]) is not int or choice["index"] != 0:
-            raise ValueError
-        if delta.get("role", "assistant") != "assistant" or "function_call" in delta:
-            raise ValueError
-        calls = delta.get("tool_calls") or []
-        if len(calls) > 1 or delta.get("content") or delta.get("refusal"):
-            raise ValueError
-        if calls:
-            call = calls[0]
-            if type(call["index"]) is not int or call["index"] != 0:
-                raise ValueError
-            if call.get("type", "function") != "function":
-                raise ValueError
-            if call.get("id"):
-                if call_id or type(call["id"]) is not str:
-                    raise ValueError
-                call_id = call["id"]
-            function = call["function"]
-            if function.get("name"):
-                if name or function["name"] not in names:
-                    raise ValueError
-                name = function["name"]
-            arguments.append(function.get("arguments", ""))
-        if choice.get("finish_reason") is not None:
-            if choice["finish_reason"] != "tool_calls":
-                usage_stats["failure_reason"] = "finish_reason"
-                raise ValueError
-            finished = True
-    if not done:
-        usage_stats["failure_reason"] = "missing_done"
+    choice = reply["choices"][0]
+    message = choice["message"]
+    if type(choice["index"]) is not int or choice["index"] != 0 or message["role"] != "assistant":
         raise ValueError
-    usage_stats["failure_reason"] = "tool_validation"
-    if not call_id or not name:
+    finish = choice["finish_reason"]
+    if finish != "tool_calls":
+        stats["failure_reason"] = f"finish_{finish}" if finish in FINISHES else "finish_reason"
         raise ValueError
-    args = json.loads("".join(arguments), object_pairs_hook=unique_keys)
-    proposal = validate(Proposal(name, args), names)
-    usage_stats.pop("failure_reason", None)
+    stats["failure_reason"] = "tool_validation"
+    if message.get("content") or message.get("refusal") or message.get("function_call"):
+        raise ValueError
+    calls = message["tool_calls"]
+    if type(calls) is not list or len(calls) != 1:
+        raise ValueError
+    call = calls[0]
+    if call["type"] != "function" or type(call["id"]) is not str or not call["id"]:
+        raise ValueError
+    function = call["function"]
+    if type(function["name"]) is not str or type(function["arguments"]) is not str:
+        raise ValueError
+    args = json.loads(function["arguments"], object_pairs_hook=unique_keys)
+    proposal = validate(Proposal(function["name"], args), names)
+    del stats["failure_reason"]
     return proposal
 
 
@@ -234,8 +207,8 @@ class WorkersAI:
                 {"role": "user", "content": grammar},
             ],
             "tools": functions,
-            "stream": True,
-            "stream_options": {"include_usage": True},
+            # The published contract gives one final usage object only without streaming.
+            "stream": False,
             "max_tokens": CF_OUTPUT_TOKEN_BOUND,
             "options": {"rejectIfBusy": True},
         }
@@ -266,9 +239,10 @@ class WorkersAI:
         except (KeyError, ValueError, SQLAlchemyError):
             raise store.LocalOnly from None
 
-        stats = {"model": CF_MODEL, "outcome": "interrupted", "status": None, "chunks": 0}
+        stats = {"model": CF_MODEL, "outcome": "interrupted", "status": None, "bytes": 0}
         metrics.append(stats)
         retry = None
+        started = monotonic()
         try:
             async with (
                 asyncio.timeout(15),
@@ -283,19 +257,19 @@ class WorkersAI:
                     stats["outcome"] = "provider_error"
                     if response.status_code == 429:
                         raise store.CloudflareExhausted
-                    raise RuntimeError("provider_error")
-                media = response.headers.get("content-type", "").split(";")[0].strip().lower()
-                if (
-                    media != "text/event-stream"
-                    or response.headers.get("content-encoding", "identity").lower() != "identity"
-                ):
-                    raise ValueError
+                    raise store.CloudflareFailed
                 body = bytearray()
                 async for part in response.aiter_bytes():
-                    if len(body) + len(part) > 65536:
-                        raise ValueError
+                    stats["bytes"] += len(part)
+                    if stats["bytes"] > MAX_REPLY_BYTES:
+                        invalid_usage(stats, "response_size")
                     body.extend(part)
-                    stats["chunks"] += 1
+                media = response.headers.get("content-type", "").split(";")[0].strip().lower()
+                if (
+                    media != "application/json"
+                    or response.headers.get("content-encoding", "identity").lower() != "identity"
+                ):
+                    invalid_usage(stats, "response_media")
                 proposal = read_call(body, names, stats)
                 if exceeds_bound(stats):
                     stats["failure_reason"] = "token_bound"
@@ -306,14 +280,29 @@ class WorkersAI:
         except (ValueError, AttributeError, TypeError, IndexError, KeyError, RecursionError):
             stats.setdefault("failure_reason", "response_format")
             stats["outcome"] = "invalid_proposal"
-            raise ValueError("invalid_proposal") from None
-        except (httpx.HTTPError, TimeoutError):
+            raise store.CloudflareFailed from None
+        except (httpx.HTTPError, TimeoutError) as error:
+            stats["failure_reason"] = (
+                "timeout"
+                if isinstance(error, (TimeoutError, httpx.TimeoutException))
+                else "network"
+            )
             stats["outcome"] = "provider_error"
-            raise RuntimeError("provider_error") from None
+            raise store.CloudflareFailed from None
         finally:
+            stats["ms"] = round((monotonic() - started) * 1000)
             retry = cooldown(stats, retry, datetime.now(UTC))
             with anyio.CancelScope(shield=True):
                 await asyncio.to_thread(store.settle, self.engine, ticket, stats, retry)
+            # Numbers and fixed labels only. Neurons are our estimate from published prices.
+            logger.info(
+                "Cloudflare metering outcome=%s %s estimated_neurons=%s",
+                stats["outcome"],
+                " ".join(f"{key}={stats.get(key)}" for key in METERS),
+                store.neurons(stats["input"], stats["output"])
+                if {"input", "output"} <= stats.keys()
+                else None,
+            )
             if retry:
                 logger.warning(
                     "Cloudflare dispatch suspended reason=%s failure=%s retry_at_utc=%s",

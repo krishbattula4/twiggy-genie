@@ -225,6 +225,15 @@ class Controller:
                     "assistant_delta", text="Cloudflare limit reached. Continuing in local mode."
                 )
                 proposal = None
+            except store.CloudflareFailed:
+                # The parsed operation continues through the same host checks as local mode.
+                await self.say(
+                    "Cloudflare AI couldn't help with this message, so this answer comes from "
+                    "local mode, without AI. You don't need to send it again.",
+                    "Cloudflare AI is message mein madad nahi kar paya, isliye yeh jawab local "
+                    "mode se hai, bina AI ke. Dobara bhejne ki zaroorat nahi hai.",
+                )
+                proposal = None
             except store.LocalOnly:
                 # No provider attempt was made; retain the parsed deterministic operation.
                 proposal = None
