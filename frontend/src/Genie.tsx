@@ -415,6 +415,8 @@ export function Genie({
     stop.current = controller
     const id = crypto.randomUUID()
     follow.current = true
+    // A press on a chat button just before sending is not the reader scrolling away.
+    touchedAt.current = -Infinity
     anchorTurn.current = id
     setUnseen(false)
     setPending({ id, text })

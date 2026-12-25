@@ -271,8 +271,14 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   await enable.click()
   await expect(enable).toHaveCount(0)
   await expect(page.getByLabel('Message Genie')).toHaveValue('reorder my last order')
-  await button(chat, 'Send').click()
+  // Sending straight after a press inside the chat must still bring the new reply into view.
+  await button(chat, 'Send').evaluate((node: HTMLElement) => {
+    document.querySelector('.conversation')!.dispatchEvent(new PointerEvent('pointerdown'))
+    node.click()
+  })
   await expect(reply).toContainText('Added 1 × Garden from Demo % Kitchen')
+  await expect.poll(() => chat.locator('.chat-turn').last().evaluate(node =>
+    Math.abs(node.getBoundingClientRect().top - document.querySelector('.conversation')!.getBoundingClientRect().top))).toBeLessThan(24)
   await expect(chat.locator('.chat-turn').last().locator('.tool-chip')).toHaveCount(4)
   await capture(page, '15-genie-reordered', reply)
   await page.setViewportSize(DESKTOP)
