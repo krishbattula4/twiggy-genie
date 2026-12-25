@@ -23,6 +23,83 @@ Use the private header value on every Streamable HTTP request to `$base/mcp`, wh
 
 Discover search_restaurants, get_menu, add_to_cart, view_cart, preview_order, place_order, track_order and cancel_order. Present the actual preview before placing. A deliberate authenticated placement with the valid confirmation_id attests to host approval. Above ₹2,000 ask again before sending second_challenge. The server cannot observe the human interaction. See the [client guide and schemas](docs/mcp-client-guide.md), [verification](docs/requirements-checklist.md#p5-verification) and [Genie host contract](docs/mcp-integration.md).
 
+## Evaluation
+
+All figures are our own measurements, not organizer scores. The three results measure different things. Do not add them together or read any of them as an AI accuracy score.
+
+| Result | Score | Uses a model |
+| --- | --- | --- |
+| Official intents, offline | **32 of 40 (80%)** | No |
+| Official intents, hosted site | **31 of 40 (77.5%)** | Partly. 3 of the 31 passes are AI-assisted |
+| Live model-assisted scenarios | **9 of 12 (75%)** | Yes |
+
+We observed zero constraint violations in all three.
+
+### How Genie decides
+
+Genie is a hybrid agent. Local code parses each message. If the customer has opted in and the message contains words from a short ordering list, the server sends only those words and a few fixed labels to Cloudflare Workers AI (`@cf/openai/gpt-oss-20b`). The model proposes one tool. The server validates the proposal and runs the tool through MCP. Shared server code decides dishes, quantities, prices, diets, allergens, budgets and confirmations. If the model is off, limited or refused, local code continues and the reply says so. See [consent and limits](docs/p11-c-workers-ai.md).
+
+### Method
+
+- Each official intent runs in its own temporary account with its original text, profile and expected outcome. The scoring code is in `backend/evaluation`. It checks diet, allergens, budget, delivery time, city, relevance, confirmation and unexpected orders against the catalog.
+- The offline run on 2026-12-23 had AI off and used a disposable database.
+- The hosted runs on 2026-12-25 (UTC) used the same scoring against the deployed site. Nothing was retried or replaced.
+- A scenario counts as AI-assisted only if it passes and every model proposal it needed was accepted. A pass that relied on local fallback is reported separately.
+- We also wrote six multi-turn dialogues: Hinglish edits under a remembered budget, order confirmation and cancellation, a dairy-free swap, Jain and gluten-free clarification, Hindi script with a soy exclusion, and a menu request followed by prompt injection.
+
+### Official intents on the hosted site
+
+| Group | Attempted | Passed | Incomplete | Lost response |
+| --- | ---: | ---: | ---: | ---: |
+| Used the model | 6 | 4: 3 AI-assisted, 1 by local fallback | 1 | 1 |
+| Never reach the model by design | 19 | 13 | 6 | 0 |
+| Could reach the model, run without it on purpose | 15 | 14 | 1 | 0 |
+| **Total** | **40** | **31** | **8** | **1** |
+
+- **Dataset limits:** IDs 5, 6, 10, 15, 20, 29, 34 and 40 are incomplete both offline and hosted. The requested merchant (ID 6) or a matching dish is not in the catalog for that city. The saved budget for ID 5 also cannot reach the ₹2,000 second approval. We did not change the data or substitute other dishes. These cases stay in the denominator.
+- **Lost response:** the reply for ID 17 never reached the test client. The server had completed that turn correctly in 1.9 seconds. The cause is unknown, so it counts as not passed.
+- **Rejected proposal:** for ID 11 the model reached its 512-token output limit. The server refused the reply and local code asked the correct clarifying question. This is the one fallback pass.
+
+### Live model results
+
+These cover the six official intents that used the model and the six dialogues.
+
+| Measure | Result |
+| --- | --- |
+| AI-assisted scenarios | 9 of 12: official 3 of 6, dialogues 6 of 6 |
+| Accepted model proposals | 22 of 23 (95.65%) |
+| Average MCP tool calls | 5.67 per dialogue |
+| Tokens | 12,521 input, 3,476 output |
+| Estimated neurons | 322.46, about 14 per request. The Cloudflare dashboard rose by the same amount, to 384.12 with earlier pilot use |
+| Additional cost | ₹0 on the Workers Free plan |
+
+Average MCP tool calls per official intent were 1.63 offline and 1.64 hosted.
+
+| Hosted server time per turn | Turns | Mean | Median | p95 |
+| --- | ---: | ---: | ---: | ---: |
+| With the model | 22 | 2.7 s | 2.5 s | 3.9 s |
+| Local code only | 51 | 0.9 s | 0.8 s | 1.6 s |
+
+Tool calls and turn times exclude the lost response. Tokens and neurons include it.
+
+### What this does not show
+
+- **Model reasoning:** the model only picks a tool. Every accepted choice matched the one local code had already made.
+- **Model resistance to prompt injection:** the application blocked the injected text before the model could see it. The protection comes from filtering, validation and confirmation in our code.
+- **General reliability:** 23 requests are a small sample.
+
+### Reproduce
+
+Complete the [local checks](#local-checks) setup first. Both commands use a disposable database and make no model requests. The first needs the [private official data](#reproduce-p1-locally). The second works on any clone.
+
+```powershell
+$env:PYTHONPATH = 'backend'; $env:AI_ENABLED = 'false'
+& $python -m evaluation.runner --mode deterministic_local --catalog official --suite official --output .cache/evaluation-official.json
+& $python -m evaluation.runner --mode deterministic_local --catalog synthetic --suite adversarial --output .cache/evaluation-synthetic.json
+```
+
+The hosted runner and its raw records stay private because they use the shared daily model allowance and restricted data. Its scoring for the official intents is the public code above.
+
 ## Local checks
 
 Use Windows x64, Python 3.11.8 through the launcher, Node 22.14.0, npm 10.9.2 and Docker Compose. Start in the repository root. No activation or model key is needed. On a new checkout create an ignored root .env once. Never replace an existing database password. Process variables override the file. Use .env.example for optional host, port, database and user settings.
