@@ -186,6 +186,95 @@ def test_signed_turn_over_mcp(configure, monkeypatch):
         assert not app.state.provider.for_user(owner, jti).available()
 
 
+def call(name="add_to_cart", args="{}", number=1):
+    return dict(id=f"call_{number}", type="function", function=dict(name=name, arguments=args))
+
+
+# Synthetic replies for "Pehla wala do plate daal do". The live reply itself was never kept.
+CART_REPLIES = [
+    ({}, None),
+    ({"tool_calls": [call(args='{"option":1,"quantity":2}')]}, "tool_args_property"),
+    ({"tool_calls": [call(args='{"dish_id":"D9999","price":1}')]}, "tool_args_property"),
+    ({"tool_calls": [call(args='{"quantity":99,"quantity":2}')]}, "tool_args_duplicate"),
+    ({"tool_calls": [call(args='{"quantity":99')]}, "tool_args_json"),
+    ({"tool_calls": [call(args="")]}, "tool_args_empty"),
+    ({"tool_calls": [call(), call(number=2)]}, "tool_call_count"),
+    ({"tool_calls": [call("view_cart"), call(number=2)]}, "tool_call_count"),
+    ({"tool_calls": [call("place_order")]}, "tool_unknown"),
+    ({"content": "synthetic-private"}, "tool_content"),
+]
+
+
+def test_hinglish_cart_turn_calls_the_model_once(configure, monkeypatch):
+    """Search in local mode, consent, then one model request. Bad proposals change nothing."""
+    monkeypatch.setattr(store, "cf_budget", lambda *args: "test")  # Ten customers in one run.
+    sent = []
+
+    def handler(request):
+        payload = json.loads(request.content)
+        assert len(request.content) <= CF_INPUT_BYTES_LIMIT
+        assert payload["messages"][1]["content"] == (
+            "Prior operation=search; pending reference=none; edit=add; options shown=yes\n"
+            "Request: pehla wala daal"
+        )
+        assert [tool["function"]["name"] for tool in payload["tools"]] == [
+            "add_to_cart",
+            "search_restaurants",
+            "view_cart",
+        ]
+        assert payload["tools"][0]["function"]["parameters"] == {
+            "type": "object",
+            "properties": {},
+            "additionalProperties": False,
+        }
+        sent.append(True)
+        message = CART_REPLIES[len(sent) - 1][0]
+        return httpx.Response(200, json=completion(meter(227, 471), "add_to_cart", **message))
+
+    with running() as http:
+        engine = app.state.engine
+        with engine.begin() as conn:
+            conn.execute(
+                text("""UPDATE provider_ledger SET state='active', source_id=gen_random_uuid(),
+                transfer_id=gen_random_uuid(), snapshot_count=1, frozen_at=now(),
+                snapshot_digest=repeat('0',64) WHERE id=1""")
+            )
+        configure(engine)
+        app.state.provider = WorkersAI(engine, transport=httpx.MockTransport(handler))
+        for number, (_, reason) in enumerate(CART_REPLIES, 1):
+            headers = issue(http, diet="veg", allergens=["peanut"], budget=400)
+            demo = Scenario(http, headers)
+            events = demo.run("Mujhe 300 rupaye ke andar veg food dikhao")
+            first = events["recommendations"]["cards"][0]["dish"]
+            assert not demo.read()["ai"] and not demo.read()["history"][-1]["attempts"]
+            assert len(sent) == number - 1
+            consent = {"notice": CF_NOTICE, "accepted": True}
+            path = "/api/genie/cloudflare-consent"
+            assert http.put(path, headers=headers, json=consent).status_code == 200
+            assert len(sent) == number - 1
+            events = demo.run("Pehla wala do plate daal do")
+            assert len(sent) == number and "error" not in events
+            assert demo.results[-1]["calls"] == ["view_cart", "add_to_cart"]
+            record = demo.read()["history"][-1]
+            (attempt,) = record["attempts"]
+            assert (attempt["input"], attempt["output"], attempt["total"]) == (471, 227, 698)
+            assert attempt.get("failure_reason") == reason
+            assert ("local mode" in " ".join(record["replies"])) == bool(reason)
+            assert classify_inference([attempt]) == (
+                ("failed", {reason: 1}) if reason else ("model", {})
+            )
+            assert "synthetic-private" not in repr(record) + repr(events)
+            # Whatever the model wrote, the host's own dish, quantity and price apply once.
+            cart = http.get("/api/cart", headers=headers).json()
+            assert [(x["dish"]["id"], x["quantity"]) for x in cart["lines"]] == [(first["id"], 2)]
+            assert cart["total_paise"] == first["price"] * 200
+            assert http.get("/api/orders", headers=headers).json() == []
+        with Session(engine) as db:
+            rows = db.scalars(select(Attempt).where(Attempt.model == CF_MODEL)).all()
+            assert len(rows) == len(sent) == len(CART_REPLIES)
+            assert not any(row.retry_at for row in rows)
+
+
 def test_provider_failure_continues_locally(configure):
     """A spent attempt still answers the customer, says AI was not used, and is never resent."""
     replies = [

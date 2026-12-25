@@ -173,3 +173,11 @@ provider traffic and deployment remain separate decisions.
 - The complete reply must have consistent prompt, completion and total counts. Missing, zero or conflicting counts refuse the proposal and keep the reservation. This is stricter than before, when missing usage was accepted.
 - Genie's replies, tool traces, cart and order tracking still stream to the browser.
 - A failed attempt now continues in local mode and says so, instead of ending with an error. It is never sent again.
+
+## P13-B.5 clearer tool contract for the model, 2026-12-25
+
+- A live Hinglish cart turn was refused with valid usage. The single label `tool_validation` covered every rule and raw replies are never kept, so the reason is unknown. Each rule now has its own fixed label.
+- The cart tool was described as setting quantities but declares no arguments. The prompt now says that the host supplies option, quantity, line, price and IDs, that only search takes an argument (`focus`), and that the reply is one tool call without text. Validation is unchanged.
+- `parallel_tool_calls: false` is sent because Cloudflare's published types for this model include it and the contract is one call. Enforcement is not documented, so the host still counts the calls.
+- `tool_choice` is not sent. Cloudflare's SDK notes describe `required` as advisory on reasoning models, and naming one tool would remove the model's choice.
+- `strict` is not sent. Cloudflare's types accept it, but its enforcement for this model is not documented.

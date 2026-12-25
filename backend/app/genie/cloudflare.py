@@ -51,11 +51,15 @@ def cooldown(stats, provider_deadline, now):
     return None
 
 
+class DuplicateKey(ValueError):
+    pass
+
+
 def unique_keys(pairs):
     result = {}
     for key, value in pairs:
         if key in result:
-            raise ValueError
+            raise DuplicateKey
         result[key] = value
     return result
 
@@ -149,20 +153,45 @@ def read_proposal(reply, names, stats):
     if finish != "tool_calls":
         stats["failure_reason"] = f"finish_{finish}" if finish in FINISHES else "finish_reason"
         raise ValueError
-    stats["failure_reason"] = "tool_validation"
-    if message.get("content") or message.get("refusal") or message.get("function_call"):
-        raise ValueError
+    # Each rule has its own fixed label. The first broken rule is recorded, never its value.
+    for field, label in (
+        ("content", "tool_content"),
+        ("refusal", "tool_refusal"),
+        ("function_call", "tool_legacy_call"),
+    ):
+        if message.get(field):
+            stats["failure_reason"] = label
+            raise ValueError
+    stats["failure_reason"] = "tool_call_count"
     calls = message["tool_calls"]
     if type(calls) is not list or len(calls) != 1:
         raise ValueError
+    stats["failure_reason"] = "tool_metadata"
     call = calls[0]
     if call["type"] != "function" or type(call["id"]) is not str or not call["id"]:
         raise ValueError
     function = call["function"]
-    if type(function["name"]) is not str or type(function["arguments"]) is not str:
+    name, arguments = function["name"], function["arguments"]
+    if type(name) is not str or type(arguments) is not str:
         raise ValueError
-    args = json.loads(function["arguments"], object_pairs_hook=unique_keys)
-    proposal = validate(Proposal(function["name"], args), names)
+    stats["failure_reason"] = "tool_unknown"
+    if name not in names:
+        raise ValueError
+    stats["failure_reason"] = "tool_args_json" if arguments.strip() else "tool_args_empty"
+    try:
+        args = json.loads(arguments, object_pairs_hook=unique_keys)
+    except DuplicateKey:
+        stats["failure_reason"] = "tool_args_duplicate"
+        raise
+    stats["failure_reason"] = "tool_args_shape"
+    if type(args) is not dict:
+        raise ValueError
+    stats["failure_reason"] = "tool_args_property"
+    if not set(args) <= set(declarations([name])[0]["parameters_json_schema"]["properties"]):
+        raise ValueError
+    # The shared validator still decides. Only the search focus value is left to refuse here.
+    stats["failure_reason"] = "tool_args_value"
+    proposal = validate(Proposal(name, args), names)
     del stats["failure_reason"]
     return proposal
 
@@ -207,6 +236,8 @@ class WorkersAI:
                 {"role": "user", "content": grammar},
             ],
             "tools": functions,
+            # Asks for one call. The model still chooses the tool, and the host still checks.
+            "parallel_tool_calls": False,
             # The published contract gives one final usage object only without streaming.
             "stream": False,
             "max_tokens": CF_OUTPUT_TOKEN_BOUND,

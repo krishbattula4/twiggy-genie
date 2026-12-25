@@ -686,3 +686,12 @@ Known limitations:
 - Attempt records and logs hold numbers, fixed labels and the allowlisted tool name only.
 - 205 affected provider, ledger, controller and evaluation tests passed locally. The eight MCP tools are unchanged.
 - The complete reply has not been verified against the live service.
+
+## P13-B.5 clearer tool contract for the model, 2026-12-25
+
+- A live search was answered by the model. A live cart turn was refused by validation with valid usage, and local mode completed it and said so. It does not count as a model success.
+- Each validation rule now records its own fixed label. The reason for the earlier refusal is unknown, because raw replies are never kept.
+- The model is told that the host supplies options, quantities, prices and IDs, and that only search takes an argument. Validation is unchanged.
+- The failed cart turn was replayed offline with nine bad replies and one good one. Each made one request, and none changed the host's own cart.
+- A budget typed in chat is remembered without a model and refuses a later cart change that the profile budget would allow.
+- 191 affected tests passed locally. The eight MCP tools are unchanged. The new contract has not been verified against the live service.

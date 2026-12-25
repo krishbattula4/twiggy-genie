@@ -49,9 +49,19 @@ HTTP 200 reply without valid usage counts as `invalid_metering`:
 | `usage_reasoning*`, `usage_cached*` | A reported breakdown is malformed or larger than its total |
 | `response_json`, `response_media`, `response_size` | The reply is not one complete JSON object within 64 KiB |
 
-`response_shape`, `finish_*` and `tool_validation` refuse the proposal with known usage, so
-they set no cooldown. Neither do `timeout` and `network`. They keep the full reservation,
-which covers the largest request at the published prices.
+| Refused proposal | First broken rule |
+| --- | --- |
+| `tool_content`, `tool_refusal`, `tool_legacy_call` | Text, a refusal or an old-style call came with the tool call |
+| `tool_call_count` | Not exactly one tool call |
+| `tool_metadata` | Call type, ID, name or arguments field is missing or has the wrong type |
+| `tool_unknown` | The tool was not offered for this turn |
+| `tool_args_empty`, `tool_args_json`, `tool_args_shape` | Arguments are blank, not valid JSON or not an object |
+| `tool_args_duplicate`, `tool_args_property`, `tool_args_value` | A repeated key, an undeclared argument or an invalid search focus |
+
+These, `response_shape` and `finish_*` refuse the proposal with known usage, so they set no
+cooldown. Neither do `timeout` and `network`. They keep the full reservation, which covers the
+largest request at the published prices. Records made before P13-B.5 use the single label
+`tool_validation`.
 
 Evaluation reports keep the two apart. Each scenario has an `inference` value of `model`,
 `mixed`, `failed` or `none`, with failure reasons. In a live run only `model` can pass.

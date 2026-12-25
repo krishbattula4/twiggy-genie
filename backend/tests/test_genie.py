@@ -152,6 +152,36 @@ def test_threshold_and_duplicates(demo, quantity):
     assert "second_challenge" not in json.dumps(responses)
 
 
+def test_chat_budget_is_remembered_without_a_model():
+    """Only the limit typed in chat can explain the refusal: the profile would allow the total."""
+    with running() as http:
+
+        def talk(search, budget):
+            headers = issue(http, diet="veg", allergens=["peanut"], budget=budget)
+            chat = Scenario(http, headers)
+            dish = chat.run(search)["recommendations"]["cards"][0]["dish"]
+            assert "cart_updated" in chat.run("Pehla wala do plate daal do")
+            events = chat.run("Isko 2 aur jod do")
+            assert not chat.read()["ai"]
+            assert not any(turn["attempts"] for turn in chat.read()["history"])
+            assert http.get("/api/orders", headers=headers).json() == []
+            cart = http.get("/api/cart", headers=headers).json()
+            (line,) = cart["lines"]
+            assert line["dish"]["id"] == dish["id"]
+            assert cart["total_paise"] == line["quantity"] * dish["price"] * 100
+            return dish, line["quantity"], events, chat.read()["history"][-1]["replies"]
+
+        dish, *_ = talk("Mujhe 300 rupaye ke andar veg food dikhao", 400)
+        price = dish["price"]
+        limited = f"Mujhe {price * 3} rupaye ke andar veg food dikhao"
+        same, quantity, events, replies = talk(limited, price * 4)
+        assert same["price"] == price and quantity == 2 and "tool_failed" in events
+        assert "Reduce the quantity or choose a lower price." in replies
+        # The control: the same customer and messages, without a limit in chat.
+        same, quantity, events, _ = talk("Mujhe veg food dikhao", price * 4)
+        assert same["price"] == price and quantity == 4 and "tool_failed" not in events
+
+
 def test_isolation_expiry_and_refusal(demo):
     review(demo)
     other = Scenario(demo.http, issue(demo.http))

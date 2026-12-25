@@ -13,6 +13,7 @@ import pytest
 
 from app.genie import store
 from app.genie.cloudflare import WorkersAI, cooldown, exceeds_bound, read_call
+from app.genie.provider import DESCRIPTIONS, PROMPT, declarations
 
 NAMES = ["view_cart", "search_restaurants"]
 PRIVATE = "synthetic-private"
@@ -145,6 +146,10 @@ def test_incomplete_response_has_no_accounting(body):
     assert stats == {"usage_invalid": True, "failure_reason": "response_json"}
 
 
+def search(args):
+    return completion(name="search_restaurants", args=args)
+
+
 CALL = completion()["choices"][0]["message"]["tool_calls"][0]
 CHOICE = completion()["choices"][0]
 
@@ -152,24 +157,38 @@ CHOICE = completion()["choices"][0]
 @pytest.mark.parametrize(
     "reply, reason",
     [
-        (completion(name="place_order"), "tool_validation"),
-        (completion(name=["view_cart"]), "tool_validation"),
-        (completion(args='{"total":0}'), "tool_validation"),
-        (completion(args="[]"), "tool_validation"),
-        (completion(args="{"), "tool_validation"),
-        (completion(args={}), "tool_validation"),
-        (
-            completion(name="search_restaurants", args='{"focus":"name","focus":"general"}'),
-            "tool_validation",
-        ),
-        (completion(name="search_restaurants", args='{"focus":"ids"}'), "tool_validation"),
-        (completion(tool_calls=[]), "tool_validation"),
-        (completion(tool_calls=None), "tool_validation"),
-        (completion(tool_calls=[CALL, CALL]), "tool_validation"),
-        (completion(tool_calls=[CALL | {"type": "custom"}]), "tool_validation"),
-        (completion(tool_calls=[CALL | {"id": ""}]), "tool_validation"),
-        (completion(content=PRIVATE), "tool_validation"),
-        (completion(refusal=PRIVATE), "tool_validation"),
+        (completion(content=PRIVATE), "tool_content"),
+        (completion(content=PRIVATE, tool_calls=[CALL, CALL]), "tool_content"),
+        (completion(refusal=PRIVATE), "tool_refusal"),
+        (completion(function_call={"name": PRIVATE}), "tool_legacy_call"),
+        (completion(tool_calls=[]), "tool_call_count"),
+        (completion(tool_calls=None), "tool_call_count"),
+        (completion(tool_calls=[CALL, CALL]), "tool_call_count"),
+        (completion(tool_calls=[PRIVATE]), "tool_metadata"),
+        (completion(tool_calls=[CALL | {"type": "custom"}]), "tool_metadata"),
+        (completion(tool_calls=[CALL | {"id": ""}]), "tool_metadata"),
+        (completion(tool_calls=[without(CALL, "function")]), "tool_metadata"),
+        (completion(name=["view_cart"]), "tool_metadata"),
+        (completion(args={}), "tool_metadata"),
+        (completion(name="place_order"), "tool_unknown"),
+        (completion(name="add_to_cart"), "tool_unknown"),
+        (completion(name=PRIVATE), "tool_unknown"),
+        (completion(args=""), "tool_args_empty"),
+        (completion(args=" \n"), "tool_args_empty"),
+        (completion(args="{"), "tool_args_json"),
+        (completion(args=PRIVATE), "tool_args_json"),
+        (completion(args="{}{}"), "tool_args_json"),
+        (completion(args="[" * 5000), "tool_args_json"),
+        (completion(args="[]"), "tool_args_shape"),
+        (completion(args="null"), "tool_args_shape"),
+        (completion(args='"{}"'), "tool_args_shape"),
+        (completion(args='{"total":0}'), "tool_args_property"),
+        (completion(args='{"focus":"name"}'), "tool_args_property"),
+        (search('{"focus":"name","query":"synthetic-private"}'), "tool_args_property"),
+        (search('{"focus":"name","focus":"general"}'), "tool_args_duplicate"),
+        (search('{"focus":"ids"}'), "tool_args_value"),
+        (search('{"focus":null}'), "tool_args_value"),
+        (search('{"focus":["name"]}'), "tool_args_value"),
         (completion(finish="stop", content=PRIVATE, tool_calls=None), "finish_stop"),
         (completion(finish="length"), "finish_length"),
         (completion(finish=PRIVATE), "finish_reason"),
@@ -244,6 +263,8 @@ def test_successful_attempt_logs_numbers_only(dispatch, caplog):
         payload = json.loads(request.content)
         assert payload["stream"] is False and "stream_options" not in payload
         assert payload["max_tokens"] == 512
+        # One call is requested, but the model keeps its choice of tool.
+        assert payload["parallel_tool_calls"] is False and "tool_choice" not in payload
         return httpx.Response(200, json=completion(usage))
 
     stats, retry = dispatch(handler)
@@ -304,7 +325,12 @@ JSON = {"content-type": "application/json"}
         (lambda r: httpx.Response(200, json=completion(finish="length")), "finish_length", None),
         (
             lambda r: httpx.Response(200, json=completion(name="place_order")),
-            "tool_validation",
+            "tool_unknown",
+            None,
+        ),
+        (
+            lambda r: httpx.Response(200, json=completion(args='{"synthetic-private":1}')),
+            "tool_args_property",
             None,
         ),
         # A broken connection keeps the full reservation, which covers the largest request.
@@ -384,3 +410,17 @@ def test_existing_fence_still_blocks_after_new_cooldown():
         store.cf_budget(db, "cloudflare-production-v1", owner, new + timedelta(seconds=1))
     assert old.retry_at == now + timedelta(hours=23)
     db.execute.assert_not_called()
+
+
+def test_declared_arguments_are_the_only_accepted_ones():
+    """The contract shown to the model matches what the host accepts for every tool."""
+    for name in DESCRIPTIONS:
+        fields = declarations([name])[0]["parameters_json_schema"]["properties"]
+        assert set(fields) == ({"focus"} if name == "search_restaurants" else set())
+        assert read_call(encode(completion(name=name)), [name]).args == {}
+        for args in ('{"dish_id":"D0001"}', '{"quantity":99}', '{"price":1}'):
+            stats = {}
+            with pytest.raises(ValueError):
+                read_call(encode(completion(name=name, args=args)), [name], stats)
+            assert stats["failure_reason"] == "tool_args_property"
+    assert "Every other tool takes none: send exactly {}." in PROMPT

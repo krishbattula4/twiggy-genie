@@ -21,6 +21,10 @@ from .language import VOCAB
 MODELS = ("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
 PROMPT = """Select one Twiggy tool from the ordered request words and prior operation.
 Private details have been omitted. Use the preceding turn to interpret short replies.
+Reply with exactly one tool call and no text before, beside or after it.
+You choose only the tool. The host already holds the chosen option, dish, quantity, cart line,
+price, diet and IDs, and supplies them itself. Words may be missing; never ask for or add them.
+Arguments: search_restaurants takes only focus. Every other tool takes none: send exactly {}.
 - search_restaurants: find dishes, cuisines, or restaurants; set focus (cuisine, name, general).
 - get_menu: view the menu of a previously shown restaurant (when available).
 - view_cart: read the current basket, items, or total (e.g., show cart, cart dikhao).
@@ -40,7 +44,8 @@ DESCRIPTIONS = {
     "view_cart": "Read or check current cart contents, lines, or total.",
     "add_to_cart": (
         "Add or select a dish/option, set or change quantity, remove a line, "
-        "or substitute/swap a dish in the cart."
+        "or substitute/swap a dish in the cart. No arguments: the host supplies the "
+        "option, quantity and line."
     ),
     "preview_order": (
         "Create a priced order preview/quote for user review. Does not place an order."

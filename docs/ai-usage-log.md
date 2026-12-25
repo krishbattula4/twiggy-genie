@@ -303,3 +303,7 @@ deployment, migration, provider call or production write.
 P13-B.2: Claude Code compared the refused usage counts with the published Cloudflare and OpenAI contracts, replaced the
 streamed provider request with a complete one and separated failed inference from local fallback in the evaluation
 metrics. All tests used fake transports. The owner approved publication.
+
+P13-B.5: Claude Code split the refused-proposal label by rule, clarified the tool contract sent to the model and checked
+Cloudflare's published types and SDK notes before adding one request setting. All tests used fake transports. The owner
+approved publication.
