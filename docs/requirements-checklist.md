@@ -652,3 +652,28 @@ Local implementation on top of `9dd363f`. Not committed or deployed when written
 | Case and concurrency | Correct | Four simultaneous spellings created one account. The existing account was unchanged |
 
 Checks: 97 backend tests (groups, accounts, recommendations, MCP and history privacy) and 31 browser tests (groups, accounts, passwords, shell and sign-in) passed, with Ruff, type check and lint. Three of the group tests fail on the published code. Full suites were not repeated.
+
+## P13-A.1 order status and past orders in chat, 2026-12-25
+
+Local implementation on top of `dcd4f70`. Not committed or deployed when written. No migration, permission change, production write or live inference. The eight MCP tools, descriptions and schemas are identical to the P13-A copy.
+
+| Requirement | Before | Local result |
+| --- | --- | --- |
+| Order status in plain words | Contractions, Hinglish and Hindi became dish searches or asked for an order ID | 22 tested phrasings call track_order. Orders placed outside chat are found |
+| Several orders | Only the last chat order | Up to three in progress are named. An unclear cancellation is refused |
+| Past orders | Dish search | Last, usual, show and Hindi/Hinglish forms work through track_order, get_menu, view_cart and add_to_cart |
+| Consent | Memory page only | Off by default. When off, no past order is read. Orders from before a Clear are never used |
+| Current restrictions | Not applicable | Changed allergy, unclear allergy, diet, budget, closed restaurant, chat restriction and a removed dish each checked |
+| Existing cart | Not applicable | Same restaurant asks first, and asks again if the cart changed. Another restaurant needs the switch decision |
+| Isolation and confirmation | Enforced | Another customer's order is not found. "Yes" without a review orders nothing. Placement still needs preview and confirmation |
+
+Checks: 193 backend tests, 17 browser tests, Ruff, type check and lint passed. The offline official evaluation gave the same result for all 59 scenarios (32 of 40 official pass, 8 incomplete, no violations). Full suites were not repeated.
+
+Known limitations:
+
+- The vocabulary is fixed, so unusual phrasings can still become a dish search.
+- "Mera order cancel karo" asks for an order ID. So does "cancel my order" for an order placed outside chat, until its status is asked for.
+- Changes such as "reorder my last order without peanuts" are not applied. The customer edits the cart.
+- "Usual" considers the 20 newest orders. Memory turns off after a refresh or sign-out.
+- An order of more than ten different dishes is repeated from Orders, not chat.
+- Not tested on the live site, which had both gaps when this was written.

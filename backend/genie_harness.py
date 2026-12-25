@@ -8,6 +8,7 @@ class Scenario:
     def __init__(self, http, headers):
         self.http, self.headers = http, headers
         self.results = []
+        self.memory = None  # The page's past-order consent, off by default.
 
     def read(self):
         response = self.http.get("/api/genie", headers=self.headers)
@@ -22,6 +23,7 @@ class Scenario:
             request_id=str(uuid4()),
             text=text,
             action=(current["review"] or {}).get("action"),
+            **({"past_orders": self.memory} if self.memory is not None else {}),
         )
 
     def submit(self, payload):

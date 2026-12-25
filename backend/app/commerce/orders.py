@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import select
@@ -150,3 +150,51 @@ def history(ctx: Context, limit: int = 20, offset: int = 0) -> list[Receipt]:
         .with_for_update()
     ).all()
     return advance(ctx, orders)
+
+
+@dataclass(frozen=True)
+class OrderRef:
+    """Enough to choose one of the owner's orders. Its contents are read with track_order."""
+
+    id: UUID
+    placed_at: datetime
+    seconds_left: float
+    state: str
+    restaurant_id: str
+    dishes: frozenset[str]
+
+
+def references(ctx: Context, limit: int = 20) -> list[OrderRef]:
+    """The owner's newest orders. Reads only, so it neither locks nor advances them."""
+    orders = ctx.db.scalars(
+        select(Order)
+        .where(Order.user_id == ctx.uid)
+        .order_by(Order.created_at.desc(), Order.id)
+        .limit(limit)
+    ).all()
+    cancelled = set(
+        ctx.db.scalars(
+            select(StatusEvent.order_id).where(
+                StatusEvent.user_id == ctx.uid,
+                StatusEvent.order_id.in_([order.id for order in orders]),
+                StatusEvent.status == "CANCELLED",
+            )
+        )
+    )
+    now = ctx.clock()
+    result = []
+    for order in orders:
+        due = order.created_at + timedelta(seconds=order.schedule["DELIVERED"])
+        state = "cancelled" if order.id in cancelled else "active" if now < due else "delivered"
+        cart = order.snapshot["cart"]
+        result.append(
+            OrderRef(
+                id=order.id,
+                placed_at=order.created_at,
+                seconds_left=(due - now).total_seconds(),
+                state=state,
+                restaurant_id=cart["restaurant"]["id"],
+                dishes=frozenset(line["dish"]["id"] for line in cart["lines"]),
+            )
+        )
+    return result

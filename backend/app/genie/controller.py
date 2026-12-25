@@ -3,10 +3,11 @@
 import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4, uuid5
+from zoneinfo import ZoneInfo
 
 from ..allergens import CLARIFY
 from ..commerce.contracts import MESSAGES
-from . import consent, store
+from . import consent, orders, store
 from .gateway import Rejected
 from .language import Ask, affirmative, parse
 from .provider import validate
@@ -32,6 +33,11 @@ QUESTIONS = {
     "destination": ("Can you save a destination in the cart?", "Cart mein address save karenge?"),
     "review": ("Can you request a fresh preview?", "Naya preview chahiye?"),
     "order": ("Which simulated order ID?", "Kaunsi order ID?"),
+    "past": (
+        "Which one should I put in your cart? Reply first, second or third.",
+        "Kaunsa cart mein daalun? Pehla, dusra ya teesra likhein.",
+    ),
+    "reorder": ("Shall I add that to your cart?", "Cart mein add kar doon?"),
     "intent": ("What single change should I make?", "Kya badalna hai?"),
     "privacy": ("Please use food requests only. What would you like?", "Kya khana hai?"),
 }
@@ -56,7 +62,9 @@ def pick(values, index, reason):
 
 
 class Controller:
-    def __init__(self, turn, memory, emit, provider, metrics):
+    zone = ZoneInfo("Asia/Kolkata")
+
+    def __init__(self, turn, memory, emit, provider, metrics, orders=None):
         self.turn, self.memory, self.emit, self.provider, self.metrics = (
             turn,
             memory,
@@ -65,6 +73,7 @@ class Controller:
             metrics,
         )
         self.review = None
+        self.orders = orders  # Reads the owner's order references, never their contents.
 
     def key(self, op):
         return f"{self.turn.session.hex}.{self.turn.request_id.hex}.{op}"
@@ -133,6 +142,8 @@ class Controller:
 
     async def dispatch(self, previous):
         raw = self.turn.text.strip()
+        if not previous and self.memory.get("reorder") and await orders.handle(self, raw):
+            return
         if affirmative(raw):
             self.intent = "approval"
             return await consent.approve(self, previous)
@@ -145,21 +156,26 @@ class Controller:
             r"(?: order)?(?: ([a-f0-9-]{36}))?[?!.]?",
             raw.lower(),
         )
-        if match:
+        if match and match[1] != "cancel" and match[2]:
+            return await orders.status(self, str(UUID(match[2])))
+        if match and match[1] == "cancel":
             order = match[2] or self.memory.get("order")
-            if not order:
+            self.intent = "cancel"
+            if not order or not (match[2] or "order" in raw.lower()):
                 raise Ask("order")
-            cancel = match[1] == "cancel"
-            self.intent = "cancel" if cancel else "track"
-            if cancel and not (match[2] or "order" in raw.lower()):
-                raise Ask("order")
-            receipt = await self.call(
-                "cancel_order" if cancel else "track_order", order_id=str(UUID(order))
-            )
-            if str(receipt.order_id) != order or cancel and receipt.status != "CANCELLED":
+            if not match[2] and sum(ref.state == "active" for ref in await self.orders()) > 1:
+                return await self.say(
+                    "You have more than one order in progress. Choose Cancel order on the one you "
+                    "mean, here or in Orders.",
+                    "Aapke ek se zyada order chal rahe hain. Sahi order par Cancel order chunein.",
+                )
+            receipt = await self.call("cancel_order", order_id=str(UUID(order)))
+            if str(receipt.order_id) != order or receipt.status != "CANCELLED":
                 raise ValueError
             await self.emit("order_status", receipt=receipt.model_dump(mode="json"))
             return await self.say(f"Simulated order {receipt.order_id} · {receipt.status}")
+        if await orders.handle(self, raw):
+            return
         if re.search(r"\b(cancel|track)\b", raw.lower()):
             raise Ask("order")
         if self.memory.get("unsupported_diet") and raw.casefold() in {

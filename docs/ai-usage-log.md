@@ -292,3 +292,10 @@ with a read-only transaction and Render's deployment record, and found that its 
 authorized a local code-only correction and asked for a check of duplicate registration. Failures during the work: the first
 prototype locked the profile before the group, which could have deadlocked with edits, so the order was reversed. One new log
 test captured nothing because starting the test server resets logging, and was corrected.
+
+P13-A.1: P13-A found that natural order-status questions and past-order requests were treated as dish searches. The owner
+authorized fixing both locally. Claude Code wrote the recognizer, the chat handling and the tests. Failures during the work:
+the first order lookup used the system clock instead of the commerce clock, which would have disagreed with the simulator,
+and was moved into the shared commerce context. An older test expected "track my order" to ask for an ID when there were no
+orders. That was the reported defect, so the expectation changed. Four mistakes were in the new tests themselves. No commit,
+deployment, migration, provider call or production write.

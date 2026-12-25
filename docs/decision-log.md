@@ -156,3 +156,12 @@ provider traffic and deployment remain separate decisions.
 - `RUNTIME_GRANTS` in `backend/testing.py` mirrors the reviewed production rights, and every group test connects with them. Update it together with any reviewed grant.
 - Database failures are logged with the method, route template, error class and SQLSTATE only. PostgreSQL messages can quote customer values, so they are left out.
 - A repeated email still returns 409. The page does not say that the email is registered, and offers sign-in with the typed email. The status itself still tells a caller that registration was refused, limited by the existing rate limit.
+
+## P13-A.1 order status and past orders in chat, 2026-12-25
+
+- Natural status questions and past-order requests were treated as dish searches. Both are now recognized by a closed vocabulary, not by a model, so they work with AI off and cost no provider call.
+- No MCP tool lists orders, and the eight schemas are fixed. The host reads only order references through the shared commerce context. Contents, menus and cart changes still come from the MCP tools.
+- Memory consent stays in the page, unsaved. It is sent with each turn and shared by the Memory page and the chat, so turning it off or clearing it applies to both.
+- Extra words such as "without peanuts" are never ignored. Genie says it can only repeat the order as it was.
+- "Usual" means the most repeated basket. A tie is asked, not guessed.
+- Reordering never previews or places.

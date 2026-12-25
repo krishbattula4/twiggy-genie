@@ -180,6 +180,8 @@ def history_text(raw):
         return None
     if affirmative(raw):
         return raw
+    if (request := order_request(raw)) and request.exact:
+        return raw  # Every word is in the closed order vocabulary below.
     # Limit stored text to public ordering vocabulary and bounded amounts/quantities.
     # Unknown names, contact information, URLs, addresses and free-form identifiers
     # are intentionally omitted rather than reconstructed from intent.
@@ -605,3 +607,132 @@ def parse(raw, memory):
         merchant_lookup=merchant_lookup if op == "search" else False,
         clarify_terms=clarify_terms if op == "search" else (),
     )
+
+
+# Questions about orders already placed. A closed vocabulary keeps dish searches out of this.
+ORDER_WORDS = {
+    word: canonical
+    for canonical, words in {
+        "where": "kahan kaha kahaan kahin kidhar wheres कहाँ कहां किधर",
+        "when": "kab kb कब",
+        "track": "tracking ट्रैक",
+        "status": "स्टेटस",
+        "arrive": "arrives arrived arriving reach reached coming aayega ayega aaega aega aayegi "
+        "ayegi aaya aya aayi pahuncha pahucha pahunchega pahuchega pohcha pohchega delivered nikla "
+        "आएगा आयेगा आएगी आया पहुँचा पहुंचा पहुँचेगा पहुंचेगा",
+        "last": "previous prev pichla pichli pichle pichhla pichhli aakhri akhri purana पिछला "
+        "पिछली पिछले आखिरी पुराना",
+        "usual": "hamesha humesha always हमेशा",
+        "again": "phir fir phirse firse dobara dubara dobaara फिर दोबारा दुबारा",
+        "same": "wahi wohi vahi वही",
+        "reorder": "reordering रीऑर्डर",
+        "repeat": "रिपीट",
+        "karo": "karna krdo kardo kardijiye mangao mangwao mangwa manga मंगाओ मंगवाओ मँगवाओ",
+        "show": "dikhao dikha dikhana see list",
+        "what": "kya whats kaunsa क्या",
+        "did": "ordered had tha thi kiya kia था थी किया",
+        "order": "orders oder आर्डर",
+        "food": "khana khaana meal delivery parcel package",
+        "my": "mera meri mere hamara our मेरे हमारा",
+        "time": "baar der बार समय",
+        "is": "hai hain h s है हैं",
+    }.items()
+    for word in words.split()
+}
+ORDER_FILLER = set(
+    "a the i me we us it this that yeh ye woh wo to for of on in at out and please pls plz can "
+    "could you would like want chahiye mujhe mujhko now abhi right ka ki ke ko se ne hi bhi na ji "
+    "genie hey hello been be get got gaya gya ho raha rahi rha current latest update updates give "
+    "check know how as long much kitna kitni kitne tak baje lagega "
+    "lagegi will take left way yet still tell batao bata "
+    "suggest do de dijiye add cart place kar lao bhejo history mein wala wali has have "
+    "का की के को से में मुझे अभी दो रहा रही गया हुआ दे".split()
+)
+ORDER_SIGNALS = {
+    "where", "when", "track", "status", "arrive", "last", "usual", "again", "same", "reorder",
+    "repeat", "karo", "show", "what", "did", "order", "food", "my", "time", "is",
+}
+
+
+@dataclass(frozen=True)
+class OrderRequest:
+    kind: str  # track, show, repeat or unclear
+    usual: bool = False
+    many: bool = False
+    hindi: bool = False
+    exact: bool = True
+
+
+def order_request(raw):
+    """What a message asks about existing orders, or None when it is not about them."""
+    text = normalize(raw)
+    if not text or BLOCK.search(raw.casefold()) or BLOCK.search(text):
+        return None
+    text = re.sub(r"\bre ?-? ?order", "reorder", text)
+    spoken = [word for word in text.split() if re.search(r"\w", word)]
+    words = [ORDER_WORDS.get(word, word) for word in spoken]
+    has = set(words)
+    extra = [word for word in words if word not in ORDER_SIGNALS and word not in ORDER_FILLER]
+    hindi = bool(re.search(r"[\u0900-\u097f]", raw)) or any(
+        word in ORDER_WORDS or word in {"karo", "kar", "batao", "abhi", "se", "wala"}
+        for word in spoken
+        if word not in ORDER_ENGLISH
+    )
+    if has & {"cancel", "remove", "hatao", "hata", "not", "dont", "don", "nahi", "mat"}:
+        return None
+    noun = has & {"order", "food"}
+    named = has & {"usual", "reorder"} or "last" in has and has & {"order", "time", "food"}
+    repeated = has & {"again", "same", "repeat"} and "order" in has or has >= {"same", "last"}
+    asked = "did" in has and has & {"what", "last"} and noun or {"history", "order"} <= has
+    live = has & {"track", "status", "arrive", "where"}
+    finished = "did" in has and has & {"what", "last"}
+    if live and not (finished or has & {"usual", "reorder", "repeat"}):
+        mine = has & {"my", "is", "it", "arrive"} and (noun or "it" in has)
+        if (
+            (has & {"track", "status"} or mine) and not extra
+            or "my" in has and "order" in has and len(extra) <= 3
+        ):
+            return OrderRequest("track", hindi=hindi, exact=not extra)
+    if named or repeated or asked:
+        if extra:
+            if not named or "from" in has:
+                return None
+            return OrderRequest("unclear", hindi=hindi, exact=False)
+        again = has & {"reorder", "repeat", "karo", "add", "cart"} or "kar" in has
+        look = has & {"show", "what", "did", "history", "when"}
+        repeat = again or not look and (
+            repeated or "usual" in has or has & {"want", "chahiye", "get", "place", "lao", "bhejo"}
+            or words[0] == "order" and len(words) > 1 or words.count("order") > 1
+        )
+        return OrderRequest(
+            "repeat" if repeat else "show",
+            usual="usual" in has,
+            many="orders" in spoken or "history" in has,
+            hindi=hindi,
+        )
+    if (
+        not extra and "my" in has and noun
+        and (has & {"when", "time", "long", "way", "left"})
+    ):
+        return OrderRequest("track", hindi=hindi)
+    return None
+
+
+ORDER_ENGLISH = set(
+    "tracking arrives arrived arriving reach reached coming delivered previous prev always "
+    "reordering see list whats wheres ordered had orders meal delivery parcel package our s".split()
+)
+
+
+def order_choice(raw):
+    """The option number in a short reply such as "first", "2" or "dusra wala"."""
+    words = normalize(raw).split()
+    named = [INDEX[word] for word in words if word in INDEX]
+    others = set(words) - set(INDEX)
+    if len(named) == 1 and others <= ORDER_FILLER | {"one", "option", "order", "karo", "wale"}:
+        return named[0]
+    numbers = [word for word in words if word not in {"option", "number", "order"}]
+    if len(numbers) == 1:
+        word = numbers[0]
+        return int(word) if word.isdecimal() and len(word) < 3 else WORDS.get(word)
+    return None

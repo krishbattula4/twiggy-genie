@@ -208,7 +208,7 @@ test('orders above ₹2,000 need a second approval and a lost reply never orders
 })
 
 test('Genie orders show the same progress in chat and announce delivery there', async ({ page }) => {
-  test.setTimeout(90000)
+  test.setTimeout(120000)
   await page.setViewportSize(DESKTOP)
   await register(page, '500')
   await button(page, 'Account & profile').click()
@@ -252,6 +252,42 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   await button(toast, 'View order').click()
   await expect(page).toHaveURL(/#orders$/)
   await expect(page.getByRole('region', { name: 'Orders and live tracking' }).getByText('Delivered (simulated)')).toBeVisible()
+
+  // Status and past orders in plain words. Memory is off until asked for, and nothing is ordered.
+  const ask = async (text: string) => {
+    await page.getByLabel('Message Genie').fill(text)
+    await button(chat, 'Send').click()
+  }
+  const reply = chat.locator('.bubble-genie .bubble-text').last()
+  await button(page, 'Genie chat').click()
+  await ask('mera order kahan hai')
+  await expect(reply).toContainText('Demo % Kitchen ka order deliver ho chuka hai')
+  await expect(chat.locator('.chat-turn').last().locator('.tool-chip')).toHaveText(/^track_order · ok/)
+  await ask('reorder my last order')
+  await expect(reply).toContainText('Past-order memory is off')
+  await expect(chat.locator('.chat-turn').last().locator('.tool-chip')).toHaveCount(0)
+  const enable = button(chat, 'Turn on past-order memory')
+  await capture(page, '14-genie-memory-off', enable)
+  await enable.click()
+  await expect(enable).toHaveCount(0)
+  await expect(page.getByLabel('Message Genie')).toHaveValue('reorder my last order')
+  await button(chat, 'Send').click()
+  await expect(reply).toContainText('Added 1 × Garden from Demo % Kitchen')
+  await expect(chat.locator('.chat-turn').last().locator('.tool-chip')).toHaveCount(4)
+  await capture(page, '15-genie-reordered', reply)
+  await page.setViewportSize(DESKTOP)
+  await expect(page.getByLabel('Cart', { exact: true }).getByText('Total ₹100', { exact: true })).toBeVisible()
+  await expect(button(chat, 'Confirm simulation · ₹100')).toHaveCount(0)
+  await ask('checkout')
+  await expect(button(chat, 'Confirm simulation · ₹100')).toBeVisible()
+  await button(page, 'Orders').click()
+  await expect(button(page, 'Delivered (1)')).toBeVisible()
+  // The Memory page shares the same consent, and turning it off there applies to the chat.
+  await button(page, 'Memory').click()
+  await button(page, 'Disable').click()
+  await button(page, 'Genie chat').click()
+  await ask('pichla order phir se karo')
+  await expect(reply).toContainText('Past-order memory band hai')
 })
 
 test('an older order that is not selected still reaches delivery and celebrates on time', async ({ page }) => {

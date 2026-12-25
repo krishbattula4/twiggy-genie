@@ -25,6 +25,9 @@ type Suggestion = {
   liveRestaurant?: Restaurant
 }
 
+/** Consent for this signed-in page only. Clearing it hides every order placed before `since`. */
+export type PastOrderMemory = { since: string | null }
+
 const MEMORY_KEY = 'memory-opt-in'
 
 export function clearStoredMemoryPreference() {
@@ -41,6 +44,8 @@ export function PreferenceMemory({
   profile,
   orders,
   cart,
+  memory,
+  onMemoryChange,
   onAddDish,
   headerControls,
 }: {
@@ -49,22 +54,23 @@ export function PreferenceMemory({
   profile: Profile
   orders: OrderReceipt[]
   cart?: Cart
+  memory?: PastOrderMemory
+  onMemoryChange: (memory?: PastOrderMemory) => void
   onAddDish: (dish: Dish, restaurant: Restaurant) => void
   headerControls?: ReactNode
 }) {
-  const [enabled, setEnabled] = useState(false)
-  const [clearedAt, setClearedAt] = useState<string | null>(null)
+  const enabled = Boolean(memory)
+  const clearedAt = memory?.since ?? null
   const [suggestions, setSuggestions] = useState<Suggestion[]>([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
   const persist = useCallback((nextEnabled: boolean, nextCleared: string | null) => {
     generation.current += 1
-    setEnabled(nextEnabled)
-    setClearedAt(nextCleared)
+    onMemoryChange(nextEnabled ? { since: nextCleared } : undefined)
     setLoading(false)
     clearStoredMemoryPreference()
-  }, [])
+  }, [onMemoryChange])
 
   useEffect(() => { clearStoredMemoryPreference() }, [])
 
@@ -220,7 +226,7 @@ export function PreferenceMemory({
         <div>
           <h1 className="view-title">Preference memory</h1>
           <p className="muted-copy">
-            Opt-in suggestions from delivered simulated orders. Personal details stay within Twiggy Genie.
+            Opt-in suggestions here and past orders in Genie, from delivered simulated orders. Personal details stay within Twiggy Genie.
           </p>
           {cart?.restaurant && <p className="muted-copy">Current cart · {cart.restaurant.name}</p>}
         </div>

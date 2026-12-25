@@ -34,6 +34,7 @@ import { ConfirmDialog } from './components/ConfirmDialog'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
 import { OrderProgress } from './components/OrderProgress'
 import type { TrackingStatus } from './components/OrderTracker'
+import type { PastOrderMemory } from './components/PreferenceMemory'
 
 export type HistoryRecord = {
   request_id: string
@@ -46,6 +47,7 @@ export type HistoryRecord = {
   tools: TraceEntry[]
   cards?: Page['matches']
   order_id?: string
+  clarification?: string
 }
 
 type Review = { stage: number; quote: Preview; action: string }
@@ -71,6 +73,7 @@ type State = {
     item_count: number
     dish_name: string
     quantity: number
+    summary?: string
   } | null
 }
 type Update = TraceEntry & {
@@ -115,6 +118,8 @@ export function Genie({
   cart,
   orders = [],
   tracking,
+  memory,
+  onEnableMemory,
   contextVersion,
   hidden = false,
   headerControls,
@@ -132,6 +137,8 @@ export function Genie({
   cart?: Cart
   orders?: OrderReceipt[]
   tracking?: TrackingStatus
+  memory?: PastOrderMemory
+  onEnableMemory?: () => void
   hidden?: boolean
   headerControls?: ReactNode
   notice?: ReactNode
@@ -344,6 +351,7 @@ export function Genie({
 
   const review = data?.review
   const proposal = data?.cart_switch
+  const switchItems = proposal && (proposal.summary ?? `${proposal.quantity} × ${proposal.dish_name}`)
   const canSwitch = proposal && proposal.cart_id === cart?.cart_id && proposal.cart_version === cart?.version
 
   async function decideSwitch(accepted: boolean) {
@@ -426,6 +434,7 @@ export function Genie({
           request_id: id,
           text,
           action: valid ? review.action : null,
+          ...(memory && { past_orders: { since: memory.since } }),
         }),
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
       })
@@ -625,7 +634,7 @@ export function Genie({
       {deleteOpen && !hidden && <ConfirmDialog title="Delete chat" message="Delete this chat and its pending review? Your cart stays." confirmLabel="Delete chat" onCancel={() => setDeleteOpen(false)} onConfirm={() => { setDeleteOpen(false); void recover(true) }} />}
       {switchOpen && proposal && !hidden && <CartSwitchDialog
         from={proposal.from_restaurant} count={proposal.item_count}
-        destination={`${proposal.quantity} × ${proposal.dish_name} from ${proposal.to_restaurant}`}
+        destination={`${switchItems} from ${proposal.to_restaurant}`}
         confirm={() => decideSwitch(true)}
         cancel={() => {
           setSwitchOpen(false)
@@ -730,6 +739,17 @@ export function Genie({
             </article>
           ))}
 
+          {!memory && onEnableMemory && !pending && data?.history.at(-1)?.clarification === 'memory' && (
+            <div className="consent-card">
+              <p>Genie can read your delivered orders to repeat them. This stays on until you turn it off in Memory, refresh or sign out.</p>
+              <button type="button" className="btn-soft" disabled={busy || data.busy} onClick={() => {
+                onEnableMemory()
+                setInput(data.history.at(-1)?.user_text ?? '')
+                inputRef.current?.focus()
+              }}>Turn on past-order memory</button>
+            </div>
+          )}
+
           {pending && !data?.history.some(item => item.request_id === pending.id) && (
             <div className="bubble-user-row" data-turn={pending.id}><span className="bubble bubble-user">{pending.text}{pending.unrecorded && <small className="muted-copy"> · Submission was not recorded</small>}</span></div>
           )}
@@ -745,7 +765,7 @@ export function Genie({
             </div>
           )}
           {proposal && <div className="consent-card">
-            <p>Cart from {proposal.from_restaurant} · {proposal.quantity} × {proposal.dish_name} from {proposal.to_restaurant}</p>
+            <p>Cart from {proposal.from_restaurant} · {switchItems} from {proposal.to_restaurant}</p>
             {canSwitch ? <button type="button" className="btn-soft" disabled={busy || data?.busy} onClick={() => setSwitchOpen(true)}>Review cart switch</button>
               : <p>Your cart changed. Choose the dish again to review a new switch.</p>}
           </div>}

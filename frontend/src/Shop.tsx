@@ -43,7 +43,7 @@ import { DestinationForm, type DestinationPin } from './components/DestinationFo
 import { FoodCard } from './components/FoodCard'
 import { FoodPhoto } from './components/FoodPhoto'
 import { OrderTracker, type TrackingStatus } from './components/OrderTracker'
-import { PreferenceMemory } from './components/PreferenceMemory'
+import { PreferenceMemory, type PastOrderMemory } from './components/PreferenceMemory'
 import { CartSkeleton, CatalogSkeleton } from './components/Skeletons'
 import { TracePanel } from './components/TracePanel'
 import { GroupOrder } from './GroupOrder'
@@ -289,6 +289,7 @@ export function Shop({
   const [ordersRefresh, setOrdersRefresh] = useState(0)
   const [activeOrderId, setActiveOrderId] = useState<string | undefined>()
   const [chatOrderId, setChatOrderId] = useState<string | undefined>()
+  const [memory, setMemory] = useState<PastOrderMemory>()
   const [tracking, setTracking] = useState<TrackingStatus>()
 
   // Independently collapsible right panels on desktop & separate drawers on mobile
@@ -908,6 +909,8 @@ export function Shop({
             cart={cart}
             orders={orders}
             tracking={tracking}
+            memory={memory}
+            onEnableMemory={() => setMemory({ since: null })}
             contextVersion={`${profile.version}:${addressRefresh}`}
             hidden={activeView !== 'chat'}
             notice={<AllergyNotice profile={profile} onFix={() => navigateTo('account')}>Genie won’t suggest or add dishes until you clarify it.</AllergyNotice>}
@@ -1077,6 +1080,8 @@ export function Shop({
               profile={profile}
               orders={orders}
               cart={cart}
+              memory={memory}
+              onMemoryChange={setMemory}
               onAddDish={addDish}
               headerControls={renderCartButton('Toggle cart')}
             />

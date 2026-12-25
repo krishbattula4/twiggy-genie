@@ -424,7 +424,7 @@ def test_live_failure_replay_and_context(demo):
     assert user.results[4]["clarification"] == "dish"
     assert user.results[5]["calls"] == ["view_cart"]
     assert user.results[6]["clarification"] == "review"
-    assert user.results[7]["clarification"] == "order"
+    assert user.results[7]["calls"] == [] and "no orders yet" in user.results[7]["replies"][-1]
     assert user.results[8]["clarification"] == "privacy"
     assert not any(r.get("order_id") for r in user.results)
 

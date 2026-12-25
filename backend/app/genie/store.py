@@ -8,6 +8,8 @@ from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from ..commerce.context import transaction
+from ..commerce.orders import references
 from ..models import Attempt, Conversation, GenieRequest, ProviderLedger
 from .eligibility import (
     CF_INPUT_TOKEN_BOUND,
@@ -103,7 +105,7 @@ def public(review):
 
 def public_switch(proposal):
     if proposal and datetime.fromisoformat(proposal["expires_at"]) > datetime.now(UTC):
-        return {key: value for key, value in proposal.items() if key != "dish_id"}
+        return {key: value for key, value in proposal.items() if key not in {"dish_id", "items"}}
 
 
 def conversation(engine, owner, turn=None, reset=False, record=None):
@@ -145,6 +147,12 @@ def conversation(engine, owner, turn=None, reset=False, record=None):
         if "cart_switch" in row.memory:
             row.memory = {key: value for key, value in row.memory.items() if key != "cart_switch"}
         return row.memory, previous
+
+
+def order_references(engine, owner):
+    """`owner` is the authenticated user record of this request."""
+    with Session(engine) as db, transaction(db, owner, read_only=True) as ctx:
+        return references(ctx)
 
 
 def finish(engine, owner, turn, memory, review, record):

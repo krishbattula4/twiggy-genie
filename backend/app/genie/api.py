@@ -5,13 +5,14 @@ import json
 from contextlib import suppress
 from datetime import UTC, datetime
 from time import monotonic
+from types import SimpleNamespace
 from typing import Literal
 from uuid import UUID
 
 import anyio
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
-from pydantic import Field
+from pydantic import AwareDatetime, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 
@@ -36,10 +37,17 @@ class Revision(Input):
     revision: int = Field(ge=0)
 
 
+class PastOrders(Input):
+    """Sent only while the customer has past-order memory on. Clearing it moves `since`."""
+
+    since: AwareDatetime | None = Field(default=None, strict=False)
+
+
 class Turn(Revision):
     request_id: UUID = Field(strict=False)
     text: str = Field(min_length=1, max_length=350)
     action: UUID | None = Field(default=None, strict=False)
+    past_orders: PastOrders | None = None
 
 
 class Consent(Input):
@@ -145,10 +153,10 @@ async def turn(payload: Turn, request: Request, owner: Owner):
     state = request.app.state
     if not state.limiter.allow(("genie", owner.id), 30) or state.slots.locked():
         raise HTTPException(429, headers={"Retry-After": "60"})
-    uid = owner.id
+    reference = SimpleNamespace(id=owner.id, auth_version=owner.auth_version)
     auth = request.headers["authorization"]
     return StreamingResponse(
-        stream(state, uid, auth, payload, request.state.token_id),
+        stream(state, reference, auth, payload, request.state.token_id),
         media_type="text/event-stream",
         headers={"X-Accel-Buffering": "no"},
     )
@@ -169,10 +177,13 @@ def decide_cart_switch(payload: CartSwitchDecision, ctx: Work):
     if payload.accepted:
         cart = ActiveCart(ctx)
         cart.check_snapshot(UUID(proposal["cart_id"]), proposal["cart_version"])
-        result = cart.switch_restaurant(
-            proposal["dish_id"], proposal["restaurant_id"], proposal["quantity"],
-            Limits.model_validate(memory["limits"]),
-        )
+        limits = Limits.model_validate(memory.get("limits", {}))
+        if items := proposal.get("items"):
+            result = cart.reorder_items(proposal["restaurant_id"], items, "replace", limits)
+        else:
+            result = cart.switch_restaurant(
+                proposal["dish_id"], proposal["restaurant_id"], proposal["quantity"], limits
+            )
         memory.update(cart_ref=[str(result.cart_id), result.version], cart_lines=len(result.lines),
                       last=proposal["dish_id"], units=1)
         row.review = None
@@ -181,9 +192,9 @@ def decide_cart_switch(payload: CartSwitchDecision, ctx: Work):
     return {"cart": result, "revision": row.revision}
 
 
-async def stream(state, uid, auth, payload, token_id):
+async def stream(state, owner, auth, payload, token_id):
     queue = asyncio.Queue(maxsize=64)
-    producer = asyncio.create_task(produce(state, uid, auth, payload, queue, token_id))
+    producer = asyncio.create_task(produce(state, owner, auth, payload, queue, token_id))
     try:
         while event := await queue.get():
             yield f"id: {event['seq']}\nevent: {event['type']}\ndata: {json.dumps(event)}\n\n"
@@ -194,7 +205,8 @@ async def stream(state, uid, auth, payload, token_id):
                 await producer
 
 
-async def produce(state, uid, auth, payload, queue, token_id):
+async def produce(state, owner, auth, payload, queue, token_id):
+    uid = owner.id
     rid = str(payload.request_id)
     start = monotonic()
     record = dict(
@@ -250,7 +262,10 @@ async def produce(state, uid, auth, payload, queue, token_id):
                 provider = provider.for_user(uid, token_id)
                 if not await asyncio.to_thread(provider.available):
                     provider = None
-            ctx = Controller(payload, memory, emit, provider, record["attempts"])
+            ctx = Controller(
+                payload, memory, emit, provider, record["attempts"],
+                orders=lambda: asyncio.to_thread(store.order_references, state.engine, owner),
+            )
             try:
                 await emit("turn_started", revision=payload.revision + 1)
                 await emit("assistant_delta", text="Checking your request…")

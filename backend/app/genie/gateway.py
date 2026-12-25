@@ -98,9 +98,14 @@ async def connect(origin, authorization, emit):
 class Gateway:
     def __init__(self, client, emit):
         self.client, self.emit, self.count = client, emit, 0
+        self.limit = 6
+
+    def allow(self, extra):
+        """Host code only: a past order needs one cart change for each of its dishes."""
+        self.limit += min(max(extra, 0), 10)
 
     async def __call__(self, name, **args):
-        if self.count >= 6:
+        if self.count >= self.limit:
             raise ValueError
         TOOLS[name].args.model_validate(args)
         Draft202012Validator(DEFINITIONS[name].input_schema).validate(args)
