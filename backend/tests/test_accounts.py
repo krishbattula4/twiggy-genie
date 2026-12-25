@@ -475,3 +475,69 @@ def test_invalid_settings(engine, monkeypatch):
     monkeypatch.setenv("JWT_SECRET", "short")
     with pytest.raises(ValueError), TestClient(app):
         pytest.fail("invalid signing key accepted")
+
+
+def test_a_repeated_email_never_changes_the_existing_account(client, engine):
+    creds = credentials()
+    created = client.post(
+        "/api/auth/register", json=creds | PREFS | {"allergens": ["peanut"], "budget": 700}
+    )
+    assert created.status_code == 201
+    login = client.post("/api/auth/login", json=creds)
+    auth = bearer(login.json()["token"])
+    address = client.post("/api/addresses/simulated", headers=auth).json()
+    profile = client.get("/api/profile", headers=auth).json()
+
+    def stored():
+        with engine.connect() as conn:
+            rows = conn.execute(text(
+                "SELECT u.*, p.version FROM users u JOIN user_profiles p ON p.user_id = u.id "
+                "WHERE u.normalized_email = :email"
+            ), {"email": creds["email"]}).mappings().all()
+            return [dict(r) for r in rows], [
+                conn.scalar(text(f"SELECT count(*) FROM {table}"))
+                for table in ("users", "user_profiles", "profile_allergens")
+            ]
+
+    before = stored()
+    assert len(before[0]) == 1
+    name, domain = creds["email"].split("@")
+    others = [
+        {"email": email, "password": credentials()["password"], **PREFS, "allergens": ["soy"]}
+        for email in (creds["email"], creds["email"].upper(), f"  {name.title()}@{domain.upper()} ")
+    ]
+    with ThreadPoolExecutor(3) as threads:
+        refused = list(threads.map(lambda b: client.post("/api/auth/register", json=b), others))
+    for response in refused:
+        assert response.status_code == 409 and response.json() == {"error": "conflict"}
+    assert stored() == before
+    assert client.get("/api/profile", headers=auth).json() == profile
+    assert client.get("/api/addresses", headers=auth).json() == [address]
+    assert client.post("/api/auth/login", json=creds).status_code == 200
+    for other in others:
+        body = {"email": other["email"], "password": other["password"]}
+        assert client.post("/api/auth/login", json=body).status_code == 401
+
+
+def test_concurrent_registration_with_different_case_creates_one_account(client, engine):
+    creds = credentials()
+    name, domain = creds["email"].split("@")
+    exact = creds["email"]
+    emails = [exact, exact.upper(), f"{name.upper()}@{domain}", f" {exact} "]
+    bodies = [{"email": e, "password": credentials()["password"], **PREFS} for e in emails]
+    with ThreadPoolExecutor(4) as threads:
+        codes = list(threads.map(
+            lambda b: client.post("/api/auth/register", json=b).status_code, bodies
+        ))
+    assert sorted(codes) == [201, 409, 409, 409]
+    with engine.connect() as conn:
+        assert conn.scalar(
+            text("SELECT count(*) FROM users WHERE lower(normalized_email) = :email"),
+            {"email": creds["email"]},
+        ) == 1
+    # Exactly the winner's password works, for any spelling of the address.
+    logins = [
+        client.post("/api/auth/login", json={"email": exact.upper(), "password": b["password"]})
+        for b in bodies
+    ]
+    assert [r.status_code for r in logins] == [200 if c == 201 else 401 for c in codes]

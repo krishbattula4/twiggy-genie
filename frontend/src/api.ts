@@ -16,7 +16,9 @@ export async function checkHealth(signal: AbortSignal): Promise<void> {
 
 export class AccountError extends Error {
   constructor(public readonly status: number, message?: string, public readonly retryAfterMs = 60000, public readonly code?: string) {
-    super(message || 'Check the submitted details and try again.')
+    super(message || (status >= 500
+      ? 'The service is temporarily unavailable, so this could not be confirmed. Your details are fine. Wait a minute, then try again.'
+      : 'Check the submitted details and try again.'))
   }
 }
 

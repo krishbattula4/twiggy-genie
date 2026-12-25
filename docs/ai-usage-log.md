@@ -286,3 +286,9 @@ delivery announcement check failed while four browser suites shared the computer
 of its suite. No commit, deployment, migration, provider call or production write.
 The owner then authorized publication and confirmed Render Auto-Deploy was off. The first CI run failed one new test on the
 registration limit, so the new browser tests were given their own test server.
+
+P12-K.1: The owner reported that groups could not be created in production. Claude Code confirmed the live permission error
+with a read-only transaction and Render's deployment record, and found that its own P12-J change had caused it. The owner
+authorized a local code-only correction and asked for a check of duplicate registration. Failures during the work: the first
+prototype locked the profile before the group, which could have deadlocked with edits, so the order was reversed. One new log
+test captured nothing because starting the test server resets logging, and was corrected.

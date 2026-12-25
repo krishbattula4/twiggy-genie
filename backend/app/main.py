@@ -18,7 +18,7 @@ from .accounts import router
 from .commerce.contracts import Conflict
 from .commerce_api import commerce, conflict_response
 from .config import DatabaseSettings, load_local, signing_key
-from .db import build_engine
+from .db import build_engine, log_failure
 from .genie.api import router as genie
 from .genie.cloudflare import WorkersAI
 from .genie.eligibility import cf_startup_gates
@@ -180,7 +180,9 @@ async def internal_error(_: Request, __: Exception):
 
 
 @app.exception_handler(SQLAlchemyError)
-async def database_error(_: Request, __: SQLAlchemyError):
+async def database_error(request: Request, exc: SQLAlchemyError):
+    # The route template only. The real path can hold a group or order ID.
+    log_failure(request.method, getattr(request.scope.get("route"), "path", "unknown"), exc)
     return JSONResponse({"error": "unavailable"}, status_code=503)
 
 

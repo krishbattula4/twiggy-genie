@@ -2,10 +2,12 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Eye, EyeOff } from 'lucide-react'
 
 /** Hidden by default, and hidden again whenever the form is sent. */
-export function PasswordField({ register }: { register: boolean }) {
+export function PasswordField({ register, focus = false }: { register: boolean; focus?: boolean }) {
   const [shown, setShown] = useState(false)
   const input = useRef<HTMLInputElement>(null)
   const id = useId()
+
+  useEffect(() => { if (focus) input.current?.focus() }, [focus])
 
   useEffect(() => {
     const form = input.current?.form

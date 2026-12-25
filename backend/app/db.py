@@ -1,9 +1,22 @@
+import logging
 import os
 
 import certifi
 from sqlalchemy import Engine, create_engine
+from sqlalchemy.exc import SQLAlchemyError
 
 from .config import DatabaseSettings
+
+logger = logging.getLogger("uvicorn.error")
+
+
+def log_failure(method: str, route: str, error: SQLAlchemyError) -> None:
+    """Record what failed, never the message: PostgreSQL can quote customer values in it."""
+    state = getattr(getattr(error, "orig", None), "sqlstate", None)
+    logger.error(
+        "database failure method=%s route=%s kind=%s sqlstate=%s",
+        method, route, type(error).__name__, state or "none",
+    )
 
 
 def build_engine(settings: DatabaseSettings) -> Engine:

@@ -1,12 +1,20 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from uuid import UUID, uuid4
 
+import pytest
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import ProgrammingError
 from sqlalchemy.orm import Session
 
 from app.main import app
 from app.models import GroupOrder, User
-from mcp_smoke import issue, running
+from mcp_smoke import issue
+from mcp_smoke import running as serve
+
+# Every group test connects with production's runtime rights, never as the table owner.
+running = partial(serve, restricted=True)
 
 
 def send(http, headers, group, op, **extra):
@@ -372,3 +380,182 @@ def test_group_reads_never_use_up_the_edit_allowance():
         url = "/api/groups/" + group["id"]
         assert {http.get(url, headers=host).status_code for _ in range(150)} == {200}
         assert send(http, host, group, "item", dish_id="D9001").status_code == 200
+
+
+def end(*groups):
+    """Let time pass for these groups only."""
+    with Session(app.state.engine) as db, db.begin():
+        for group in groups:
+            row = db.get(GroupOrder, group["id"])
+            row.data = dict(row.data, expires="2020-01-01T00:00:00+00:00")
+
+
+def owned_rows(gid):
+    with Session(app.state.engine) as db:
+        owner = db.get(GroupOrder, gid).owner_id
+        return db.scalars(select(GroupOrder.id).where(GroupOrder.owner_id == owner)).all()
+
+
+def test_group_tests_use_production_rights():
+    with running(), app.state.engine.connect() as conn:
+        role = conn.scalar(text("SELECT current_user"))
+        assert role.startswith("runtime_")
+        assert conn.scalar(text("SELECT NOT rolsuper FROM pg_roles WHERE rolname = current_user"))
+        rights = {r: conn.scalar(text("SELECT has_table_privilege('group_orders', :r)"), {"r": r})
+                  for r in ("SELECT", "INSERT", "UPDATE", "DELETE", "TRUNCATE")}
+        assert [r for r, held in rights.items() if held] == ["SELECT", "INSERT", "UPDATE"]
+        with pytest.raises(ProgrammingError, match="permission denied"):
+            conn.execute(text("DELETE FROM group_orders"))
+
+
+def test_a_reused_row_keeps_nothing_from_the_ended_group():
+    with running() as http:
+        host, guest, stranger = (issue(http, budget=3000) for _ in range(3))
+        old = start(http, host, guest)
+        old = send(http, guest, old, "item", dish_id="D9001", quantity=2).json()
+        invited = send(http, host, old, "invite").json()
+        locked = send(http, host, invited, "preview").json()
+        order_key = str(uuid4())
+        confirm = dict(operation="confirm", expected_version=locked["version"], key=order_key,
+                       action=locked["review"]["action"])
+        placed = http.post("/api/groups/" + old["id"], headers=host, json=confirm)
+        assert placed.status_code == 200 and placed.json()["state"] == "PLACED"
+        orders = http.get("/api/orders", headers=host).json()
+        assert len(orders) == 1
+        with Session(app.state.engine) as db:
+            before = db.get(GroupOrder, old["id"])
+            assert len(before.data["members"]) == 2 and before.data["replays"]
+            assert before.data["invite"] and before.data["receipt"]
+            created, owner = before.created_at, before.owner_id
+
+        end(old)
+        new = http.post("/api/groups", headers=host, json={"budget_paise": 250000})
+        assert new.status_code == 200, new.text
+        new = new.json()
+        assert new["id"] != old["id"] and new["version"] == 1 and new["state"] == "OPEN"
+        assert owned_rows(new["id"]) == [UUID(new["id"])]
+        with Session(app.state.engine) as db:
+            assert db.get(GroupOrder, old["id"]) is None
+            row = db.get(GroupOrder, new["id"])
+            expires = datetime.fromisoformat(row.data["expires"])
+            assert row.data == dict(owner=str(owner), members={str(owner): {}}, state="OPEN",
+                                    budget=250000, expires=row.data["expires"], invite=None,
+                                    replays={})
+            assert row.owner_id == owner and row.created_at > created
+            assert expires > datetime.now(UTC) + timedelta(hours=3)
+
+        # The old link, membership, invitation, approval and replay all stop working.
+        for headers in (host, guest, stranger):
+            assert http.get("/api/groups/" + old["id"], headers=headers).status_code == 404
+        assert http.post("/api/groups/" + old["id"], headers=host, json=confirm).status_code == 404
+        assert send(http, stranger, old, "join", token=invited["invite"]).status_code == 404
+        refused = send(http, stranger, new, "join", token=invited["invite"])
+        assert (refused.status_code, refused.json()["error"]) == (409, "invite_invalid")
+        assert http.get("/api/groups/" + new["id"], headers=guest).status_code == 403
+        assert http.get("/api/groups", headers=guest).json() == []
+        stale = send(http, host, new, "confirm", action=locked["review"]["action"])
+        assert stale.status_code == 409
+
+        # The placed order is untouched, and the same key in the new group is a different order.
+        assert http.get("/api/orders", headers=host).json()[0]["order_id"] == orders[0]["order_id"]
+        ready = send(http, host, new, "item", dish_id="D9001", quantity=1).json()
+        ready = send(http, host, ready, "preview").json()
+        again = http.post("/api/groups/" + new["id"], headers=host, json=dict(
+            operation="confirm", expected_version=ready["version"], key=order_key,
+            action=ready["review"]["action"]))
+        assert again.status_code == 200, again.text
+        kept = {o["order_id"]: o for o in http.get("/api/orders", headers=host).json()}
+        assert len(kept) == 2
+        first = kept[orders[0]["order_id"]]
+        assert first["cart"] == orders[0]["cart"] and first["placed_at"] == orders[0]["placed_at"]
+        assert first["events"][:len(orders[0]["events"])] == orders[0]["events"]
+
+
+def test_concurrent_creation_reuses_only_the_hosts_own_ended_rows():
+    with running() as http:
+        host, other = issue(http), issue(http)
+        mine = [start(http, host) for _ in range(10)]
+        theirs = [start(http, other) for _ in range(2)]
+        end(*mine[:3], *theirs)
+
+        def create(_):
+            return http.post("/api/groups", headers=host, json={"budget_paise": 50000})
+
+        def visit(n):
+            return http.get("/api/groups/" + mine[n % 10]["id"], headers=host)
+
+        with ThreadPoolExecutor(8) as pool:
+            reads = pool.map(visit, range(20))
+            made = list(pool.map(create, range(8)))
+            assert {r.status_code for r in reads} <= {200, 404}
+        assert sorted(r.status_code for r in made) == [200] * 3 + [409] * 5
+        assert {r.json()["error"] for r in made if r.status_code == 409} == {"group_limit"}
+        rows = owned_rows(mine[5]["id"])
+        fresh = {UUID(r.json()["id"]) for r in made if r.status_code == 200}
+        assert len(fresh) == 3
+        assert set(rows) == fresh | {UUID(g["id"]) for g in mine[3:]}
+        for group in mine[3:]:
+            assert http.get("/api/groups/" + group["id"], headers=host).status_code == 200
+        # Another host's ended rows were neither taken nor counted.
+        assert set(owned_rows(theirs[0]["id"])) == {UUID(g["id"]) for g in theirs}
+        with Session(app.state.engine) as db:
+            assert db.scalar(select(func.count()).select_from(GroupOrder)) == 12
+        # Many more rounds never store more than ten.
+        for _ in range(4):
+            end(*({"id": gid} for gid in owned_rows(rows[0])[:4]))
+            app.state.limiter.windows.clear()
+            with ThreadPoolExecutor(6) as pool:
+                codes = sorted(r.status_code for r in pool.map(create, range(6)))
+            assert codes == [200] * 4 + [409] * 2
+            with Session(app.state.engine) as db:
+                rows = [g.id for g in db.scalars(select(GroupOrder)).all()
+                        if str(g.id) not in {t["id"] for t in theirs}]
+            assert len(rows) == 10
+
+
+def test_creation_waits_for_an_edit_of_the_same_ended_row():
+    """Group edits lock the row and then the profile. Creation must use the same order."""
+    with running() as http:
+        host = issue(http)
+        group = start(http, host)
+        end(group)
+        with Session(app.state.engine) as edit, ThreadPoolExecutor(1) as pool:
+            row = edit.scalar(select(GroupOrder).where(GroupOrder.id == group["id"])
+                              .with_for_update())
+            made = pool.submit(http.post, "/api/groups", headers=host,
+                               json={"budget_paise": 50000})
+            with pytest.raises(TimeoutError):
+                made.result(timeout=0.7)
+            # An edit takes the profile second. It must be free, or both would deadlock.
+            edit.execute(text("SELECT 1 FROM user_profiles WHERE user_id = :u FOR UPDATE NOWAIT"),
+                         {"u": row.owner_id})
+            edit.commit()
+            assert made.result(timeout=10).status_code == 200
+
+
+def test_database_failures_are_logged_without_customer_details(monkeypatch, caplog):
+    import logging
+
+    with running() as http:
+        # Starting the server configures these loggers, so capture them afterwards.
+        monkeypatch.setattr(logging.getLogger("uvicorn"), "propagate", True)
+        monkeypatch.setattr(logging.getLogger("uvicorn.error"), "propagate", True)
+        host = issue(http)
+        group = start(http, host)
+        with app.state.engine.connect() as conn:
+            role = conn.scalar(text("SELECT current_user"))
+            conn.exec_driver_sql("SET ROLE NONE")
+            conn.exec_driver_sql(f"REVOKE INSERT, UPDATE ON group_orders FROM {role}")
+            conn.commit()
+            conn.invalidate()
+        failed = http.post("/api/groups", headers=host, json={"budget_paise": 300000})
+        edited = send(http, host, group, "item", dish_id="D9001", quantity=1)
+    for response in (failed, edited):
+        assert response.status_code == 503 and response.json() == {"error": "unavailable"}
+    lines = [r.getMessage() for r in caplog.records if "database failure" in r.getMessage()]
+    assert lines == [
+        "database failure method=POST route=/api/groups kind=ProgrammingError sqlstate=42501",
+        "database failure method=POST route=/api/groups/{gid} kind=ProgrammingError sqlstate=42501",
+    ]
+    for private in (host["Authorization"][7:], group["id"], "permission denied", "300000", "D9001"):
+        assert private not in caplog.text

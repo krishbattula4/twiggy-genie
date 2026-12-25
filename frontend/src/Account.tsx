@@ -19,6 +19,9 @@ function failureDetail(error: unknown) {
 
 type AccountStage = 'Readiness check' | 'Sign-in' | 'Registration' | 'Profile update'
 
+// Says what to do without stating that the email belongs to someone.
+const ACCOUNT_NOT_CREATED = 'We couldn’t create an account with these details. If you already have one, sign in instead.'
+
 function submissionFailure(stage: AccountStage, error: unknown, limited: boolean) {
   const status = error instanceof AccountError ? error.status : 0
   if (limited) {
@@ -29,7 +32,7 @@ function submissionFailure(stage: AccountStage, error: unknown, limited: boolean
   if (stage === 'Sign-in' && status === 401) return 'Sign-in rejected (HTTP 401). Check your email and password.'
   if (status === 422) return 'Check your details and try again.'
   if (stage === 'Registration') {
-    if (status === 409) return 'Registration unavailable. Try signing in.'
+    if (status === 409) return ACCOUNT_NOT_CREATED
     return `Registration could not be confirmed (${failureDetail(error)}). Try signing in if your account was created.`
   }
   if (stage === 'Profile update') return `Profile update could not be confirmed (${failureDetail(error)}). Check your profile before trying again.`
@@ -214,6 +217,8 @@ export function Account({
   const [busy, setBusy] = useState(false)
   const inFlight = useRef(false)
   const authAttempt = useRef<AbortController | null>(null)
+  const form = useRef<HTMLFormElement>(null)
+  const [knownEmail, setKnownEmail] = useState('')
   const [progress, setProgress] = useState('')
   const [pendingToken, setPendingToken] = useState<CustomerSession>()
   const [retryAt, setRetryAt] = useState(0)
@@ -248,6 +253,7 @@ export function Account({
         throw new Error('Unexpected profile response')
       }
       setPendingToken(undefined)
+      setKnownEmail('')
       setSession({ token, profile })
     } catch (error) {
       if (signal.aborted) return
@@ -337,6 +343,13 @@ export function Account({
     }
   }
 
+  /** Keeps the typed email only, in memory. The password is never carried over. */
+  function signInInstead() {
+    setKnownEmail(form.current?.querySelector<HTMLInputElement>('input[name=email]')?.value.trim() ?? '')
+    setRegister(false)
+    setMessage('')
+  }
+
   async function logout() {
     if (!session || inFlight.current) return
     inFlight.current = true
@@ -374,15 +387,15 @@ export function Account({
         <p className="invite-note">You’ve been invited to a group order. Sign in or create an account to join it.</p>
       )}
 
-      <form key={mode + session?.profile.version} onSubmit={submit} className="account-form">
+      <form ref={form} key={mode + session?.profile.version} onSubmit={submit} className="account-form">
         <fieldset disabled={busy || signingOut || Boolean(retryAt)} className="account-fields">
           {!session && !pendingToken && (
             <>
               <label>
                 Email
-                <input name="email" type="email" autoComplete="username" required />
+                <input name="email" type="email" autoComplete="username" defaultValue={knownEmail} required />
               </label>
-              <PasswordField register={register} />
+              <PasswordField register={register} focus={Boolean(knownEmail)} />
             </>
           )}
           {(session || register) && <Preferences profile={session?.profile} />}
@@ -400,7 +413,7 @@ export function Account({
               <button
                 type="button"
                 className="btn-soft"
-                onClick={() => { setRegister(!register); setMessage('') }}
+                onClick={() => { setKnownEmail(''); setRegister(!register); setMessage('') }}
               >
                 {register ? 'Sign in instead' : 'Create account'}
               </button>
@@ -410,6 +423,9 @@ export function Account({
       </form>
       {(progress || signingOut) && <p className="muted-copy" role="status">{signingOut ? 'Signing out…' : progress}</p>}
       {message && <p className="account-message" role="alert">{message}</p>}
+      {register && !session && message === ACCOUNT_NOT_CREATED && (
+        <button type="button" className="btn-soft" disabled={busy} onClick={signInInstead}>Sign in with this email</button>
+      )}
       {session && (
         <SavedAddresses
           token={session.token}

@@ -146,3 +146,13 @@ provider traffic and deployment remain separate decisions.
 - Terms saved earlier are recognised when a synonym is reviewed later. Nothing is rewritten and no migration is needed.
 - The page overflow came from visually hidden labels placed relative to the page instead of the conversation. Containing them was chosen over hiding the symptom alone.
 - Each reply keeps the public menu data of its options inside the existing conversation record of at most 20 turns.
+
+## P12-K.1 group creation and duplicate registration, 2026-12-25
+
+- P12-J deleted a host's ended groups before creating one. The production runtime role may not delete from `group_orders`, so every creation failed with PostgreSQL error 42501. Tests connected as the table owner and could not notice.
+- An ended row is reused under a new ID instead. Granting DELETE was rejected because it would let the runtime remove any group, including active ones.
+- No other table refers to a group. Members, dishes, invitation, review and replies are all inside the replaced data. The new ID also separates order replay keys, so a reused row cannot return an earlier order.
+- Creation locks the ended row before the profile, in the same order as group edits.
+- `RUNTIME_GRANTS` in `backend/testing.py` mirrors the reviewed production rights, and every group test connects with them. Update it together with any reviewed grant.
+- Database failures are logged with the method, route template, error class and SQLSTATE only. PostgreSQL messages can quote customer values, so they are left out.
+- A repeated email still returns 409. The page does not say that the email is registered, and offers sign-in with the typed email. The status itself still tells a caller that registration was refused, limited by the existing rate limit.

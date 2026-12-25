@@ -203,3 +203,22 @@ test('links can be turned off, other cities are explained and a basket can be re
   await button(basket(page), 'Remove Plain').click()
   await expect(kitchen(page, 'Demo % Kitchen')).toBeVisible()
 })
+
+test('a service failure while creating a group is explained and can be retried', async ({ page }) => {
+  await page.setViewportSize(DESKTOP)
+  await register(page, '3000')
+  await button(page, 'Group order').click()
+  await panel(page).getByLabel('Group budget in rupees').fill('3000')
+  await page.route('**/api/groups', route => route.request().method() === 'POST'
+    ? route.fulfill({ status: 503, json: { error: 'unavailable' } }) : route.continue())
+  await button(page, 'Create group').click()
+  const alert = panel(page).getByRole('alert')
+  await expect(alert).toContainText('temporarily unavailable')
+  await expect(alert).toContainText('Your details are fine')
+  await expect(alert).not.toContainText('Check the submitted details')
+  await expect(panel(page).getByLabel('Group budget in rupees')).toHaveValue('3000')
+  await page.unroute('**/api/groups')
+  await button(page, 'Create group').click()
+  await expect(panel(page).getByText('Group budget ₹3,000', { exact: false })).toBeVisible()
+  await expect(alert).toHaveCount(0)
+})

@@ -6,7 +6,7 @@ import secrets
 import socket
 import threading
 import time
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from unittest.mock import patch
 
 import httpx
@@ -20,7 +20,7 @@ from app.db import build_engine
 from app.main import app
 from fixtures_catalog import synthetic
 from seed import official_catalog, seed
-from testing import disposable, migrate
+from testing import disposable, migrate, runtime_role
 
 REQUIRED = {
     "search_restaurants": [],
@@ -35,18 +35,19 @@ REQUIRED = {
 
 
 @contextmanager
-def running(official=False):
-    with disposable() as settings, socket.socket() as sock:
+def running(official=False, restricted=False):
+    """Restricted servers connect with production's runtime rights instead of the table owner's."""
+    with disposable() as settings, socket.socket() as sock, ExitStack() as cleanup:
         engine = build_engine(settings)
-        try:
-            migrate(engine)
-            with engine.begin() as conn:
-                if official:
-                    seed(conn, *official_catalog())
-                else:
-                    synthetic(conn)
-        finally:
-            engine.dispose()
+        cleanup.callback(engine.dispose)
+        migrate(engine)
+        with engine.begin() as conn:
+            if official:
+                seed(conn, *official_catalog())
+            else:
+                synthetic(conn)
+        login = cleanup.enter_context(runtime_role(engine)) if restricted else {}
+        engine.dispose()
 
         sock.bind(("127.0.0.1", 0))
         origin = f"http://127.0.0.1:{sock.getsockname()[1]}"
@@ -56,6 +57,7 @@ def running(official=False):
             MCP_ORIGIN=origin,
             AI_ENABLED="false",
             JWT_SECRET=secrets.token_hex(48),
+            **login,
         ):
             server = uvicorn.Server(
                 uvicorn.Config(

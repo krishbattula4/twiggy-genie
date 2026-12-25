@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import func, select
 
 from ..commerce.cart import ActiveCart
 from ..commerce.checkout import external_placement, preview
@@ -238,18 +238,16 @@ def recommendations(db: DB, owner: Owner, filters: Annotated[Filters, Query()]):
 
 @router.post("/groups")
 def create(payload: Create, db: DB, owner: Owner):
-    ctx = Context(db, owner)  # Its profile lock makes the count below race-free.
-    # Ended groups can no longer be opened. Placed orders are stored separately.
-    db.execute(
-        delete(GroupOrder)
-        .where(
-            GroupOrder.owner_id == owner.id,
-            GroupOrder.data["expires"].astext <= utc().isoformat(),
-        )
-        .execution_options(synchronize_session=False)
+    mine = GroupOrder.owner_id == owner.id
+    ended = GroupOrder.data["expires"].astext <= utc().isoformat()
+    # An ended group can no longer be opened, so its row is reused. The runtime role may not
+    # delete groups. Locked before the profile, in the same order as group edits.
+    spare = db.scalar(
+        select(GroupOrder).where(mine, ended).order_by(GroupOrder.id).limit(1).with_for_update()
     )
-    held = select(func.count()).select_from(GroupOrder).where(GroupOrder.owner_id == owner.id)
-    if db.scalar(held) >= MAX_ACTIVE_GROUPS:
+    ctx = Context(db, owner)  # Its profile lock makes the count below race-free.
+    active = select(func.count()).select_from(GroupOrder).where(mine, ~ended)
+    if db.scalar(active) >= MAX_ACTIVE_GROUPS:
         raise Conflict("group_limit")
     data = dict(
         owner=str(owner.id),
@@ -260,7 +258,10 @@ def create(payload: Create, db: DB, owner: Owner):
         invite=None,
         replays={},
     )
-    group = GroupOrder(owner_id=owner.id, data=data, version=1)
+    # Everything about a group is in these columns. The new ID ends old links and separates
+    # order replay keys. Placed orders are stored in their own tables and are not touched.
+    group = spare or GroupOrder(owner_id=owner.id)
+    group.id, group.version, group.data, group.created_at = uuid4(), 1, data, utc()
     db.add(group)
     db.flush()
     result = summary(group, data, {str(owner.id): ctx}, str(owner.id))

@@ -42,3 +42,37 @@ test('register, sign in, edit, reload and sign out with a real API', async ({ pa
   await expect(page.getByRole('alert')).toHaveText('Signed out.')
   await expect(page.getByLabel('Email')).toHaveValue('')
 })
+
+test('an email that already has an account offers sign-in and changes nothing', async ({ page }) => {
+  const email = randomUUID() + '@example.org'
+  const password = randomUUID()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const submit = async (address: string, secret: string, city: string) => {
+    await page.getByLabel('Email').fill(address)
+    await page.getByLabel(/^Password/).fill(secret)
+    await page.getByLabel('City').selectOption(city)
+    await page.getByLabel('Diet').selectOption('veg')
+    await button('Create account').click()
+  }
+  await page.goto('/')
+  await button('Create account').click()
+  await submit(email, password, 'Pune')
+  await expect(page.getByRole('alert')).toContainText('Account created')
+  await button('Create account').click()
+  await submit(email.toUpperCase(), randomUUID(), 'Mumbai')
+  const alert = page.getByRole('alert')
+  await expect(alert).toContainText('We couldn’t create an account with these details')
+  // It does not state that the email is registered, or repeat it.
+  await expect(alert).not.toContainText(/already (exists|registered|taken)|@example/i)
+  await button('Sign in with this email').click()
+  await expect(page.getByRole('heading', { name: 'Sign in', exact: true })).toBeVisible()
+  await expect(page.getByLabel('Email')).toHaveValue(email.toUpperCase())
+  await expect(page.getByLabel(/^Password/)).toHaveValue('')
+  await expect(page.getByLabel(/^Password/)).toBeFocused()
+  await expect(alert).toHaveCount(0)
+  expect(await page.evaluate(() => [...Object.keys(localStorage), ...Object.keys(sessionStorage)])).toEqual(['theme'])
+  await page.getByLabel(/^Password/).fill(password)
+  await button('Sign in').click()
+  await button('Account & profile').click()
+  await expect(page.getByLabel('City')).toHaveValue('Pune')
+})

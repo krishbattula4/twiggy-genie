@@ -35,6 +35,7 @@ from .commerce.contracts import (
     Write,
 )
 from .commerce.orders import track
+from .db import log_failure
 from .inputs import Input
 from .models import CITIES, DIETS
 
@@ -245,7 +246,8 @@ def execute(request, binding, args):
                 return encode(result)
     except Conflict as exc:
         return encode(failure(exc.code))
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        log_failure("POST", "/mcp", exc)
         return encode(failure("unavailable"))
 
 

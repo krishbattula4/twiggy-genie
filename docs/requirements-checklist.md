@@ -637,3 +637,18 @@ The organizer's full scoring rubric is not available to this project, so this au
 No new blocker was found. Eight original evaluation cases remain incomplete, as before P12-K. The tracker position was checked in a recording, not by a permanent test. One new layout test first failed on a 12 px gap below the newest reply. The gap was fixed and the test passed. The checkout, voice panel and catalog suites ran before that last 12 px adjustment.
 
 The first CI run on `5a43d59` passed all backend tests and 58 of 59 browser tests. The password test was refused by the registration limit (HTTP 429), because the general group shares one server and the new tests added sign-ups. Local runs had split the files and did not show it. The new tests now run as their own group. Application code and the limit are unchanged.
+
+## P12-K.1 group creation and duplicate registration, 2026-12-25
+
+Local implementation on top of `9dd363f`. Not committed or deployed when written. No migration, permission change, production write or live inference.
+
+| Requirement | Before | Local result |
+| --- | --- | --- |
+| Create a group in production | 503 for every customer since P12-J. No group was created after that deployment | Works with production's rights |
+| Reused rows | Not applicable | Old link, membership, dishes, invitation, approval and replies are gone. Placed orders and their history are unchanged |
+| Limits and concurrency | Ten active groups | Eight simultaneous requests filled exactly three free places. Never more than ten rows. Other hosts' rows untouched |
+| Service failure | "Check the submitted details and try again." Nothing logged | Says the service is unavailable and the details are fine. The error code is logged without customer data |
+| Duplicate email | Refused correctly, but with an unclear message and the typed email lost | Clear message and "Sign in with this email". Password never carried over |
+| Case and concurrency | Correct | Four simultaneous spellings created one account. The existing account was unchanged |
+
+Checks: 97 backend tests (groups, accounts, recommendations, MCP and history privacy) and 31 browser tests (groups, accounts, passwords, shell and sign-in) passed, with Ruff, type check and lint. Three of the group tests fail on the published code. Full suites were not repeated.

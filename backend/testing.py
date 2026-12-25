@@ -40,6 +40,39 @@ def disposable():
         admin.dispose()
 
 
+# The rights production gives its runtime login. Tests that connect as the table owner cannot
+# notice a missing one. Update this together with any reviewed production grant.
+RUNTIME_GRANTS = {
+    "SELECT": "alembic_version allergens dish_allergens dishes provider_eligibility "
+    "provider_ledger restaurants",
+    "SELECT, INSERT": "commerce_replays genie_requests order_items order_status_history orders "
+    "provider_attempts",
+    "SELECT, INSERT, UPDATE": "addresses carts group_orders order_confirmations user_profiles "
+    "users",
+    "SELECT, INSERT, DELETE": "cloudflare_session_consents profile_allergens",
+    "SELECT, INSERT, UPDATE, DELETE": "cart_items customer_session_grants genie_sessions",
+    "UPDATE(id)": "dishes orders restaurants",
+    "UPDATE(result, retry_at)": "provider_attempts",
+}
+
+
+@contextmanager
+def runtime_role(engine):
+    """A throwaway role limited like production, and the connection option that selects it."""
+    role = "runtime_" + uuid4().hex
+    with engine.begin() as conn:
+        conn.exec_driver_sql(f"CREATE ROLE {role}")
+        conn.exec_driver_sql(f"GRANT USAGE ON SCHEMA public TO {role}")
+        for rights, tables in RUNTIME_GRANTS.items():
+            conn.exec_driver_sql(f"GRANT {rights} ON {', '.join(tables.split())} TO {role}")
+    try:
+        yield {"PGOPTIONS": f"-c role={role}"}
+    finally:
+        with engine.begin() as conn:
+            conn.exec_driver_sql(f"DROP OWNED BY {role}")
+            conn.exec_driver_sql(f"DROP ROLE {role}")
+
+
 def migrate(engine, action=command.upgrade, *args):
     config = Config(str(ROOT / "backend/alembic.ini"))
     with engine.connect() as connection:
