@@ -33,7 +33,7 @@ The owner approved local work only. No model request, migration or production ch
 | Check | Result |
 | --- | --- |
 | Backend tests, mocked provider | 929 passed and 1 skipped in each of three modes: better reading on, both settings off, and both on |
-| Browser tests | 80 passed on the final interface. One later backend fix, for "how long will it take" after an order, is covered by backend tests |
+| Browser tests | 80 passed on the final version. A header shortcut for group orders was removed inside a restaurant, so one test now opens group orders from the menu |
 | New customer walk | Sign-up to a cancelled order, at 390 and 320 pixels wide and on a desktop screen |
 | Contrast, target size and sideways scrolling | 68 checks over six pages, five screen sizes and both themes, no fault. Planted faults were found |
 | Interrupted and invalid input | Dropped sign-up, chat reply and address check, double press, bad email and bad coordinates each gave a clear next step |

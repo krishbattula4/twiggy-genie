@@ -153,7 +153,7 @@ test('links can be turned off, other cities are explained and a basket can be re
   test.setTimeout(90000)
   const login = await register(page, '500')
   await addFromCatalog(page, 'Garden')
-  await button(page, 'Order as a group').click()
+  await button(page, 'Group order').click()
   await panel(page).getByLabel('Group budget in rupees').fill('900')
   await expect(panel(page).getByText('Your saved budget of ₹500 also limits the group.', { exact: false })).toBeVisible()
   await button(page, 'Create group').click()

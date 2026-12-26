@@ -916,10 +916,12 @@ export function Shop({
                       <span>All restaurants</span>
                     </button>
                   )}
-                  <button type="button" className="btn-soft btn-compact catalog-group" onClick={() => navigateTo('group')}>
-                    <Users aria-hidden size={14} />
-                    <span>Order as a group</span>
-                  </button>
+                  {!menu && (
+                    <button type="button" className="btn-soft btn-compact catalog-group" onClick={() => navigateTo('group')}>
+                      <Users aria-hidden size={14} />
+                      <span>Order as a group</span>
+                    </button>
+                  )}
                   {renderCartButton('Toggle cart')}
                 </div>
               </div>
