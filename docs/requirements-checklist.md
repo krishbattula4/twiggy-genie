@@ -4,7 +4,7 @@
 
 This section describes the app now. Everything below it is a dated record. Words such as "pending", "disabled" and "not deployed" there describe that date.
 
-Production: website on Vercel, backend on Render at `158c212`, database on Neon at revision 0007. AI is on, and each customer opts in. Commits after `158c212` change documents and test wording only.
+Production: website on Vercel, backend on Render, both at `515a655` since 2026-12-26, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The hosted and live model scores in the README were measured on the earlier version `158c212`.
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
@@ -20,15 +20,30 @@ Production: website on Vercel, backend on Render at `158c212`, database on Neon 
 
 Open points:
 
-- Registering an existing email shows a clear message in local tests. That screen has not been checked on the hosted app.
+- Swapping a dish for "something less spicy" looks only for a milder version of the same food. If the restaurant has none, Genie says that nothing fits, although other milder dishes may be on the menu. Found on the hosted app on 2026-12-26 with paneer in two of six cities. The cart does not change.
+- `get_menu` returns 20 dishes by default and `next_offset` for the rest. A restaurant has 25, so a client needs a second page or `limit`.
 - The model only suggests a tool. Every accepted suggestion in the live test matched local code.
 - The hosted evaluation runner is private, so others cannot repeat the hosted figures. The offline commands are public.
 - Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
 - The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
 
-### P14.1 product experience, 2026-12-26 (local branch, not deployed)
+### P14.1 release, 2026-12-26
 
-The owner approved local work only. No model request, migration or production change was made.
+The owner approved the release after an independent review. CI passed on `main` at `515a655`, then the backend and the website were deployed. There was no migration, no setting change and no model request.
+
+| Hosted check | Result |
+| --- | --- |
+| Accounts and addresses | Sign-up, sign-in, wrong and short passwords, an email that already exists, a location outside the city, saved addresses and account isolation |
+| Orders | Review before ordering, a second approval above ₹2,000, status, live tracking and cancellation within 15 seconds |
+| Customer walk on a phone and a desktop screen | Automatic sign-in, simulated address label, consent by keyboard, consent on and off again (phone only), group order, cart, confirmation, tracking and sign-out. No browser error |
+| Drinks in six cities | Genie said that no menu has drinks and never offered food as a drink |
+| MCP | Eight tools, the token contract, and refusals for diet, allergens, budget, closed restaurants, missing or invented confirmations and other customers' orders |
+| Reply time | One reply took 21 seconds. Twelve repeats took 1.5 to 3.1 seconds. The cause is unknown |
+| Usage ledger | Unchanged |
+
+### P14.1 product experience, 2026-12-26 (local results before the release)
+
+This part was local work. No model request, migration or production change was made for it.
 
 | Check | Result |
 | --- | --- |
@@ -43,7 +58,7 @@ The owner approved local work only. No model request, migration or production ch
 | Mixed versions during a release | The earlier page with the new server and the new page with the earlier server each completed sign-up, a chat order, tracking and a group. The new page cannot check a new address until the server is updated |
 | Speed, production builds with 250 ms added to each request | Sign-up to first chat 2.3 s to 1.4 s, sign-in 1.4 s to 0.9 s, chat reply unchanged at 0.9 s |
 
-### P13-E.5 privacy, allergy and budget corrections, 2026-12-26 (local branch, not deployed)
+### P13-E.5 privacy, allergy and budget corrections, 2026-12-26 (deployed the same day)
 
 The owner turned `GENIE_UNDERSTANDING` on in production and approved this local work. No model request was made.
 

@@ -1,6 +1,6 @@
 # Understanding everyday requests
 
-**Status, 2026-12-26.** `GENIE_UNDERSTANDING` is on in production since 13:27 IST. `GENIE_RECOVERY` is off, and this layer has never made a live model request. The privacy and [food search corrections](#food-search-and-limits) below are live since 16:35 IST the same day, commit `7ccf5cf`. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
+**Status, 2026-12-26.** `GENIE_UNDERSTANDING` is on in production since 13:27 IST. `GENIE_RECOVERY` is off, and this layer has never made a live model request. The privacy and [food search corrections](#food-search-and-limits) below are live since 16:35 IST the same day, commit `7ccf5cf`. [Kinds of food and help](#kinds-of-food-and-help-with-the-order) are live since 20:24 IST, commit `515a655`. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
 
 Genie's first parser expects ordering language. It reads "I had a long day, surprise me" as a dish name and finds nothing. This layer reads the message first, and asks the model only when local code is unsure.
 
@@ -147,7 +147,7 @@ Run it from `backend` with `python -m evaluation.discovery`, or with `--sealed h
 
 ## Kinds of food and help with the order
 
-**Status: local branch, not deployed.** A customer asked for something cold to drink and got ordinary dishes. Genie had no idea of a drink as a kind of food, so it fell back to general suggestions.
+**Status: live since 2026-12-26, commit `515a655`.** A customer asked for something cold to drink and got ordinary dishes. Genie had no idea of a drink as a kind of food, so it fell back to general suggestions.
 
 - **Drinks, desserts, snacks and meals** are now read as kinds of food in English, Hindi and Hinglish. The catalog has no drinks in any city. Genie looks, says so, and names the kinds of food that are open within the customer's limits. It never offers food as a drink.
 - **Hot, cold, light and filling** are not recorded in the menus. Genie still suggests dishes and says that it cannot verify the word.
@@ -181,7 +181,8 @@ A local fallback never counts as correct. In a rehearsal with fake replies, a mo
 1. Done on 2026-12-26: website and backend deployed with both settings unset.
 2. Done on 2026-12-26: `GENIE_UNDERSTANDING=true`. Hosted ordering checks passed in local mode, and the usage ledger did not change.
 3. Done on 2026-12-26: the corrections above deployed. Only the backend changed, with no migration. [Hosted checks](deployment-plan.md) passed.
-4. Next: run the live check once, as described above. If it fails or stops, recovery stays off. The better reading stays either way.
-5. Only if it passes, and with separate approval: set `GENIE_RECOVERY=true` in Render.
-6. To return to the earlier behaviour, set `GENIE_UNDERSTANDING=false`.
-7. To undo the release, redeploy the previous backend, then the previous website. There is no migration, and sessions opened on either version worked on the other in a local test. Customers have to enable AI again.
+4. Done on 2026-12-26: kinds of food, help and the simpler website deployed, with no migration. [Hosted checks](requirements-checklist.md#p141-release-2026-12-26) passed.
+5. Next: run the live check once, as described above. If it fails or stops, recovery stays off. The better reading stays either way.
+6. Only if it passes, and with separate approval: set `GENIE_RECOVERY=true` in Render.
+7. To return to the earlier behaviour, set `GENIE_UNDERSTANDING=false`.
+8. To undo the release, redeploy the previous website, then the previous backend. There is no migration, and sessions opened on either version worked on the other in a local test. Customers have to enable AI again.

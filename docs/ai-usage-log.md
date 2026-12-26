@@ -341,3 +341,7 @@ the address had to be entered repeatedly, then asked for a review of the whole c
 the app in a real browser, corrected the defects it found and wrote the tests. Its first version of the delivery time answer
 broke the same question after an order was placed. The conversation set showed this before the commit, and a test now covers
 it. No model request, migration, deployment or push.
+
+P14.1 release and audit, 2026-12-26: the owner had the work reviewed independently and approved the merge, both deployments
+and hosted checks. Claude Code carried them out and then audited the live app against the requirements. The audit found that
+a swap for something less spicy can wrongly say that nothing fits. It is listed as an open point. No model request was made.
