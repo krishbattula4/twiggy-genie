@@ -655,7 +655,8 @@ def test_cuisine_merchant_and_plural_parsing(demo):
     dish = parse("chicken thali for two", {})
     assert dish.query == "chicken thali" and "cuisine" not in dish.filters and dish.quantity == 2
     bare = parse("biryani", {})
-    assert bare.filters.get("cuisine") == "biryani" and bare.query == ""
+    # A dish as well as a cuisine label. A Biryani restaurant may also sell something else.
+    assert bare.query == "biryani" and "cuisine" not in bare.filters
 
     # Merchant reference isolates words/digits inside merchant name from spice/quantity filters.
     merchant = parse("order from Chili Corner 4, whatever they recommend", {})

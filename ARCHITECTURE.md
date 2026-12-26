@@ -123,7 +123,7 @@ Tradeoffs:
 
 Uncertain usage pauses new requests. The account review also expires after at most 30 days, and Genie then stays in local mode until it is renewed. Details are in [consent and limits](docs/p11-c-workers-ai.md).
 
-**Understanding layer.** `GENIE_UNDERSTANDING` adds a local reader for everyday requests. `GENIE_RECOVERY` lets the model help with the unclear ones, with more operations to choose from and 1,024 output tokens within the same 200-neuron reservation. Both are off by default. Turning the first off restores the path described above. See [Understanding everyday requests](docs/understanding.md).
+**Understanding layer.** `GENIE_UNDERSTANDING` adds a local reader for everyday requests. `GENIE_RECOVERY` lets the model help with the unclear ones, with more operations to choose from and 1,024 output tokens within the same 200-neuron reservation. Both default to off. The first is on in production. `phrases.py` rewrites amounts and avoided foods into one form before either parser runs, and `nothing.py` explains an empty result from what the menus contain. Turning the first off restores the path described above. See [Understanding everyday requests](docs/understanding.md).
 
 ## Sessions
 

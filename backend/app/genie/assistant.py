@@ -20,9 +20,19 @@ from ..p9.time_aware import (
     parse_open_hours,
 )
 from . import advisor, consent, orders, store
-from .controller import Controller, pick
-from .language import BLOCK, CUISINE_TERMS, EXCLUSION, Ask, OrderRequest, Plan, parse
-from .privacy import besides_order, personal, private_besides_order
+from .controller import Controller, pick, singular
+from .language import (
+    BLOCK,
+    CUISINE_TERMS,
+    EXCLUSION,
+    Ask,
+    OrderRequest,
+    Plan,
+    cuisine_named,
+    parse,
+)
+from .nothing import listed
+from .privacy import besides_order, private_besides_order, stays_here
 from .reader import (
     OPEN,
     WORD,
@@ -163,6 +173,13 @@ def avoiding(m):
     return bool(m.allergens and set(m.words) & AVOIDANCE)
 
 
+def either(m, food):
+    """The separate foods in "chicken and rice", when they are joined that way. At most three."""
+    foods = list(dict.fromkeys(food.split()))
+    joined = re.search(r"\b(?:and|or|aur|ya)\b|[,&/]", m.text)
+    return foods[:3] if joined and len(foods) > 1 else []
+
+
 def _plan(operation, index=None, quantity=None, *, mild=False, words=""):
     return Plan(operation, index, quantity, {}, "", False, mild, words)
 
@@ -174,13 +191,18 @@ class Assistant(Controller):
         self.advisor = provider if recovery() and hasattr(provider, "advise") else None
         super().__init__(turn, memory, emit, None if self.advisor else provider, metrics, orders)
 
+    unwanted = frozenset()
+
     def now(self):
         return datetime.now(self.zone)
 
     async def dispatch(self, previous):
         raw = self.turn.text.strip()
+        # Judged as typed, before anything below repairs or translates a word.
+        hidden, local = private_besides_order(raw), stays_here(raw)
         m = message(raw)
-        hidden = private_besides_order(raw)
+        if local or stays_here(raw, m.text):
+            self.provider = self.advisor = None
         # The words as typed count too: a repaired spelling may never hide a blocked one.
         if hidden or BLOCK.search(besides_order(m.text)) or BLOCK.search(besides_order(raw)):
             # An open review or question is dropped exactly as the baseline does.
@@ -227,8 +249,24 @@ class Assistant(Controller):
                 return await self.do_talk(Reading("talk", True, "cancel"), m, scene, None)
             if not scene.lines:
                 raise stopped
-        if personal(raw):
-            self.provider = None
+        if self.unclear_allergen(m):
+            names = listed(m.allergens)
+            await self.emit("clarification_required", reason="allergen")
+            return await self.say(
+                f"Should I keep dishes that list {names} out? Say “no {names}”, or name only the "
+                "dish you want.",
+                f"Kya {names} wali dishes hata doon? “no {names}” likhein, ya sirf dish ka naam.",
+            )
+        self.unwanted = m.unwanted
+        if m.unwanted and not m.allergens and (
+            m.dish or not scene.lines or m.any("suggest", "swap", "eat", "hunger")
+        ):
+            wanted = preferences(m, scene)
+            return await self.follow(
+                Reading("search", True, m.dish, wish=wanted or Wish())
+                if set(m.dish.split()) & FOOD
+                else Reading("suggest", True, wish=wanted or OPEN), m, scene, None,
+            )
         if plan and self.settled(plan, m, scene):
             return await self.carry_out(plan)
         reading = read(m, scene)
@@ -277,6 +315,8 @@ class Assistant(Controller):
         words = set(plan.query.split())
         if any(w not in FOOD | MODIFIERS and not label(w) for w in words):
             return False  # Not certainly food, so it may be ordinary talk.
+        if plan.operation == "search" and either(m, plan.query):
+            return False  # Two foods may need two searches.
         if avoiding(m) and any(map(label, words)):
             return False  # "Allergic to dairy and egg" is not a search for egg.
         if plan.operation in {"add", "set", "remove", "swap"}:
@@ -305,7 +345,7 @@ class Assistant(Controller):
         """Preferences the strict parser drops without saying so, such as a meal or a mood."""
         return m.any(
             "breakfast", "brunch", "lunch", "evening_snack", "dinner", "late_night", "now",
-            "cheap", "costly", "fast", "sweet", "texture", "comfort", "rated", "light",
+            "cheap", "costly", "fast", "sweet", "texture", "comfort", "rated", "light", "mild",
         ) or m.any("spicy", "hot") and m.any("less", "negative")
 
     async def consult(self, m, scene, local):
@@ -617,7 +657,15 @@ class Assistant(Controller):
         self.intent = self.memory["last_op"] = "search"
         name = " ".join(w for w in reading.detail.split() if len(w) > 1)
         filters = dict(plan.filters) if plan else {}
-        if name in CUISINE_TERMS:
+        for key in ("min_spice", "max_spice", "spice_level"):
+            if reading.wish.min_spice is not None or reading.wish.max_spice is not None:
+                filters.pop(key, None)
+        kind, phrase = cuisine_named(m.text)
+        if kind:
+            filters["cuisine"] = kind
+            name = " ".join(w for w in name.split() if w not in phrase.split())
+            name = name if set(name.split()) & FOOD else ""  # "North Indian grub".
+        elif name in CUISINE_TERMS and name != "biryani":  # Which is a dish as well.
             filters["cuisine"], name = CUISINE_TERMS[name], ""
         # Try the words as written, then only those that are certainly food.
         food = " ".join(w for w in name.split() if w in FOOD or label(w))
@@ -645,6 +693,9 @@ class Assistant(Controller):
 
     async def recommend(self, wish, m, filters, query="", food=""):
         """Rank real matches. Everything shown came from the search tool under current limits."""
+        if m.stray:  # "Rice 150" probably means a price. Never search as if it were not there.
+            self.memory["need_budget"] = True
+            raise Ask("budget")
         shown = self.memory.get("cards", [])
         limits = dict(self.memory["limits"], **filters)
         for name, value in (("min_spice", wish.min_spice), ("max_spice", wish.max_spice)):
@@ -659,10 +710,19 @@ class Assistant(Controller):
         units = m.count if m.count and not m.any("when") else 1
         found = await self.gather(limits, query, period if wish.meal and not query else "", units)
         missed = []
-        for shorter in dict.fromkeys((food, re.sub(r"s\b", "", food))):
+        for shorter in dict.fromkeys((food, singular(food))):
             if not found and shorter and shorter != query:
                 query = shorter
                 found = await self.gather(limits, query, "", units)
+        parts = [] if found else either(m, singular(food))
+        for part in parts:  # "Chicken or paneer" may be two dishes.
+            found += await self.gather(limits, part, "", units)
+        if found and parts:
+            missed.append(f"single dish with {listed(parts)}")
+        if not found and limits.get("max_spice") == 1:
+            found = await self.gather(dict(limits, max_spice=2), query, "", units)
+            if found:
+                missed.append("dish marked 0 or 1 for spice")
         if not found and wish.cheaper:
             limits.pop("max_price", None)
             return await self.say(
@@ -674,6 +734,7 @@ class Assistant(Controller):
             limits.pop("cuisine")  # Other places sell sweets too. Still only sweet dishes.
             for word in ("jamun", "brownie", "kheer"):
                 found += await self.gather(limits, word, "", units)
+            missed += ["open dessert restaurant"] if found else []
         if not found and wish.inferred and limits.pop("cuisine", None):
             missed.append(f"{wish.cuisine} places")
             found = await self.gather(limits, query, period, units)
@@ -683,7 +744,16 @@ class Assistant(Controller):
         if not found:
             # The baseline search explains why: diet, allergens, budget, time or no such dish.
             empty = _plan("search")
-            empty.query, empty.filters = asked, dict(filters)
+            whole = await self.search(**dict(limits, query=asked, limit=30)) if asked else None
+            # Explain the phrase as said if the menus know it, otherwise its food words.
+            known = whole and whole.conflict_summary
+            empty.query = asked if known else singular(food) or asked
+            empty.filters = dict(filters)
+            if wish.cuisine and not wish.inferred:
+                empty.filters["cuisine"] = wish.cuisine
+            for key in ("min_spice", "max_spice"):
+                if limits.get(key) is not None:
+                    empty.filters[key] = limits[key]
             return await self.find(empty)
         keys = {
             "price": lambda x: (x.dish.price, x.dish.id),
@@ -693,30 +763,58 @@ class Assistant(Controller):
                 -_score_match(x, period, parse_open_hours(x.restaurant.open_hours))[0], x.dish.id
             ),
         }
+        if query and not wish.meal:
+            keys["fit"] = lambda x: 0  # A named dish keeps the service's order, however asked.
         chosen, repeats, names = [], [], set()
         for match in sorted(found, key=keys[wish.order]):  # Different dishes come first.
             (repeats if match.dish.name in names and not query else chosen).append(match)
             names.add(match.dish.name)
         chosen += repeats
-        self.memory["cards"] = [x.model_dump(mode="json") for x in chosen[:5]]
-        self.memory["cards_turn"] = str(self.turn.request_id)
-        self.memory["units"] = units
+        self.show(chosen, units)
         await self.emit("recommendations", cards=self.memory["cards"])
         await self.explain(wish, period, missed, query)
+
+    def unclear_allergen(self, m):
+        """"Rice hold the egg": an allergen apart from the food, said in words nobody here knows.
+
+        Searching would ignore what may be an allergy. One question costs much less.
+        """
+        others = {w for w in m.dish.split() if w in FOOD and not label(w)}
+        kept_out = set(self.memory.get("limits", {}).get("allergens", []))
+        if not others or avoiding(m) or set(m.allergens) <= kept_out:
+            return False
+        if not m.unknown and m.said("and", "or", "aur", "ya", "with", "plus", "wala", "wali"):
+            return False  # "Rice with egg" asks for both.
+        # Side by side they are one dish name, and the search explains any conflict with it.
+        runs = "".join("x" if kind in {"dish", "other"} else " " for _, kind in m.kinds)
+        for run in re.finditer("x+", runs):
+            words = m.words[run.start():run.end()]
+            # "Rice, egg is off limits": a comma means they were not one name.
+            together = " ".join(words) in " ".join(m.text.split())
+            if together and any(map(label, words)) and others & set(words):
+                return False
+        return True
+
+    def wanted(self, match):
+        """Not a food this message said no to. The search tool has no filter for that."""
+        name = match.dish.name.casefold()
+        return not any(word.rstrip("s") in name for word in self.unwanted)
 
     async def gather(self, limits, query, period, units=1):
         """Search pages, plus the two dishes most typical of a meal. One dish per restaurant."""
         cap = self.memory["limits"].get("max_total_paise")
-        base = dict(limits, limit=50)
+        base = dict(limits, limit=30)  # One dish per restaurant, and no city has more.
         if query:
             base["query"] = query
-        page = await self.call("search_restaurants", **base)
-        found = list(page.matches)
+        page = await self.search(**base)
+        if page is None:
+            return []
+        found = [x for x in page.matches if self.wanted(x)]
         cap = min(filter(None, (cap, page.constraints.max_total_paise)), default=None)
         if found and period and "cuisine" not in limits:
             for word in _PERIOD_KEYWORDS[period][:2]:
-                extra = await self.call("search_restaurants", **dict(limits, query=word, limit=10))
-                found += extra.matches
+                extra = await self.search(**dict(limits, query=word, limit=10))
+                found += filter(self.wanted, extra.matches if extra else [])
         unique = {x.dish.id: x for x in found if not cap or x.dish.price * 100 * units <= cap}
         return list(unique.values())
 

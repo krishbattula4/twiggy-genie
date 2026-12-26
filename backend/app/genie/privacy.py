@@ -1,14 +1,17 @@
 """What may be shown again, saved or sent. Three separate decisions, each closed by default.
 
 - `private` text is hidden from the page, never saved and never sent.
-- Saving also needs every word to be known (`language.history_text`).
-- Sending also needs `sendable_words`, which has its own shorter public list.
+- Saving, in the customer's own history, refuses `personal` text and needs every word to be known
+  (`language.history_text`).
+- Sending to a model refuses all of that and more (`stays_here`), and needs every word to be on a
+  shorter public list exactly as the customer typed it (`sendable_words`).
 
-A list of safe words does not make every combination safe. Spelled digits, contact details and
-personal circumstances are therefore refused for the message as a whole.
+The message is judged as typed, before any spelling repair, and once more afterwards. A repair can
+therefore neither hide a private word nor invent one. No list recognises every private sentence.
 """
 
 import re
+import unicodedata
 
 from .words import FOOD, MEANINGS, OFF_TOPIC, SENDABLE
 
@@ -123,9 +126,42 @@ _ABOUT_THIS = re.compile(
 )
 # The page's own Track and Cancel buttons send an order's number. The service still checks whose
 # order it is.
-_ORDER = re.compile(r"(?<![\w-])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\w-])")
+ORDER_NUMBER = re.compile(r"(?<![\w-])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\w-])")
 _DIET = re.compile(r"\b(halal|kosher|jain|vegan|veg|vegetarian|non-?veg|eggetarian)\b")
 MAX_SENT_WORDS = 16
+# Further reasons to keep a message from a model. History has its own rules above: it belongs to
+# the customer, while these words would reach another company.
+_KEPT_FROM_MODEL = re.compile(
+    # Money: having little, owing, waiting for it. Asking for low prices is fine.
+    r"\b(?:pay|pays|paid|paying|payday|owe|owed|owes|afford\w*|broke|saving|savings|rent|debt|loan|"
+    r"salary|income|wages?|job|udhaar|udhar|karz|paise|paisa|naukri)\b"
+    r"|\b(?:only|just|not|too|so) (?:have |got )?(?:a )?(?:little|less|short) (?:left|now|to)\b"
+    # Eating: not eating, not wanting to, or being held to something, in either word order.
+    r"|\b(?:no|not|never|dont|don't|didn't|cannot|can't|without|skip\w*|stop\w*|nahi|nahin|mat|kam|"
+    r"less)\b(?: \w+){0,3} (?:eat\w*|ate|food|meals?|appetite|hungry|hunger|bhook\w*|khan[ae]|"
+    r"khaan[ae]|khaya|khaun|breakfast|lunch|dinner)\b"
+    r"|\b(?:eat\w*|ate|food|meals?|appetite|bhook\w*|khan[ae]|khaan[ae]|khaya|breakfast|lunch|"
+    r"dinner)\b(?: \w+){0,2} (?:nahi|nahin|mat|never|nothing|chhod\w*|band)\b"
+    r"|\b(?:pick|picking|picked) at\b|\b(?:on|in) (?:the |a |my )?(?:\w+ )?(?:train|flight|bus|"
+    r"plane|car|taxi|cab)\b"
+    r"|\bthey (?:give|gave|serve) me\b|\bi (?:eat|ate|skip\w*|can only|am only|only)\b"
+    r"|\bonly (?:simple|soft|plain|light|bland|liquid|cold|warm)\b"
+    # Anything that has gone on for a while, or happens regularly.
+    r"|\b(?:for|since|these|last|past|few|some|many|kai|do|teen|har|every|most)\b(?: \w+)? "
+    r"(?:days?|weeks?|months?|years?|nights?|din|hafte|mahine|saal)\b"
+    r"|\b(?:always|as usual|these days|again as|hamesha|roz|daily)\b"
+    # Handing something over: where, when and to whom.
+    r"|\b(?:deliver|bring|leave|drop|put|come|call|ring|knock)\b.*\b(?:when|inside|outside|with|at|"
+    r"after|before|by)\b"
+    # Being on one's own, or somebody's special occasion.
+    r"|\b(?:by myself|on my own|just me|single|first night|hot things|secret\w*|"
+    r"without telling)\b"
+    # Things ending or not mattering.
+    r"|\b(?:sab|all|everything|it)(?: is| hai)? (?:khatam|over|finished|gone)\b|\bnothing matters\b"
+    r"|\blast (?:meal|supper|dinner|food|bite)\b"
+)
+_PARTY = frozenset("person persons people guest guests everyone".split())
+_INFLECTED = frozenset({"come", "came"})  # "coming" is on the public list.
 # Never sent. What is wanted matters to the model, who wants it does not.
 _FIRST_PERSON = frozenset(
     "i im ive id am my me mine myself we us our ours main mera meri mere mujhe hum humein hoon"
@@ -133,9 +169,15 @@ _FIRST_PERSON = frozenset(
 )
 
 
+def seen(raw):
+    """The message as a reader sees it: one form per letter and nothing invisible."""
+    text = unicodedata.normalize("NFKC", raw).casefold().replace("’", "'")
+    return " ".join("".join(c for c in text if unicodedata.category(c) != "Cf").split())
+
+
 def private(raw):
     """Contact details, credentials, identity numbers and addresses. Fails towards hiding."""
-    text = raw.casefold()
+    text = seen(raw)
     if _DIRECT.search(text) or _SPELLED.search(text) or _NUMERIC.search(_AMOUNT.sub(" ", text)):
         return True
     if not _SUBJECT.search(text):
@@ -146,7 +188,7 @@ def private(raw):
 
 def besides_order(raw):
     """The message without a complete order number."""
-    return _ORDER.sub(" ", raw.casefold())
+    return ORDER_NUMBER.sub(" ", raw.casefold())
 
 
 def private_besides_order(raw):
@@ -155,12 +197,12 @@ def private_besides_order(raw):
 
 
 def personal(raw):
-    """Circumstances such as health, family or whereabouts. Never saved or sent.
+    """Circumstances such as health, family or whereabouts. Not saved, and never sent.
 
     A sentence about a person is refused unless it is also about food or an order. This cannot
     recognise every private sentence, so the notice still asks people to leave such things out.
     """
-    text = " ".join(raw.casefold().replace("’", "'").split())
+    text = seen(raw)
     if private(raw) or _PERSONAL.search(text):
         return True
     if _ASKING.match(text) and re.search(r"\b(?:pay|owe)\b", text):
@@ -170,30 +212,45 @@ def personal(raw):
     )
 
 
-def sendable_words(raw, words):
-    """The words allowed out, in order, or None when nothing about the message may be sent."""
-    text = raw.casefold()
-    if personal(raw) or _SUBJECT.search(text) or _DIET.search(text):
+def stays_here(raw, tidied=""):
+    """Whether no model may see any of this message, on any path.
+
+    `raw` is what the customer typed. `tidied` is the repaired and romanised form, if there is one:
+    it can add a reason to refuse, never remove one.
+    """
+    return any(
+        personal(text) or _KEPT_FROM_MODEL.search(seen(text)) is not None
+        for text in (raw, tidied) if text
+    )
+
+
+def sendable_words(raw, tidied, words, typed):
+    """The words allowed out, in order, or None when nothing about the message may be sent.
+
+    Every word must be public and typed by the customer. One unknown or repaired word keeps the
+    whole message here, because the rest of a sentence can say what the hidden word was about.
+    """
+    text = seen(raw)
+    if stays_here(raw, tidied) or _SUBJECT.search(text) or _DIET.search(text):
         return None
     if len(words) > MAX_SENT_WORDS:  # A long message is a story, not a request.
         return None
-    about_people = _PEOPLE.search(text.replace("’", "'"))
     sent = []
     for word, kind in words:
         if word in _FIRST_PERSON:
             continue
+        if kind != "option" and word not in typed:
+            return None  # A guess about what was meant is not something the customer said.
         # The strict parser's spelling is undone, so the model reads what the customer meant.
         word = {"describe": "about", "dont": "not"}.get(word, word)
-        shown = word if kind == "word" and word in SENDABLE else "NONFOOD" if (
-            word in OFF_TOPIC  # That it isn't food matters. Which subject it is does not.
-        ) else {
-            "number": "NUMBER", "dish": "DISH", "option": "OPTION",
-        }.get(kind, "OTHER")
-        # Runs of unknown words or numbers never reveal how many there were.
+        shown = word if kind == "word" and word in SENDABLE or word in _INFLECTED else (
+            "NONFOOD" if word in OFF_TOPIC  # That it isn't food matters. Which subject does not.
+            else "PEOPLE" if word in _PARTY
+            else {"number": "NUMBER", "dish": "DISH", "option": "OPTION"}.get(kind)
+        )
+        if shown is None:
+            return None
+        # Runs of dishes or numbers never reveal how many there were.
         if not (sent and shown == sent[-1]):
             sent.append(shown)
-    if about_people and "OTHER" in sent:
-        return None  # Something unknown was said about a person, so none of it leaves.
-    if not sent or 2 * sent.count("OTHER") > len(sent):
-        return None  # Mostly unknown: too little to choose from.
-    return tuple(sent)
+    return tuple(sent) or None

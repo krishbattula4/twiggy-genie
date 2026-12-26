@@ -1,6 +1,6 @@
 # Understanding everyday requests
 
-**Status, 2026-12-26.** Built and tested locally, off by default, and no live model request made. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
+**Status, 2026-12-26.** `GENIE_UNDERSTANDING` is on in production since 13:27 IST. `GENIE_RECOVERY` is off, and this layer has never made a live model request. The privacy and [food search corrections](#food-search-and-limits) below are tested locally and **not deployed yet**. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
 
 Genie's first parser expects ordering language. It reads "I had a long day, surprise me" as a dish name and finds nothing. This layer reads the message first, and asks the model only when local code is unsure.
 
@@ -12,7 +12,7 @@ Genie's first parser expects ordering language. It reads "I had a long day, surp
 | `true` | `false` | Better local reading. Clear requests keep the earlier AI check, unclear ones stay local |
 | `true` | `true` | Also asks the model about unclear requests, instead of the earlier check |
 
-Both are off unless set to `true`. The better reading can therefore stay on even if the live check of the model fails. `AI_ENABLED` is separate from both.
+Both default to off in the code and need the exact value `true`. The better reading can therefore stay on even if the live check of the model fails. `AI_ENABLED` is separate from both.
 
 ## How a message is handled
 
@@ -56,15 +56,24 @@ Three separate decisions, each closed by default:
 | --- | --- |
 | Show on this page | Everything typed, until Delete chat, a refresh or sign-out. Contact details and credentials are hidden after the turn |
 | Save in chat history | Only if every word is a known ordering word and the message as a whole gives nothing away |
-| Send to Cloudflare | Only listed everyday words, at most 16. Others become `DISH`, `NUMBER`, `OPTION`, `NONFOOD` or `OTHER`. "I", "my" and similar words are dropped |
+| Send to Cloudflare | Only listed everyday words that the customer typed, at most 16. Known foods, numbers, options, people and non-food topics become `DISH`, `NUMBER`, `OPTION`, `PEOPLE` and `NONFOOD`. "I", "my" and similar words are dropped. One unknown or spelling-corrected word keeps the whole message here |
 
 A list of harmless words does not make every sentence harmless. "I cannot go on anymore" uses only ordinary words. So the message is judged as a whole:
 
 - Health, family, home, money, religion, feelings, whereabouts and trouble with eating keep a message local and unsaved.
 - A sentence about a person must also be about food or an order.
-- If a sentence about a person contains an unknown word, none of it is sent.
+- The message is judged as typed, before spelling repair or translation, and once more afterwards. Repair used to turn "saving" into another word and hide what the sentence was about.
+- Saving in chat history has its own rule. A stricter rule for Cloudflare does not change what is saved.
 
-We tested this with private sentences built mainly from permitted words. The first version would have sent 104 of 113. After the change it sends none of those. On 50 new sentences written afterwards it still sent part of 18, now 14, usually with the private word hidden, such as "lunch for the OTHER". **The filter is not complete**, so the notice asks customers to keep personal details out of the chat.
+We tested this with private sentences built mainly from permitted words:
+
+| Set | Would be sent before | Now |
+| --- | ---: | ---: |
+| 227 private sentences used while fixing | 20 | 0 |
+| 83 private sentences sealed before fixing | 44 | 2 at first, 0 after we read those two and fixed them |
+| 40 ordinary requests in the sealed set | 36 | 27 |
+
+The cost is that more ordinary requests stay local. All twelve live-check prompts can still be sent. **The filter is not complete**, so the notice asks customers to keep personal details out of the chat.
 
 Diets, allergens, prices, dish names and cart contents are never sent.
 
@@ -76,9 +85,9 @@ Diets, allergens, prices, dish names and cart contents are never sent.
 
 | Set | Before | Better reading |
 | --- | ---: | ---: |
-| Holdout requests, sealed before building | 34 of 115 | **101 of 115** |
+| Holdout requests, sealed before building | 34 of 115 | **101 of 115**, 106 with the corrections below |
 | Failed searches in the holdout | 58 | 4 |
-| Development requests, used while building | 40 of 179 | 168 of 179 |
+| Development requests, used while building | 40 of 179 | 168 of 179, now 169 |
 | Official intents, offline | 32 of 40 | 32 of 40, same result for every ID |
 | Constraint violations | 0 | 0 |
 | Ordinary holdout messages kept in history | 21 of 113 | 73 of 113 |
@@ -93,6 +102,40 @@ Diets, allergens, prices, dish names and cart contents are never sent.
 **Live model.** None for this layer. The earlier version's live result, 9 of 12, was measured on `158c212` with a different request.
 
 Run them with `python -m evaluation.conversation.runner --set holdout --understanding on --output <file>` from `backend`. It needs the private catalog files and the local PostgreSQL. A test database is created and removed.
+
+## Food search and limits
+
+A customer asked for chicken with an egg allergy and got nothing. Egg was not the cause: the earlier reader searched for "related chicken" as a dish name. We then checked the whole path instead of that sentence.
+
+**Defects found and fixed locally**
+
+| Area | Defect |
+| --- | --- |
+| Allergies | An allergy written in Hindi script, and short forms such as "doodh nahi", were ignored. The second allergen in some lists was dropped |
+| Budget | "300 se kam", "300 tak", "at most 300" and similar were ignored. "Never above 300" could be read as a lowest price |
+| Quantity | "Rice do" (give me rice) was read as two plates |
+| Search | A restaurant name containing the dish brought up its other dishes. Word order mattered |
+| Empty results | The reply could blame an allergen when the price was the reason. It now checks the menus and names the real one |
+
+An allergen that is mentioned but not understood now leads to a question. A number that could be a price also does.
+
+**Search service.** `evaluation/discovery/reference.py` calculates the right answer separately and imports nothing from the app. All 512 combinations of diet and allergens in all six cities, plus 500 random mixed searches in each, gave the same result.
+
+**Wordings.** Each sentence runs in all six cities. "Broke a limit" means a dish outside the stated diet, allergy or budget was shown.
+
+| Set | First score | Broke a limit | After fixes |
+| --- | ---: | ---: | ---: |
+| 3,133 requests used while fixing | 1,495 of 1,683 (smaller first version) | 25 | 3,133, none broke a limit |
+| First sealed set | 261 of 372 | 24 | 362, none |
+| Second sealed set | 193 of 288 | 11 | 276, none |
+| Third, mostly limits | 186 of 252 | 11 | 222, none |
+| Fourth, only limits | 92 of 144 | 10 | 102, none |
+
+The first scores are the honest estimate for new sentences: about two in three right. Most of the others got a question. **In 3% to 7% of new wordings a stated limit was still missed**, so an unusual sentence can be misread. Limits saved in the profile do not depend on wording and were always applied. The same author wrote every set.
+
+**Limits of the menus.** Some cities have no biryani, dosa, dessert or certain cuisines, and Genie says so. There is no data on portions, nutrition or cross-contact. A search shows one dish per restaurant.
+
+Run it from `backend` with `python -m evaluation.discovery`, or with `--sealed holdout` for a sealed set. `tests/test_discovery.py` runs the same checks on an invented catalog.
 
 ## Live check
 
@@ -110,8 +153,9 @@ A local fallback never counts as correct. In a rehearsal with fake replies, a mo
 
 ## Turning it on and off
 
-1. Deploy the website and then the backend, with both settings unset. The new page also works with the earlier backend. Check the app.
-2. Set `GENIE_UNDERSTANDING=true` and check ordering. This part has no live model dependence.
-3. Set `GENIE_RECOVERY=true` and run the live check once. If it fails or stops, set it to `false`. The better reading stays.
-4. To return to the earlier behaviour, set `GENIE_UNDERSTANDING=false`.
-5. To undo the release, redeploy the previous backend, then the previous website. There is no migration, and sessions opened on either version worked on the other in a local test. Customers have to enable AI again.
+1. Done on 2026-12-26: website and backend deployed with both settings unset.
+2. Done on 2026-12-26: `GENIE_UNDERSTANDING=true`. Hosted ordering checks passed in local mode, and the usage ledger did not change.
+3. Next, with separate approval: deploy the corrections above. Only the backend changes, with no migration.
+4. Then, with separate approval: set `GENIE_RECOVERY=true` and run the live check once. If it fails or stops, set it to `false`. The better reading stays.
+5. To return to the earlier behaviour, set `GENIE_UNDERSTANDING=false`.
+6. To undo the release, redeploy the previous backend, then the previous website. There is no migration, and sessions opened on either version worked on the other in a local test. Customers have to enable AI again.

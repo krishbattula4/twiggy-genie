@@ -22,7 +22,7 @@ async function say(page: Page, text: string) {
   await input.fill(text)
   await input.press('Enter')
   await expect(page.locator('.bubble-user').last()).toHaveText(text)
-  await expect(page.locator('.chat-turn').last().locator('.tool-chip')).toBeVisible()
+  await expect(page.locator('.chat-turn').last().locator('.tool-chip').first()).toBeVisible()
   await expect(input).toBeEnabled()
 }
 

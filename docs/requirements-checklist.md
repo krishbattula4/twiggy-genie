@@ -26,7 +26,22 @@ Open points:
 - Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
 - The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
 
-### P13-E understanding everyday requests, 2026-12-26 (local branch, not deployed)
+### P13-E.5 privacy, allergy and budget corrections, 2026-12-26 (local branch, not deployed)
+
+The owner turned `GENIE_UNDERSTANDING` on in production and approved this local work. No model request was made.
+
+| Check | Result |
+| --- | --- |
+| Hosted understanding, local mode | 23 checks passed: informal, Hindi and Hinglish requests, meals, cart changes, questions and refusals. The usage ledger did not change |
+| Backend tests, mocked provider | 765 passed in each of three modes |
+| Browser tests | 71 passed with both settings off, before the last wording fixes. On the final code the 32 chat, cart, group, tracking and checkout tests passed with better reading on. Three tests expected exactly one search and now accept several |
+| Private sentences that would be sent | 20 to 0 of 227, and 44 to 2 of 83 sealed ones, 0 after reading those two |
+| Search service against a separate calculation | Every diet and allergen combination in six cities, no difference |
+| New wordings | First scores of four sealed sets: 261 of 372, 193 of 288, 186 of 252 and 92 of 144. 56 of these 1,056 replies broke a stated limit. After fixes none does. [Details](understanding.md#food-search-and-limits) |
+| Official intents, offline | 32 of 40 in both modes, 0 violations |
+| Everyday requests without a model | 106 of 115 sealed, 169 of 179 development, 0 violations |
+
+### P13-E understanding everyday requests, 2026-12-26 (deployed the same day)
 
 The owner approved building and local testing. Merging, deployment, the new setting and live requests each need separate approval.
 

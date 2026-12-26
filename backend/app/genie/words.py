@@ -17,13 +17,111 @@ ROMAN = {
     "चटपटा": "chatpata", "गरम": "garam", "ठंडा": "thanda", "बारिश": "barish", "आज": "aaj",
     "और": "aur", "आधा": "aadha", "सिर्फ": "sirf", "बस": "bas", "निकालो": "nikalo", "खाली": "khali",
     "रहने": "rehne", "दे": "de", "ठीक": "theek", "अच्छा": "accha", "पूरा": "poora",
-    "खत्म": "khatam", "हिसाब": "hisaab", "कितनी": "kitni", "इसे": "ise", "वो": "woh", "इसकी": "iski",
+    "खत्म": "khatam", "हिसाब": "hisaab", "कितनी": "kitni", "इसे": "ise", "वो": "woh",
+    "इसकी": "iski",
     "नमस्ते": "namaste", "धन्यवाद": "dhanyavaad", "शुक्रिया": "shukriya", "कौन": "kaun", "सा": "sa",
     "कब": "kab", "कहां": "kahan", "कहाँ": "kahan", "कैसे": "kaise", "देर": "der", "बाकी": "baki",
     "बचा": "bacha", "है": "hai", "हैं": "hain", "हूं": "hoon", "का": "ka", "की": "ki", "को": "ko",
     "से": "se", "मुझे": "mujhe", "बहुत": "bahut", "भी": "bhi", "ही": "hi", "रही": "rahi",
     "रहा": "raha", "लगी": "lagi", "सबसे": "sabse", "मिलेगा": "milega", "हो": "ho", "गया": "gaya",
+    "तक": "tak", "नीचे": "neeche", "रुपए": "rupaye", "रुपया": "rupaye", "रु": "rs", "सौ": "sau",
+    "मिनट": "minutes", "घंटा": "ghanta", "घंटे": "ghante", "आधे": "aadhe", "ज्यादा": "zyada",
+    "ज़्यादा": "zyada", "ना": "na", "या": "ya", "व": "aur", "बजट": "budget",
+    # What people must avoid comes first: a word missed here is an allergy missed.
+    "एलर्जी": "allergy", "एलर्जिक": "allergic", "अलर्जी": "allergy", "बिना": "bina",
+    "बचना": "bachna", "दूर": "door", "परहेज": "parhez", "बगैर": "bina",
+    "बग़ैर": "bina", "छोड़कर": "chhodkar", "जिसमें": "jisme", "जिसमे": "jisme", "शाकाहारी": "veg",
+    "दूध": "milk", "डेयरी": "dairy", "मूंगफली": "peanut",
+    "मूँगफली": "peanut", "अंडा": "egg", "अंडे": "egg", "अण्डा": "egg", "अण्डे": "egg",
+    "काजू": "cashew", "बादाम": "almond", "अखरोट": "walnut", "पिस्ता": "pista", "सोया": "soy",
+    "सोयाबीन": "soy", "ग्लूटेन": "gluten", "गेहूं": "wheat", "गेहूँ": "wheat", "मैदा": "maida",
+    "झींगा": "prawn", "झींगे": "prawn", "केकड़ा": "crab", "मछली": "fish", "मेवे": "nuts",
+    "मेवा": "nuts", "दही": "dahi", "घी": "ghee", "मक्खन": "butter",
+    "doodh": "milk", "dudh": "milk", "anda": "egg", "ande": "egg", "anday": "egg",
+    "jhinga": "prawn", "jheenga": "prawn", "kekda": "crab", "mewa": "nuts", "meve": "nuts",
+    "gehu": "wheat", "gehun": "wheat", "bagair": "bina", "alergy": "allergy", "alergic": "allergic",
+    "allergie": "allergy", "alergies": "allergies", "allergc": "allergic",
+    "परेशानी": "pareshani", "दिक्कत": "dikkat", "तकलीफ": "taklif", "समस्या": "samasya",
+    "मांस": "meat", "माँस": "meat",
+    # Common foods.
+    "चिकन": "chicken", "मुर्गा": "chicken", "मटन": "mutton", "पनीर": "paneer", "बिरयानी": "biryani",
+    "बिरियानी": "biryani", "डोसा": "dosa", "इडली": "idli", "सांभर": "sambar", "चावल": "rice",
+    "दाल": "dal", "रोटी": "roti", "नान": "naan", "पराठा": "paratha", "पराठे": "paratha",
+    "थाली": "thali", "नूडल्स": "noodles", "नूडल": "noodles", "सलाद": "salad", "सूप": "soup",
+    "समोसा": "samosa", "पकोड़ा": "pakora", "पकौड़े": "pakora", "चाट": "chaat", "वड़ा": "vada",
+    "पाव": "pav", "भाजी": "bhaji", "पोहा": "poha", "उपमा": "upma", "खिचड़ी": "khichdi",
+    "पुलाव": "pulao", "छोले": "chole", "राजमा": "rajma", "आलू": "aloo", "गोभी": "gobi",
+    "खीर": "kheer", "हलवा": "halwa", "जलेबी": "jalebi", "गुलाब": "gulab", "जामुन": "jamun",
+    "केक": "cake", "आइसक्रीम": "icecream", "पिज़्ज़ा": "pizza", "पिज्जा": "pizza",
+    "बर्गर": "burger",
+    "मोमो": "momo", "रोल": "roll", "मसाला": "masala", "करी": "curry", "लस्सी": "lassi",
+    "कॉफी": "coffee", "चाइनीज": "chinese", "वेज": "veg", "नॉनवेज": "nonveg",
+    "panner": "paneer", "paner": "paneer", "panir": "paneer", "biriyani": "biryani",
+    "briyani": "biryani", "biriani": "biryani", "dosai": "dosa", "chawal": "rice",
+    "murgh": "chicken",
+    "murga": "chicken", "murgi": "chicken", "machli": "fish", "machhli": "fish", "gosht": "mutton",
+    "chiken": "chicken", "chickn": "chicken", "sallad": "salad", "noodels": "noodles",
 }
+
+TRANSLATE = {
+    "कार्ट": "cart",
+    "दिखाओ": "dikhao",
+    "दिखाइए": "dikhao",
+    "दिखा": "dikha",
+    "में": "mein",
+    "जोड़ो": "add",
+    "जोड़": "add",
+    "डालो": "daalo",
+    "डाल": "daal",
+    "करो": "karo",
+    "कर": "kar",
+    "वाला": "wala",
+    "वाली": "wali",
+    "हटाओ": "remove",
+    "हटा": "remove",
+    "बदलो": "badlo",
+    "बदल": "badal",
+    "कम": "kam",
+    "तीखा": "spicy",
+    "चाहिए": "chahiye",
+    "शाकाहारी": "veg",
+    "जैन": "jain",
+    "रुपये": "rupaye",
+    "अंदर": "andar",
+    "के": "ke",
+    "ऑर्डर": "order",
+    "खाना": "food",
+    "बताओ": "suggest",
+    "कुछ": "kuch",
+    "दिखाना": "dikhao",
+    "नहीं": "nahi",
+    "मत": "mat",
+    "पहला": "pehla",
+    "पहली": "pehli",
+    "दूसरा": "dusra",
+    "दूसरी": "dusri",
+    "तीसरा": "teesra",
+    "चौथा": "fourth",
+    "पांचवां": "fifth",
+    "एक": "ek",
+    "दो": "do", "न": "na",
+    "तीन": "teen",
+    "चार": "chaar",
+    "पांच": "five",
+    "मेरा": "mera",
+    "मेरी": "meri",
+    "यह": "yeh",
+    "ये": "ye",
+    "इसको": "isko",
+    "इसका": "iska",
+    "कितना": "kitna",
+    "कितने": "kitne",
+    "प्रीव्यू": "preview",
+    "रिव्यू": "review",
+    "चेकआउट": "checkout",
+    "बिल": "bill",
+}
+# Only this public vocabulary and placeholders can reach the provider.
 
 
 def _set(text):
@@ -86,7 +184,7 @@ MEANINGS = {name: _set(text) for name, text in {
     "cart": "cart basket tokri picked chosen",
     "this": "it this that these those them isko ise iska iski isse yeh ye woh usko",
     "negative": "not no don dont never nahi nahin nai nope mat na none nothing neither nor cannot "
-                "without anymore stop",
+                "without anymore stop dislike except alawa siva sivay",
     "hesitate": "wait hold ruko pause later yet mind forget think",
     "greet": "hi hello hey hiya namaste namaskar",
     "thanks": "thanks thank thankyou thx shukriya dhanyavaad dhanyawad cheers helpful bye goodbye "
@@ -111,7 +209,9 @@ GLUE = _set(
     "sakti sakte hoon hu raha rahi rahe lagi laga lagta par per out has had gets got getting gives "
     "feel feeling looking look genie bahut bohot zyada jyada yaar bhai sir let lets go going thing "
     "things stuff one ones make made makes said milega milegi loon lo sabse hua gaya hogaya meant "
+    "also "
     "actually maybe sure able could people everyone having had remind been off hm hmm umm uh ugh "
+    "also "
     "oh ah haha many isme usme thak thaka thaki next wanted still changed during ab lot lots"
 )
 YES = _set("yes yeah yep yup sure haan ha haanji ji confirm confirmed approve approved")
@@ -184,8 +284,15 @@ TOPICS = {name: _set(text) for name, text in {
 }.items()}
 # Said with an allergen, these always mean "keep it away from me". Tightening is always safe.
 AVOIDANCE = _set(
-    "allergic allergy allergies intolerant intolerance react reacts reaction ill sick upset avoid "
-    "without exclude skip hate cannot not no dont never nahi nahin mat bina na mana trouble problem"
+    "allergic allergy allergies intolerant intolerance react reacts reaction ill sick upset "
+    "avoid without exclude skip minus sans hate cannot not no dont never nahi nahin mat bina na "
+    "mana trouble troubles problem problems issue issues sensitive sensitivity dikkat pareshani "
+    "taklif takleef samasya banned hives rash away omit "
+)
+# Real words one letter away from one of ours. They are not slips, so they stay as typed.
+REAL_WORDS = _set(
+    "past coast deer dear tear spell smell deal base bass lover thick lather chart sleep hat theme "
+    "chose tried meat hoti hota hote"
 )
 ALLOWANCE = _set("ok okay fine allowed safe alright again back theek")
 ORDINALS = {

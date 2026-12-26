@@ -1,4 +1,4 @@
-from sqlalchemy import or_, select
+from sqlalchemy import and_, exists, select
 
 from ..allergens import possible_labels
 from ..models import Dish, Restaurant
@@ -50,9 +50,14 @@ def discover(
     if filters.cuisine:
         q = q.where(Restaurant.cuisine.icontains(filters.cuisine, autoescape=True))
     if filters.query:
-        match = Dish.name.icontains(filters.query, autoescape=True)
-        if not merchant:
-            match = or_(match, Restaurant.name.icontains(filters.query, autoescape=True))
+        def named(column):  # Every word, in any order.
+            return and_(*(column.icontains(w, autoescape=True) for w in filters.query.split()))
+
+        match = named(Dish.name)
+        # A word used in dish names asks for those dishes. "Biryani" must not bring back some
+        # other dish because its restaurant has the word in its name. Anything else may be one.
+        if not merchant and not ctx.db.scalar(select(exists().where(match))):
+            match = named(Restaurant.name)
         q = q.where(match)
     if filters.max_price is not None:
         q = q.where(Dish.price <= filters.max_price)

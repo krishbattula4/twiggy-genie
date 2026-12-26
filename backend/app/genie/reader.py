@@ -6,7 +6,6 @@ Nothing here calls a tool or changes a cart.
 """
 
 import re
-import unicodedata
 from collections import Counter
 from dataclasses import dataclass, field
 from difflib import get_close_matches
@@ -14,8 +13,9 @@ from functools import lru_cache
 
 from ..allergens import CLARIFY, label
 from ..models import CITIES
-from .language import BUDGET, EXCLUSION, INDEX, TRANSLATE, VOCAB, WORDS
-from .privacy import sendable_words
+from .language import BUDGET, EXCLUSION, INDEX, VOCAB, WORDS
+from .phrases import MIN_PRICE, plain
+from .privacy import ORDER_NUMBER, seen, sendable_words
 from .words import (
     ALLOWANCE,
     AVOIDANCE,
@@ -28,8 +28,10 @@ from .words import (
     NUMBERS,
     OFF_TOPIC,
     ORDINALS,
+    REAL_WORDS,
     ROMAN,
     TOPICS,
+    TRANSLATE,
     YES,
 )
 
@@ -41,7 +43,8 @@ _RECOGNISED = (
     | set(INDEX) | set(WORDS) | set(ORDINALS) | set(NUMBERS) | set(TRANSLATE.values())
     | {city.casefold() for city in CITIES}
     | {"middle", "number", "option", "hundred", "sau", "limit", "message", "track", "status",
-       "usual", "regular", "place", "review", "preview", "nutrition", "healthy", "healthiest"}
+       "usual", "regular", "place", "review", "preview", "nutrition", "healthy", "healthiest",
+       "minprice"}
 )
 # Spelling repair may never produce an allergen, a diet or a way to approve something. Filler words
 # are no target either: they add nothing, and a correct word would be changed for no gain.
@@ -86,10 +89,27 @@ _NOT_COUNT = (
 )
 
 
+_FOODS = "|".join(sorted((w for w in FOOD if not label(w)), key=len, reverse=True))
+_FOODS = rf"(?:{_FOODS})s?(?: (?:{_FOODS})s?)*"
+# "Anything but paneer" names what not to show. "Why not paneer?" and "not spicy" do not.
+_UNWANTED = re.compile(
+    rf"(?<!why )(?<!you )\b(?:dont|not|never|cannot|hate|dislike|except|anything but|"
+    r"everything but|but not|"
+    r"other than|besides|apart from|(?:tired|bored|sick) of|fed up (?:of|with)|had enough|"
+    r"instead of|rather than)"
+    r"(?: (?:of|really|want|wanna|like|love|feel|in|the|mood|for|craving|eat|eating|have|to|"
+    rf"any|some|a|more|today|again))* ({_FOODS})\b"
+    rf"(?:(?:\s*,\s*| )(?:or|and|aur|ya) ({_FOODS})\b(?! ))?"
+    rf"|\b({_FOODS}) (?:nahi|nahin|mat|ke alawa|ke siva|ke sivay|chhod ke|chhodkar)\b"
+)
+
+
 @lru_cache(maxsize=2048)
 def repair(word):
     """The one ordinary word this is a likely misspelling of, or the word itself."""
-    if len(word) < 3 or word in _RECOGNISED or label(word) or word in CLARIFY or not word.isalpha():
+    if len(word) < 3 or not word.isalpha() or word in _RECOGNISED | REAL_WORDS:
+        return word
+    if label(word) or word in CLARIFY:
         return word
     squeezed = re.sub(r"(.)\1+$", r"\1", word)
     if len(squeezed) > 3 and squeezed in KNOWN - YES:
@@ -99,12 +119,27 @@ def repair(word):
     if len(swapped) == 1:
         return swapped[0]  # "frist"
     best = get_close_matches(word, near, n=1, cutoff=0.84)
-    return best[0] if best else word
+    # "saving" is close to "starving" but says something else. Only a single slip is repaired.
+    return best[0] if best and _slip(word, best[0]) else word
 
 
-def tidy(raw):
+def _slip(word, other):
+    """One letter missing, added or changed, or two in a long word."""
+    row = list(range(len(other) + 1))
+    for i, a in enumerate(word, 1):
+        above, row = row, [i]
+        for j, b in enumerate(other, 1):
+            row.append(min(above[j] + 1, row[-1] + 1, above[j - 1] + (a != b)))
+    return row[-1] <= (2 if len(word) > 9 else 1)
+
+
+def tidy(raw, mend=True):
     """The same request in the spelling the strict parser knows. Limits are never loosened."""
-    text = unicodedata.normalize("NFKC", raw).casefold().replace("’", "'").strip()
+    text = seen(raw)
+    if number := ORDER_NUMBER.search(text):  # Only the words around an order number are tidied.
+        around = (tidy(text[:number.start()], mend), tidy(text[number.end():], mend))
+        return f"{around[0]} {number[0]} {around[1]}".strip()
+    text = plain(text)
     text = re.sub(r"\bcan'?t\b|\bcan ?not\b", "cannot", text)
     text = re.sub(r"\bwon'?t\b", "not", text)
     text = re.sub(r"\bsecond thoughts?\b", "mind", text)
@@ -123,7 +158,7 @@ def tidy(raw):
 
     def spell(match):
         word = ROMAN.get(match[0], match[0])
-        return word if strict else repair(word)
+        return repair(word) if mend and not strict else word
 
     text = WORD.sub(spell, text)
     # "No wait" and "no, the second" are corrections. "No onion" and "no dairy" stay exclusions.
@@ -149,8 +184,10 @@ class Message:
     index: int | None = None  # An option number. -1 means the last one, 0 the middle one.
     indexes: int = 0
     count: int | None = None
+    stray: bool = False  # A number too large for a count, with nothing to say what it is.
     exact_count: bool = False  # "to three", "only one": a target, not a change.
     allergens: tuple = ()
+    unwanted: frozenset = frozenset()  # Foods named only to say no to them.
     dish: str = ""
     unknown: tuple = ()
     question: bool = False
@@ -170,7 +207,8 @@ class Message:
         limited = self.allergens or any(w in CLARIFY for w in self.words)
         if set(self.words) & DIETS or limited and set(self.words) & AVOIDANCE:
             return None
-        return sendable_words(self.raw, self.kinds)
+        typed = frozenset(WORD.findall(tidy(self.raw, mend=False)))
+        return sendable_words(self.raw, self.text, self.kinds, typed)
 
 
 def _numbers(words, text):
@@ -199,9 +237,10 @@ def _numbers(words, text):
 
 def message(raw):
     text = tidy(raw)
-    plain = BUDGET.sub(" ", re.sub(r"\d+\s*(?:mins?|minutes?)\b", " ", text))
-    words = [TRANSLATE.get(w, w) for w in WORD.findall(text)]
-    counted = [TRANSLATE.get(w, w) for w in WORD.findall(plain)]
+    said = MIN_PRICE.sub(" ", text)
+    uncounted = BUDGET.sub(" ", re.sub(r"\d+\s*(?:mins?|minutes?)\b", " ", said))
+    words = [TRANSLATE.get(w, w) for w in WORD.findall(said)]
+    counted = [TRANSLATE.get(w, w) for w in WORD.findall(uncounted)]
     ordinals = [(INDEX | ORDINALS)[w] for w in words if w in INDEX or w in ORDINALS]
     option = re.search(r"\b(?:option|number)\s*(\w+)", text)
     if option:
@@ -211,9 +250,13 @@ def message(raw):
         ordinals = [0]
     if not ordinals and re.search(r"\blast (?:one|option|wal[aie])\b|\baakhri wal[aie]\b", text):
         ordinals = [-1]
-    count, exact = _numbers(counted, plain)
+    count, exact = _numbers(counted, uncounted)
     # "No dairy" is a limit. Its "no" says nothing about the rest, such as "something spicy".
     limited = Counter(w for match in EXCLUSION.finditer(text) for w in WORD.findall(match[0]))
+    refused_food = frozenset(
+        w for match in _UNWANTED.finditer(said) for part in match.groups() if part
+        for w in part.split()
+    )
     found, kinds, parts, unknown, talk = [], [], [], [], []
     for i, word in enumerate(words):
         limit = limited[word] > 0
@@ -227,7 +270,7 @@ def message(raw):
             kinds.append((word, "number"))
         elif word in FOOD or label(word) or word in MODIFIERS and beside & FOOD:
             kinds.append((word, "dish"))
-            if not limit:
+            if not limit and word not in refused_food:
                 parts.append(word)
             continue
         elif word in _RECOGNISED or len(word) < 2:
@@ -251,6 +294,8 @@ def message(raw):
         raw=raw, text=text, words=words, has=has, kinds=kinds,
         index=ordinals[0] if len(set(ordinals)) == 1 else ordinals[-1] if ordinals else None,
         indexes=len(set(ordinals)), count=count, exact_count=exact,
+        unwanted=refused_food,
+        stray=bool(re.search(r"(?<![\d.])\d{3,}(?!\s*\.\s*\d)", uncounted)),
         allergens=tuple(dict.fromkeys(found)), dish=" ".join(parts), unknown=tuple(unknown),
         question="?" in raw or starts in MEANINGS["question"] or bool(
             set(words) & {"kya", "kaun", "kaunsa", "kab", "kaise", "kahan"}
@@ -323,7 +368,7 @@ def wish(m, scene):
         cuisine="dessert" if m.any("sweet") else "street food" if m.said(
             "chatpata", "chatpate", "tangy"
         ) else "",
-        min_spice=3 if spicy else None,
+        min_spice=4 if spicy else None,
         max_spice=(1 if m.any("mild") and not m.negative else 2) if mild else None,
         meal=meal,
         order=order,

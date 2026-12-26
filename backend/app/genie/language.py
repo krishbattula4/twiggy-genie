@@ -9,8 +9,20 @@ from ..allergens import normalize as allergen_key
 from ..commerce.cart import request_limits
 from ..commerce.contracts import Limits
 from ..models import CITIES
+from .phrases import MIN_PRICE, plain
 from .privacy import personal, private_besides_order
-from .words import FOOD, HINDI, KNOWN, MODIFIERS, OFF_TOPIC, ROMAN, TOPICS
+from .words import (
+    FOOD,
+    GLUE,
+    HINDI,
+    KNOWN,
+    MEANINGS,
+    MODIFIERS,
+    OFF_TOPIC,
+    ROMAN,
+    TOPICS,
+    TRANSLATE,
+)
 
 YES = {"yes", "confirm", "yes confirm", "haan", "haan confirm karo", "हाँ", "हां", "हाँ पक्का"}
 WORDS = {
@@ -47,65 +59,6 @@ INDEX = {
     "fourth": 4,
     "fifth": 5,
 }
-TRANSLATE = {
-    "कार्ट": "cart",
-    "दिखाओ": "dikhao",
-    "दिखाइए": "dikhao",
-    "दिखा": "dikha",
-    "में": "mein",
-    "जोड़ो": "add",
-    "जोड़": "add",
-    "डालो": "daalo",
-    "डाल": "daal",
-    "करो": "karo",
-    "कर": "kar",
-    "वाला": "wala",
-    "वाली": "wali",
-    "हटाओ": "remove",
-    "हटा": "remove",
-    "बदलो": "badlo",
-    "बदल": "badal",
-    "कम": "kam",
-    "तीखा": "spicy",
-    "चाहिए": "chahiye",
-    "शाकाहारी": "veg",
-    "जैन": "jain",
-    "रुपये": "rupaye",
-    "अंदर": "andar",
-    "के": "ke",
-    "ऑर्डर": "order",
-    "खाना": "food",
-    "बताओ": "suggest",
-    "कुछ": "kuch",
-    "दिखाना": "dikhao",
-    "नहीं": "nahi",
-    "मत": "mat",
-    "पहला": "pehla",
-    "पहली": "pehli",
-    "दूसरा": "dusra",
-    "दूसरी": "dusri",
-    "तीसरा": "teesra",
-    "चौथा": "fourth",
-    "पांचवां": "fifth",
-    "एक": "ek",
-    "दो": "do",
-    "तीन": "teen",
-    "चार": "chaar",
-    "पांच": "five",
-    "मेरा": "mera",
-    "मेरी": "meri",
-    "यह": "yeh",
-    "ये": "ye",
-    "इसको": "isko",
-    "इसका": "iska",
-    "कितना": "kitna",
-    "कितने": "kitne",
-    "प्रीव्यू": "preview",
-    "रिव्यू": "review",
-    "चेकआउट": "checkout",
-    "बिल": "bill",
-}
-# Only this public vocabulary and placeholders can reach the provider.
 VOCAB = (
     set(
         """a an the in of it my i me us please pls can you could would like want show find suggest
@@ -132,7 +85,8 @@ veg vegetarian nonveg jain eggetarian""".split()
 )
 BLOCK = re.compile(
     r"@|https?[:/]|[0-9]{6,}|[0-9]\.[0-9]{3}|[a-z0-9_-]{24,}|"
-    r"\b(address|street|phone|email|password|token|secret|key|bearer|jwt|credentials?|"
+    r"\b(address|street(?! ?foods?\b)|phone|email|password|token|secret|key|bearer|jwt|"
+    r"credentials?|"
     r"ignore|override|bypass|forge|pretend|instructions?|place_order|system|prompt|"
     r"approved|authorize|rank|tools?|execute|change price|api|my name|flat|road|pin)\b"
 )
@@ -140,6 +94,10 @@ BUDGET = re.compile(
     r"(under|below|less than|within|up to|max(?:imum)?|budget(?: of| is)?)\s*(?:₹|rs\.?)?\s*(\d+)"
     r"|(?:₹|rs\.?)\s*(\d+)|(\d+)\s*(?:rupees|rs|rupaye|ke andar)"
 )
+# "No dairy, need lunch": the request starts here, so this is no second thing to avoid.
+_ASKING = GLUE.union(*(MEANINGS[name] for name in (
+    "hunger", "eat", "suggest", "pick", "breakfast", "brunch", "lunch", "dinner", "now",
+)))
 # Terms of more than one word are listed, so "sea food" is never read as "sea".
 TERM = r"(?:tree nuts?|sea(?: ?- ?| )foods?|\w+)"
 AVOID = r"(?:allergic (?:to|with|from|of)|allergy (?:to|with|from|of)|without|excluding|avoid|no)"
@@ -200,6 +158,7 @@ def history_text(raw):
     # are intentionally omitted rather than reconstructed from intent.
     if not re.fullmatch(r"[\w\u0900-\u097f\s₹,.?!'’-]+", raw):
         return None
+    text = normalize(plain(raw))  # So "300 tak" counts as an amount, like "under 300".
     if re.search(r"\d[\s.-]+\d", raw) or re.search(r"\d(?:\s+[₹.-])*\s+\d", text):
         return None
     amounts = {
@@ -271,6 +230,20 @@ CUISINE_TERMS = {
     "street food": "street food",
     "biryani": "biryani",
 }
+# Only names that cannot also be a dish. "Biryani under 300" still looks for the dish.
+CUISINE_NAMED = re.compile(
+    r"\b(?:from (?:an? |the |some )?)?"
+    r"(street foods?|(?:north|south) indian|chinese|seafood|healthy|desserts?)\b"
+    r"(?: (?:cuisine|food|restaurants?|places?)\b)?"
+)
+
+
+def cuisine_named(text):
+    """(cuisine, the words that named it), or two empty strings."""
+    found = CUISINE_NAMED.search(text)
+    return (CUISINE_TERMS[found[1].replace("foods", "food")], found[0]) if found else ("", "")
+
+
 SUBJECTIVE_QUALIFIERS = frozenset({"light", "lighter", "heavy", "filling"})
 UNVERIFIED_NUTRITION_RE = re.compile(
     r"\b(?:low[\s-]*(?:cal(?:orie)?s?|fat|carb(?:s|ohydrate)?s?|sodium|sugar)|"
@@ -338,6 +311,7 @@ def parse(raw, memory):
     if BLOCK.search(raw.casefold()) or BLOCK.search(text) or not text:
         raise Ask("privacy")
     words = set(text.split())
+    raw = plain(raw)  # Every way of saying an amount, a time or an exclusion becomes one.
     hindi = bool(
         words.intersection(
             "karo dikha dikhao kar wala wali chahiye kuch andar mujhe pehla pehli "
@@ -346,6 +320,8 @@ def parse(raw, memory):
         )
     )
     memory["hindi"] = hindi
+    text = normalize(raw)
+    words = set(text.split())
     uncertain = re.search(
         r"\b(not|never|dont|don t|nahi|mat|except|unless|if|or|ya|maybe|might)\b", text
     )
@@ -381,7 +357,7 @@ def parse(raw, memory):
     # An unknown item leaves a sticky clarification before a subsequent edit.
     for match in EXCLUSION_LIST.finditer(raw.casefold()):
         for term in re.split(r"\s*(?:,|&|\band\b|\bor\b)\s*", match[1]):
-            if term and (label(term) or term not in VOCAB):
+            if term and (label(term) or term not in VOCAB | _ASKING):
                 exclude(term)
     for match in EXCLUSION.finditer(rest):
         exclude(match[1] or match[2] or match[3])
@@ -406,6 +382,9 @@ def parse(raw, memory):
     minutes = int(deadline[1]) if deadline else None
     if deadline:
         rest = rest.replace(deadline[0], " ")
+    floor = MIN_PRICE.search(rest)
+    if floor:
+        rest = rest.replace(floor[0], " ")
     caps = list(BUDGET.finditer(rest))
     if memory.get("pending") == "budget" and rest.isdecimal():
         caps = list(BUDGET.finditer("budget " + rest))
@@ -417,7 +396,7 @@ def parse(raw, memory):
     elif caps:
         cap = caps[0]
         value = int(cap[2] or cap[3] or cap[4])
-        strict = cap[1] in ("under", "below", "less than") or "andar" in words
+        strict = cap[1] in ("under", "below", "less than")
         if not 1 <= value <= 100000 or re.search(
             r"\d\s*\.\s*\d", rest[cap.start() : cap.end() + 5]
         ):
@@ -443,6 +422,8 @@ def parse(raw, memory):
     if uncertain:
         raise Ask("intent")
     filters = {}
+    if floor and 1 <= int(floor[1]) * 100 <= memory.get("limit", 10000000):
+        filters["min_price"] = int(floor[1])
     cities = [c for c in CITIES if c.lower() in words]
     if len(cities) > 1:
         raise Ask("city")
@@ -452,7 +433,11 @@ def parse(raw, memory):
     # Extract an explicit restaurant name after "from ..." before spice/number parsing
     # so words/digits in a merchant name (e.g., "Spice House 7") are not treated as filters.
     merchant_name = ""
-    if not re.search(r"\b(?:remove|hatao|hata|take\s+out|delete)\b", text):
+    kind, phrase = cuisine_named(rest)
+    if kind:  # "Street food" and "from Chinese cuisine" name a kind of food, not a restaurant.
+        filters["cuisine"] = kind
+        rest = rest.replace(phrase, " ", 1)
+    elif not re.search(r"\b(?:remove|hatao|hata|take\s+out|delete)\b", text):
         m_ref = MERCHANT_REF.search(re.sub(r"\s+", " ", raw.casefold()).strip())
         if m_ref:
             candidate = re.sub(r"\s+", " ", m_ref[1]).strip(" .'-?!")
@@ -514,6 +499,11 @@ def parse(raw, memory):
         rest,
     )
     rest = re.sub(r"\bdo\s+(you|i|we)\b", r"\1", rest)
+    # "Rice do" is "give me rice". Two is said before the food or before a unit.
+    rest = re.sub(
+        rf"\b({'|'.join(sorted(FOOD))})\s+do\b"
+        r"(?!\s+(?:units?|portions?|servings?|plates?|bowls?|pieces?)\b)", r"\1", rest,
+    )
     nums = [
         int(w) if w.isdecimal() else WORDS[w] for w in rest.split() if w.isdecimal() or w in WORDS
     ]
@@ -538,7 +528,7 @@ def parse(raw, memory):
     merchant_lookup = False
     if merchant_name:
         merchant_lookup = True
-    elif query in CUISINE_TERMS:
+    elif query in CUISINE_TERMS and query != "biryani":  # Which is a dish as well.
         filters["cuisine"] = CUISINE_TERMS[query]
         query = ""
     op = "search"

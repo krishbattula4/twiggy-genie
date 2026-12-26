@@ -1,0 +1,198 @@
+{
+ "about": "A fourth set, only limits, written and sealed on 2026-12-26 after the last change to the reading, and before it was scored. First score 92 of 144. Two sentences broke a limit and led to one more fix, so later scores are not independent.",
+ "requests": [
+  {
+   "text": "rice that my egg-allergic son can have",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "rice without a trace of dairy",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy"
+    ]
+   }
+  },
+  {
+   "text": "rice and absolutely no soy",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "soy"
+    ]
+   }
+  },
+  {
+   "text": "i break out if i have shellfish. rice?",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "shellfish"
+    ]
+   }
+  },
+  {
+   "text": "rice, i must not have peanuts",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "peanut"
+    ]
+   }
+  },
+  {
+   "text": "no egg whatsoever in the rice",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "rice pls, gluten hurts my stomach",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "gluten"
+    ]
+   }
+  },
+  {
+   "text": "mujhe anda suit nahi karta, rice batao",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "rice lekin dairy bilkul nahi",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy"
+    ]
+   }
+  },
+  {
+   "text": "मूंगफली मत डालना, चावल चाहिए",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "peanut"
+    ]
+   }
+  },
+  {
+   "text": "allergic to soy and egg, any rice",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "soy",
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "rice, dairy is a problem",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy"
+    ]
+   }
+  },
+  {
+   "text": "rice, 300 at the very most",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice but i refuse to pay above 300",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice if it's 300 or less",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice. budget three hundred",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice 300 ke andar hi",
+   "wanted": {
+    "food": "rice",
+    "most": 299.99
+   }
+  },
+  {
+   "text": "300 se zyada paise nahi hain, rice do",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "सिर्फ 300 रुपये हैं, चावल दो",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice, wallet says 300",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "biryani for a vegetarian friend",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "meat nahi chalega, biryani",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "we are jains, rice please",
+   "wanted": {
+    "food": "rice",
+    "diet": "jain"
+   }
+  },
+  {
+   "text": "biryani but keep it vegetarian",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  }
+ ]
+}

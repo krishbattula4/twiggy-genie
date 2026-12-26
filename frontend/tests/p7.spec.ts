@@ -59,8 +59,8 @@ test('P7 desktop: chat-first collapsed workspace, independent cart/trace panels,
   // Send a query: MCP trace stays collapsed, showing real execution summary pill
   await chat.getByLabel('Message Genie').fill('kuch veg suggest karo')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.getByText(/search_restaurants · ok/)).toBeVisible()
-  await expect(traceToggle).toContainText(/1\/1 ok · \d+ ms/)
+  await expect(chat.getByText(/search_restaurants · ok/).first()).toBeVisible()
+  await expect(traceToggle).toContainText(/(\d)\/\1 ok · \d+ ms/)
   await expect(traceToggle).toHaveAttribute('aria-expanded', 'false')
 
   // Capture spacious chat with collapsed side panels & real execution summary pill
@@ -196,7 +196,7 @@ test('P7 mobile: single bottom nav, pinned composer, independent drawers and no 
 
   await chat.getByLabel('Message Genie').fill('kuch veg suggest karo')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.getByText(/search_restaurants · ok/)).toBeVisible()
+  await expect(chat.getByText(/search_restaurants · ok/).first()).toBeVisible()
   await page.getByRole('button', { name: 'Choose option 1', exact: true }).click()
   const cartToggle = page.getByRole('button', { name: 'Toggle cart' })
   const traceToggle = page.getByRole('button', { name: 'Toggle MCP trace inspector' })

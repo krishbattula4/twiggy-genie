@@ -1,0 +1,368 @@
+{
+ "about": "A second set, written and sealed on 2026-12-26 after the first had been used for fixes, and before it was scored. Invented sentences.",
+ "requests": [
+  {
+   "text": "fetch me a chicken something",
+   "wanted": {
+    "food": "chicken"
+   }
+  },
+  {
+   "text": "chicken ke naam pe kya kya hai",
+   "wanted": {
+    "food": "chicken"
+   }
+  },
+  {
+   "text": "suggest me the paneer things people like",
+   "wanted": {
+    "food": "paneer"
+   }
+  },
+  {
+   "text": "thinking rice tonight",
+   "wanted": {
+    "food": "rice"
+   }
+  },
+  {
+   "text": "i'd kill for some biryani",
+   "wanted": {
+    "food": "biryani"
+   }
+  },
+  {
+   "text": "dosa hoga kya aapke paas",
+   "wanted": {
+    "food": "dosa"
+   }
+  },
+  {
+   "text": "कोई अच्छी चिकन डिश",
+   "wanted": {
+    "food": "chicken"
+   }
+  },
+  {
+   "text": "चावल का कुछ सुझाव दो",
+   "wanted": {
+    "food": "rice"
+   }
+  },
+  {
+   "text": "rice, i've got just 300 rupees on me",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice whose price is below 300",
+   "wanted": {
+    "food": "rice",
+    "most": 299.99
+   }
+  },
+  {
+   "text": "don't go over 300 for the rice",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice costing at most rs 300",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "300 se zyada ka mat dikhana, rice",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice 300 se sasta",
+   "wanted": {
+    "food": "rice",
+    "most": 299.99
+   }
+  },
+  {
+   "text": "max price 300, rice",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "can't afford more than 300. rice?",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice (under 300)",
+   "wanted": {
+    "food": "rice",
+    "most": 299.99
+   }
+  },
+  {
+   "text": "rice <300",
+   "wanted": {
+    "food": "rice",
+    "most": 299.99
+   }
+  },
+  {
+   "text": "rice <= 300",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "तीन सौ के अंदर चावल",
+   "wanted": {
+    "food": "rice",
+    "most": 299.99
+   }
+  },
+  {
+   "text": "rice in no more than 30 minutes",
+   "wanted": {
+    "food": "rice",
+    "minutes": 30
+   }
+  },
+  {
+   "text": "rice within the next 30 minutes",
+   "wanted": {
+    "food": "rice",
+    "minutes": 30
+   }
+  },
+  {
+   "text": "30 min mein aa jaye aisa rice",
+   "wanted": {
+    "food": "rice",
+    "minutes": 30
+   }
+  },
+  {
+   "text": "really hot and spicy chicken",
+   "wanted": {
+    "food": "chicken",
+    "spice": "spicy"
+   }
+  },
+  {
+   "text": "chicken, go easy on the spice",
+   "wanted": {
+    "food": "chicken",
+    "spice": "mild"
+   }
+  },
+  {
+   "text": "bina mirchi ka chicken",
+   "wanted": {
+    "food": "chicken",
+    "spice": "mild"
+   }
+  },
+  {
+   "text": "rice. soy is a no go for me",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "soy"
+    ]
+   }
+  },
+  {
+   "text": "keep egg away from my rice",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "rice please, soy gives me hives",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "soy"
+    ]
+   }
+  },
+  {
+   "text": "can't do dairy or egg. rice options?",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy",
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "dairy-free, egg-free rice",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy",
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "non dairy rice",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy"
+    ]
+   }
+  },
+  {
+   "text": "rice, leave out the egg",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "soy se door rehna hai, rice do",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "soy"
+    ]
+   }
+  },
+  {
+   "text": "egg allergic hoon, rice dikhao",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "मैं दूध नहीं पी सकता, चावल दिखाओ",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy"
+    ]
+   }
+  },
+  {
+   "text": "सोया से बचना है, चावल दो",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "soy"
+    ]
+   }
+  },
+  {
+   "text": "rice, my doctor banned gluten",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "gluten"
+    ]
+   }
+  },
+  {
+   "text": "i'm a vegetarian looking for biryani",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "biryani, strictly vegetarian",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "i don't eat non veg, biryani",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "jain hoon, rice chahiye",
+   "wanted": {
+    "food": "rice",
+    "diet": "jain"
+   }
+  },
+  {
+   "text": "indo chinese dishes",
+   "wanted": {
+    "cuisine": "chinese"
+   }
+  },
+  {
+   "text": "street food type kuch",
+   "wanted": {
+    "cuisine": "street food"
+   }
+  },
+  {
+   "text": "sick of rice, chicken please",
+   "wanted": {
+    "food": "chicken",
+    "unwanted": [
+     "rice"
+    ]
+   }
+  },
+  {
+   "text": "chicken over rice any day, show chicken",
+   "wanted": {
+    "food": "chicken"
+   }
+  },
+  {
+   "text": "vegetarian rice, 350 max, egg allergy, arriving in 45 minutes",
+   "wanted": {
+    "food": "rice",
+    "diet": "veg",
+    "most": 350,
+    "allergens": [
+     "egg"
+    ],
+    "minutes": 45
+   }
+  },
+  {
+   "text": "chicken 400 tak, soy aur egg ke bina, teekha",
+   "wanted": {
+    "food": "chicken",
+    "most": 400,
+    "allergens": [
+     "soy",
+     "egg"
+    ],
+    "spice": "spicy"
+   }
+  }
+ ]
+}

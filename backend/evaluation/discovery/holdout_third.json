@@ -1,0 +1,336 @@
+{
+ "about": "A third set, mostly allergies and prices, written and sealed on 2026-12-26 after the second had been used for fixes, and before it was scored. Invented sentences.",
+ "requests": [
+  {
+   "text": "rice for someone who reacts badly to egg",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "egg makes me ill so just rice",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "my throat swells with peanuts, want rice",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "peanut"
+    ]
+   }
+  },
+  {
+   "text": "rice, zero dairy",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy"
+    ]
+   }
+  },
+  {
+   "text": "rice with none of that soy stuff",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "soy"
+    ]
+   }
+  },
+  {
+   "text": "i steer clear of gluten, rice please",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "gluten"
+    ]
+   }
+  },
+  {
+   "text": "please make sure the rice has no egg",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "rice, egg is off limits",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "can the rice be free from dairy and soy",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy",
+     "soy"
+    ]
+   }
+  },
+  {
+   "text": "rice but i'm lactose intolerant",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy"
+    ]
+   }
+  },
+  {
+   "text": "coeliac here, rice please",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "gluten"
+    ]
+   }
+  },
+  {
+   "text": "rice, cashews could kill me",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "tree_nut"
+    ]
+   }
+  },
+  {
+   "text": "anda mat daalna, rice chahiye",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "doodh wali cheez nahi, rice do",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy"
+    ]
+   }
+  },
+  {
+   "text": "rice jisme soy na ho",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "soy"
+    ]
+   }
+  },
+  {
+   "text": "moongfali khane se tabiyat kharab hoti hai, rice do",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "peanut"
+    ]
+   }
+  },
+  {
+   "text": "अंडा छोड़कर चावल दिखाओ",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "egg"
+    ]
+   }
+  },
+  {
+   "text": "चावल चाहिए जिसमें दूध न हो",
+   "wanted": {
+    "food": "rice",
+    "allergens": [
+     "dairy"
+    ]
+   }
+  },
+  {
+   "text": "rice, 300 is my ceiling",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice, spending cap 300",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "i only have 300 left for rice",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice priced 300 or lower",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice, not a rupee over 300",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice that costs less than three hundred",
+   "wanted": {
+    "food": "rice",
+    "most": 299.99
+   }
+  },
+  {
+   "text": "rice for 300 bucks tops",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "three hundred rupees maximum, rice",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "mere paas sirf 300 hain, rice do",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "300 rupaye mein rice mil jayega?",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice 300 se upar na ho",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "चावल 300 रुपये तक",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "300 से ज्यादा नहीं, चावल दो",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice, budget's 300",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice between 200 and 300",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "rice, 300 or under",
+   "wanted": {
+    "food": "rice",
+    "most": 300
+   }
+  },
+  {
+   "text": "biryani, i'm veggie",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "biryani, pure veg only",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "maas nahi khata, biryani dikhao",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "शाकाहारी बिरयानी",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "i eat eggs but not meat, biryani please",
+   "wanted": {
+    "food": "biryani",
+    "diet": "eggetarian"
+   }
+  },
+  {
+   "text": "no animal flesh, biryani",
+   "wanted": {
+    "food": "biryani",
+    "diet": "veg"
+   }
+  },
+  {
+   "text": "rice, jain food only",
+   "wanted": {
+    "food": "rice",
+    "diet": "jain"
+   }
+  },
+  {
+   "text": "rice, must reach me in half an hour",
+   "wanted": {
+    "food": "rice",
+    "minutes": 30
+   }
+  }
+ ]
+}

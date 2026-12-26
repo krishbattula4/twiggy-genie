@@ -1,5 +1,6 @@
 """Transport-independent turn execution. Only the gateway can access commerce."""
 
+import json
 import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4, uuid5
@@ -7,9 +8,10 @@ from zoneinfo import ZoneInfo
 
 from ..allergens import CLARIFY
 from ..commerce.contracts import MESSAGES
-from . import consent, orders, store
+from . import consent, nothing, orders, store
 from .gateway import Rejected
 from .language import Ask, affirmative, parse
+from .nothing import listed
 from .provider import validate
 
 QUESTIONS = {
@@ -61,6 +63,10 @@ def pick(values, index, reason):
     return values[index - 1]
 
 
+def singular(query):
+    return re.sub(r"\b(\w{2,}[^\Ws])s\b", r"\1", query)
+
+
 class Controller:
     zone = ZoneInfo("Asia/Kolkata")
 
@@ -73,6 +79,8 @@ class Controller:
             metrics,
         )
         self.review = None
+        self.searched = {}  # Searches already made in this turn.
+        self.earlier = dict(memory.get("limits", {}))  # Before this message added anything.
         self.orders = orders  # Reads the owner's order references, never their contents.
 
     def key(self, op):
@@ -100,6 +108,20 @@ class Controller:
                     f"Agar isse aapki allergy poori cover hoti hai, tabhi {names} likhein.",
                 )
         await self.say(*QUESTIONS[reason])
+
+    async def search(self, **args):
+        """The search tool, asked once per turn for the same thing. None when no call is left."""
+        key = json.dumps(args, sort_keys=True)
+        if key not in self.searched:
+            if len(self.searched) >= 5:  # The gateway stops a turn after six calls.
+                return None
+            self.searched[key] = await self.call("search_restaurants", **args)
+        return self.searched[key]
+
+    def show(self, matches, units=None):
+        self.memory["cards"] = [m.model_dump(mode="json") for m in matches[:5]]
+        self.memory["cards_turn"] = str(self.turn.request_id)
+        self.memory["units"] = units or 1
 
     async def cart(self):
         basket = await self.call("view_cart")
@@ -318,37 +340,29 @@ class Controller:
             args["restaurant_id"] = rid
         if plan.mild:
             args["max_spice"] = max(0, spice - 1) if spice is not None else 0
-        results = await self.call("get_menu" if rid else "search_restaurants", **args)
-        summary = results.conflict_summary
-        cap = results.constraints.max_total_paise
-        items = [
-            m
-            for m in results.matches
-            if m.dish.id != exclude
-            and (not plan.merchant_lookup or m.restaurant.name.casefold() == plan.query.casefold())
-            and (not cap or m.dish.price * 100 * (plan.quantity or 1) <= cap)
-        ]
+        menu = await self.call("get_menu", **args) if rid else None
+
+        def fitting(found):
+            cap = found.constraints.max_total_paise
+            return [
+                m for m in found.matches
+                if m.dish.id != exclude
+                and (not plan.merchant_lookup
+                     or m.restaurant.name.casefold() == plan.query.casefold())
+                and (not cap or m.dish.price * 100 * (plan.quantity or 1) <= cap)
+            ]
+
+        results = menu or await self.search(**args)
+        items = fitting(results)
         if not items and rid and allow_switch:
             return await self.find(plan, focus=focus)
-        # Safe single retry for simple trailing plurals (e.g., "biryanis" -> "biryani").
-        if not items and not rid and not plan.merchant_lookup and plan.query:
-            singular = re.sub(r"\b([a-z]{4,}[aiou])s\b", r"\1", plan.query)
-            if singular != plan.query:
-                retry_args = dict(args, query=singular)
-                retry_results = await self.call("search_restaurants", **retry_args)
-                results = retry_results
-                summary = retry_results.conflict_summary or summary
-                cap = retry_results.constraints.max_total_paise
-                items = [
-                    m
-                    for m in retry_results.matches
-                    if m.dish.id != exclude
-                    and (
-                        not plan.merchant_lookup
-                        or m.restaurant.name.casefold() == plan.query.casefold()
-                    )
-                    and (not cap or m.dish.price * 100 * (plan.quantity or 1) <= cap)
-                ]
+        # Safe single retry for plurals such as "biryanis" and "eggs".
+        single = singular(plan.query)
+        if not items and not rid and not plan.merchant_lookup and single != plan.query:
+            args["query"] = single
+            results = await self.search(**args)
+            items = fitting(results)
+        summary, cap = results.conflict_summary, results.constraints.max_total_paise
         if not items:
             if (
                 not plan.merchant_lookup
@@ -371,88 +385,28 @@ class Controller:
                     "Kaunsa restaurant ya dish chahiye?",
                 )
                 return
-            if summary and (
-                summary.allergen_conflicts or summary.diet_conflict or summary.metadata_unknown
-            ):
-                reasons = []
-                if summary.allergen_conflicts:
-                    blocked_names = ", ".join(sorted(summary.allergen_conflicts))
-                    reasons.append(f"your excluded allergen(s): {blocked_names}")
-                if summary.diet_conflict:
-                    reasons.append(f"your {results.constraints.diet} diet")
-                if summary.metadata_unknown:
-                    reasons.append("unverified allergen metadata")
-                reason_text = "; ".join(reasons)
-                # Try one generalized tail-phrase alternative when a multi-word dish conflicts
-                # with diet/allergens, preserving every active safety and budget constraint.
-                alt_items = []
-                if (
-                    not rid
-                    and not plan.merchant_lookup
-                    and plan.query
-                    and len(plan.query.split()) >= 2
-                    and not results.constraints.unresolved
-                    and (summary.allergen_conflicts or summary.diet_conflict)
-                ):
-                    alt_query = " ".join(plan.query.split()[1:])
-                    alt_args = dict(args, query=alt_query)
-                    alt_results = await self.call("search_restaurants", **alt_args)
-                    alt_cap = alt_results.constraints.max_total_paise
-                    alt_items = [
-                        m
-                        for m in alt_results.matches
-                        if m.dish.id != exclude
-                        and (
-                            not plan.merchant_lookup
-                            or m.restaurant.name.casefold() == plan.query.casefold()
-                        )
-                        and (not alt_cap or m.dish.price * 100 * (plan.quantity or 1) <= alt_cap)
-                    ]
-                if alt_items:
-                    self.memory["cards"] = [m.model_dump(mode="json") for m in alt_items[:5]]
-                    self.memory["cards_turn"] = str(self.turn.request_id)
-                    self.memory["units"] = plan.quantity or 1
+            blocked = summary and not (summary.over_budget or summary.too_late)
+            words = plan.query.split()
+            if blocked and not rid and not plan.merchant_lookup and len(words) > 1:
+                # "Prawn curry" for someone who avoids shellfish: other curries, same limits.
+                other = await self.search(**dict(args, query=" ".join(words[1:])))
+                if other and (items := fitting(other)):
+                    names = listed(summary.allergen_conflicts) if summary.allergen_conflicts else ""
+                    reason = "; ".join(filter(None, (
+                        names and f"your excluded allergen(s): {names}",
+                        summary.diet_conflict and f"your {results.constraints.diet} diet",
+                    )))
+                    self.show(items, plan.quantity)
                     await self.emit("recommendations", cards=self.memory["cards"])
-                    await self.say(
-                        f"Matching options conflict with {reason_text}. Here are eligible "
+                    return await self.say(
+                        f"Matching options conflict with {reason}. Here are eligible "
                         "alternatives matching the remaining dish phrase and active limits. "
-                        "Listed allergens only; "
-                        "cross-contact is unknown.",
-                        f"Yeh options {reason_text} ke khilaf hain. "
-                        "Yeh eligible alternatives mile. "
+                        "Listed allergens only; cross-contact is unknown.",
+                        f"Yeh options {reason} ke khilaf hain. Yeh eligible alternatives mile. "
                         "Cross-contact ka pata nahi hai.",
                     )
-                    return
-                await self.say(
-                    f"I cannot recommend matching options because listed items conflict with "
-                    f"{reason_text}. Listed allergens only; cross-contact is unknown. "
-                    "Try a different dish or cuisine.",
-                    f"Yeh options {reason_text} ke khilaf hain, isliye recommend nahi kar sakta. "
-                    "Cross-contact ka pata nahi hai. Koi doosri dish ya cuisine try karein.",
-                )
-                return
-            if summary and summary.over_budget:
-                await self.say(
-                    "Matching open items exceed your budget limit. Listed allergens only.",
-                    "Yeh open options aapke budget se upar hain.",
-                )
-                return
-            if summary and summary.too_late:
-                await self.say(
-                    "Matching open items exceed your delivery time limit. Listed allergens only.",
-                    "Yeh open options aapke delivery time limit se upar hain.",
-                )
-                return
-            await self.say(
-                "No open matching item found under your current filters. Listed allergens only. "
-                "Try a different dish or cuisine; "
-                "I cannot verify an allergen conflict for absent items.",
-                "In filters mein koi open match nahi mila.",
-            )
-            return
-        self.memory["cards"] = [m.model_dump(mode="json") for m in items[:5]]
-        self.memory["cards_turn"] = str(self.turn.request_id)
-        self.memory["units"] = plan.quantity or 1
+            return await nothing.explain(self, args, results)
+        self.show(items, plan.quantity)
         await self.emit("recommendations", cards=self.memory["cards"])
         if plan.clarify_terms:
             terms = ", ".join(f"'{t}'" for t in plan.clarify_terms)

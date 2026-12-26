@@ -11,7 +11,8 @@ import unicodedata
 from .models import LABELS
 
 _SYNONYMS = {
-    "peanut": "peanuts, groundnut, groundnuts, ground nut, ground nuts, moongphali, mungfali",
+    "peanut": "peanuts, groundnut, groundnuts, ground nut, ground nuts, moongphali, mungfali, "
+    "moongfali, mungphali, mungfalli",
     "tree_nut": (
         "tree nuts, almond, almonds, badam, cashew, cashews, kaju, walnut, walnuts, akhrot, "
         "pistachio, pistachios, pista, hazelnut, hazelnuts, pecan, pecans"

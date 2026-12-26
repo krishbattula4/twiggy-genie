@@ -31,7 +31,7 @@ from app.genie.eligibility import (
     cf_consent_key,
 )
 from app.genie.language import Ask, history_text, parse, withheld
-from app.genie.privacy import private_besides_order
+from app.genie.privacy import personal, private_besides_order, stays_here
 from app.genie.provider import Proposal
 from app.genie.reader import Reading, Scene, message, read, repair
 from app.genie.words import SENDABLE
@@ -153,8 +153,8 @@ def test_reader_understands_ordinary_language(text, scene, kind):
 
 
 @pytest.mark.parametrize(("text", "low", "high"), [
-    ("something spicy", 3, None), ("nothing too spicy", None, 2), ("zyada teekha nahi", None, 2),
-    ("something spicy, no dairy", 3, None),  # The limit's "no" is not about the spice.
+    ("something spicy", 4, None), ("nothing too spicy", None, 2), ("zyada teekha nahi", None, 2),
+    ("something spicy, no dairy", 4, None),  # The limit's "no" is not about the spice.
 ])
 def test_spice_words_keep_their_direction(text, low, high):
     wish = read(message(text), Scene()).wish
@@ -332,7 +332,7 @@ def test_private_combinations_are_neither_sent_nor_saved(text):
 
 
 @pytest.mark.parametrize(("text", "sent"), [
-    ("Order for Priya at 5", "order for OTHER at NUMBER"),
+    ("Order for Priya at 5", None), ("one more person is coming", "one more PEOPLE is coming"),
     ("I want palak paneer now", "want DISH now"),
     ("no gluten please", None), ("Jain food please", None), ("is it halal", None),
     ("The first one looks lovely", "the OPTION one looks lovely"),
@@ -340,7 +340,7 @@ def test_private_combinations_are_neither_sent_nor_saved(text):
 def test_only_public_words_and_markers_leave(text, sent):
     words = message(text).sendable
     assert (" ".join(words) if words else None) == sent
-    assert not words or set(words) <= SENDABLE | {"OTHER", "NUMBER", "DISH", "OPTION"}
+    assert not words or set(words) <= SENDABLE | {"PEOPLE", "NUMBER", "DISH", "OPTION"}
 
 
 def test_sendable_words_exclude_sensitive_subjects():
@@ -575,10 +575,80 @@ def test_private_stories_in_permitted_words_stay_here(text):
     assert history_text(text) is None
 
 
+PRIVACY = json.loads((Path(advisor.__file__).parents[2]
+                      / "evaluation/conversation/privacy_development.json").read_text("utf-8"))
+
+
+def test_known_private_sentences_never_leave():
+    texts = [text for group in PRIVACY["private"].values() for text in group]
+    assert len(texts) == 227
+    assert [t for t in texts if message(t).sendable] == []
+    # The point is not to refuse everything. Most ordinary messages may still ask for help.
+    assert sum(bool(message(t).sendable) for t in PRIVACY["ordinary"]) >= 54
+
+
+@pytest.mark.parametrize(("typed", "never"), [
+    ("we are saving so the cheapest please", "starving"),  # A real word, not a slip.
+    ("i am starting dinner now", "starving"), ("something for my hungar pains", "hungry"),
+    ("show me somthing spicy", "something"),
+])
+def test_a_repaired_word_is_never_sent_as_the_customers_own(typed, never):
+    assert never not in (message(typed).sendable or ())
+
+
+def test_repair_fixes_slips_and_leaves_other_words():
+    assert [repair(w) for w in ("suprise", "spicey", "frist", "resturant", "breakfst")] == [
+        "surprise", "spicy", "first", "restaurant", "breakfast"
+    ]
+    assert [repair(w) for w in ("saving", "training", "dying", "fasting")] == [
+        "saving", "training", "dying", "fasting"
+    ]
+
+
+@pytest.mark.parametrize("text", [
+    "\uff4d\uff59 \uff45\uff4d\uff41\uff49\uff4c is a\uff20b.org",  # Full-width letters and @.
+    "my pass\u200bword is pepper", "otp 48\u200b29\u200b13",  # Split by invisible characters.
+])
+def test_disguised_private_text_is_still_seen(text):
+    assert withheld(text) == "sensitive" and message(text).sendable is None
+    assert history_text(text) is None
+
+
+def test_the_repaired_form_can_only_add_a_reason_to_refuse():
+    assert stays_here("suggest anything", "suggest anything after my surgery")
+    assert stays_here("suggest anything after my surgery", "suggest anything")
+    assert not stays_here("suggest anything", "suggest anything")
+
+
+@pytest.mark.parametrize("text", [
+    "how do I pay?", "I can't eat spicy food", "what do I owe?", "no more food please",
+])
+def test_history_and_model_have_separate_rules(text):
+    """Kept from a model does not mean hidden from the customer's own history, or the reverse."""
+    assert stays_here(text) and message(text).sendable is None
+    assert withheld(text) == "unsaved"  # Never treated as contact details.
+    assert (history_text(text) is None) == personal(text)
+
+
+def test_private_sentences_reach_no_model_on_either_request(monkeypatch):
+    monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    texts = ["we are saving so show veg food under 300", "no food since morning, show veg food",
+             "show cheap food until i get paid"]
+    with running() as http:
+        demo = Scenario(http, issue(http, budget=4000))
+        for recovery in ("false", "true"):
+            monkeypatch.setenv("GENIE_RECOVERY", recovery)
+            model = app.state.provider = Both()
+            model.answer = advice("search_restaurants")
+            for text in texts:
+                assert "error" not in demo.run(text, forbidden=WRITES)
+            assert model.checked == [] and model.seen == []
+
+
 def test_who_is_ordering_is_never_sent():
     for text in ("I want something spicy", "mujhe kuch meetha chahiye", "show us more"):
         assert not set(message(text).sendable) & {"i", "me", "my", "we", "us", "mujhe", "mera"}
-    # An unknown word in a sentence about a person could be anything, so nothing leaves.
+    # An unknown word could be anything, so nothing leaves.
     assert message("i want something for my recovery").sendable is None
 
 

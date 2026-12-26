@@ -27,7 +27,7 @@ The hosted app uses `@cf/openai/gpt-oss-20b` on Cloudflare Workers AI. Each cust
 - **Failure.** Each turn makes at most one request and never repeats it. Genie then continues in local mode and says so.
 - **Limits.** 2 requests a minute and 12 in a rolling day for each account. 6 a minute and 45 a day for everyone. See [consent and limits](p11-c-workers-ai.md).
 
-`GENIE_UNDERSTANDING=true` adds better local reading of everyday requests and keeps this selection for clear ones. `GENIE_RECOVERY=true` replaces it with a wider one for unclear requests. Both are off by default. See [Understanding everyday requests](understanding.md).
+`GENIE_UNDERSTANDING=true` adds better local reading of everyday requests and keeps this selection for clear ones. `GENIE_RECOVERY=true` replaces it with a wider one for unclear requests. Both default to off. The first is on in production. See [Understanding everyday requests](understanding.md).
 
 Each reply in the chat says **AI-assisted reply** or **Local reply**. A message that the server does not save stays visible on the page until Delete chat, a refresh or sign-out, marked **Not saved**. Contact details and credentials are hidden.
 

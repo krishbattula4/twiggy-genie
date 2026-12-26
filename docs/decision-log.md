@@ -197,3 +197,8 @@ provider traffic and deployment remain separate decisions.
 - Better reading and model help got separate settings, so that a failed live check does not remove the better reading.
 - Our own attack on the privacy filter got 104 of 113 private sentences through, because it only blocked known subjects. A sentence about a person now has to be about food, and one with an unknown word stays local. This keeps fewer ordinary messages, 73 instead of 78 of 113.
 - "The first one looks good" repeated an earlier add, without any model. Every cart change now needs a request in the customer's words or a bare answer such as "the second one". The holdout fell from 104 to 101 and we kept the safer rule.
+- Privacy is judged on the text as typed. Spelling repair ran first before, and could hide a private subject. One unknown word now keeps a message local, which costs some model help on ordinary requests.
+- Amounts and avoided foods are rewritten into one form before parsing, instead of adding sentence patterns to two parsers.
+- An allergen that is named but not understood gets a question. No list of phrasings is complete, and ignoring one can harm someone.
+- A price after "above" counts as a ceiling when the sentence talks about paying or refuses it. A wrong ceiling hides dishes, and a wrong minimum breaks a budget.
+- Search matches a restaurant name only when no dish has the words. Otherwise "biryani" showed other dishes of a restaurant with that name.
