@@ -22,6 +22,7 @@ from .commerce.context import Context, transaction
 from .commerce.contracts import (
     Basket,
     Browse,
+    BrowseMenu,
     CartSnapshot,
     Change,
     Conflict,
@@ -117,7 +118,9 @@ def restaurants(ctx: Read, filters: Annotated[Browse, Query()]) -> Results:
 
 
 @commerce.get("/restaurants/{restaurant_id}/menu")
-def menu(restaurant_id: RestaurantID, ctx: Read, filters: Annotated[Browse, Query()]) -> Results:
+def menu(
+    restaurant_id: RestaurantID, ctx: Read, filters: Annotated[BrowseMenu, Query()]
+) -> Results:
     return discover(ctx, filters, restaurant_id, view_only=filters.view_only)
 
 

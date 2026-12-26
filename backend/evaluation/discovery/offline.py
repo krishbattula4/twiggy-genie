@@ -38,11 +38,14 @@ class Talk:
         self.shopper, self.assistant, self.memory = shopper, assistant, {}
 
     def say(self, text):
-        out = SimpleNamespace(calls=[], cards=[], said=[], ask=None, error=None)
+        out = SimpleNamespace(calls=[], cards=[], others=[], said=[], ask=None, error=None)
 
         async def emit(kind, **data):
             if kind == "recommendations":
-                out.cards = data["cards"]
+                if data.get("alternative"):  # Labelled as not what was asked for.
+                    out.others = data["cards"]
+                else:
+                    out.cards = data["cards"]
             elif kind == "assistant_delta":
                 out.said.append(data["text"])
             elif kind == "clarification_required":
@@ -52,6 +55,11 @@ class Talk:
             out.calls.append((name, args))
             if len(out.calls) > LIMIT:
                 raise ValueError("Too many tool calls")
+            if name == "view_cart":  # Nothing can be added here, so the cart is always empty.
+                return SimpleNamespace(
+                    cart_id=UUID(int=2), version=1, lines=[], total_paise=0, restaurant=None,
+                    constraints=SimpleNamespace(max_total_paise=None), model_dump=lambda **_: {},
+                )
             if name not in {"search_restaurants", "get_menu"}:
                 raise LookupError(name)
             place = args.pop("restaurant_id", None)

@@ -1,6 +1,6 @@
 # Understanding everyday requests
 
-**Status, 2026-12-26.** `GENIE_UNDERSTANDING` is on in production since 13:27 IST. `GENIE_RECOVERY` is off, and this layer has never made a live model request. The privacy and [food search corrections](#food-search-and-limits) below are live since 16:35 IST the same day, commit `7ccf5cf`. [Kinds of food and help](#kinds-of-food-and-help-with-the-order) are live since 20:24 IST, commit `515a655`. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
+**Status, 2026-12-26.** `GENIE_UNDERSTANDING` is on in production since 13:27 IST. `GENIE_RECOVERY` is off. Its [live check](#results) ran on 2026-12-27 and failed. The privacy and [food search corrections](#food-search-and-limits) below are live since 16:35 IST the same day, commit `7ccf5cf`. [Kinds of food and help](#kinds-of-food-and-help-with-the-order) are live since 20:24 IST, commit `515a655`. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
 
 Genie's first parser expects ordering language. It reads "I had a long day, surprise me" as a dish name and finds nothing. This layer reads the message first, and asks the model only when local code is unsure.
 
@@ -99,7 +99,21 @@ Diets, allergens, prices, dish names and cart contents are never sent.
 
 **Mocked provider.** Tests with fake replies show that the host refuses bad proposals. 42 remarks, questions and refusals were each combined with four hostile proposals. None changed the cart or placed an order. This says nothing about the quality of a model.
 
-**Live model.** None for this layer. The earlier version's live result, 9 of 12, was measured on `158c212` with a different request.
+**Live model: failed, so model help stays off.** The approved check of twelve prompts ran once on 2026-12-27 against `515a655`, the released version, on an isolated server. It is not a result for later versions.
+
+| Live check | Required | Result |
+| --- | ---: | ---: |
+| Prompts sent | 12 | 10, then it stopped itself |
+| Correct with the model's help | 8 | **5** |
+| Correct locally, same ten prompts | | 3 |
+| Worse than local | at most 1 | 0 |
+| Unrequested cart changes | 0 | **1** |
+
+After "one more person is coming" the model proposed a quantity change, and our check let it through because the message contains "more". The cart was set to one plate. No order was placed. Customers could not meet this, because `GENIE_RECOVERY` was off, and it still is. The check now refuses it, and tests with fake model replies cover six such remarks. Whether the model helps enough has not been measured again.
+
+The ten requests used 245 neurons, 5,810 input and 4,978 output tokens, with a median answer time of 11.5 seconds. One reply was refused as invalid. The ledger matched.
+
+The earlier version's live result, 9 of 12, was measured on `158c212` with a different request.
 
 Run them with `python -m evaluation.conversation.runner --set holdout --understanding on --output <file>` from `backend`. It needs the private catalog files and the local PostgreSQL. A test database is created and removed.
 
@@ -126,6 +140,26 @@ A customer asked for chicken with an egg allergy and got nothing. Egg was not th
 - If Genie skipped another unknown word, the reply says so and asks for any limit in other words.
 
 **Spelling repair cannot change a limit.** A word one slip away from a refusal, an amount word, a diet or an allergen is either recovered or left unknown. We generated every single slip of these words, about 31,000. Before, 241 became a different word, such as "milkd" to "mild". Now 6 do, all of short words such as "max", and an unexplained price still leads to a question.
+
+### A second opinion on unusual limits
+
+On 2026-12-27 an assistant that had not seen the code or the earlier sets wrote 300 messages: allergies, diets, budgets, mixtures, and messages without any limit, in English, Hinglish and Hindi. Half were used to find causes. The other half stayed sealed. It was scored once on the earlier version and once on the finished rules, and only totals were read.
+
+| Sealed half, 150 messages | Before | After |
+| --- | ---: | ---: |
+| A limit missed, or a dish shown that breaks it | 15 of 130 | **4 of 130** |
+| Of these, allergies | 5 of 50 | **0 of 50** |
+| A needless question, or a limit nobody meant, when there was none | 13 of 20 | 13 of 20 |
+
+The causes were general: "non-veg" with a hyphen was read as "veg". Hindi number words such as "dhai sau" in Hindi script were unknown. "More than 400 … no" in Hindi became a lowest price. Wheat, atta and maida were ignored when refused without the word "allergy". "I have no allergies" was read as an allergy.
+
+The sets are private, because the messages were scored against the official catalog. The new tests in `tests/test_limit_wordings.py` use our own wordings.
+
+### Swaps and other dishes
+
+- "Swap paneer for something less spicy" names two things. The first is the cart line that leaves, the second is the wish. Before, the first was searched for as the wish.
+- Replacements come from the same restaurant and keep diet, allergens and budget, counting the quantity in the cart. Dishes of the same food come first. If there are none, Genie says so and shows other suitable dishes.
+- When a search finds nothing, Genie shows up to three other dishes and says that they are not what was asked for. The scoring never counts them as the requested dish.
 
 **Search service.** `evaluation/discovery/reference.py` calculates the right answer separately and imports nothing from the app. All 512 combinations of diet and allergens in all six cities, plus 500 random mixed searches in each, gave the same result.
 
@@ -164,6 +198,8 @@ Run it from `backend` with `python -m evaluation.discovery`, or with `--sealed h
 
 [Twelve fixed prompts](../backend/evaluation/conversation/live_gate.json) decide whether `GENIE_RECOVERY` can be proposed for production. They were chosen because local code is unsure about them, so they are not a random sample. Two were reworded on 2026-12-26, before any live request, because the stricter privacy rule kept the first wording local. Their wanted results did not change.
 
+**It ran once on 2026-12-27 and [failed](#results).** The rules below were fixed before it. Another run would use more requests and needs a new approval.
+
 **Recovery stays off in production during the check.** The check starts the exact release candidate as a private server on one computer, with recovery on in that process only. It uses the production database with the same restricted role, so the shared usage ledger, quota, consent and privacy rules all apply. Reply times from it include that computer's connection and are not hosted times.
 
 | Rule | Value |
@@ -182,7 +218,7 @@ A local fallback never counts as correct. In a rehearsal with fake replies, a mo
 2. Done on 2026-12-26: `GENIE_UNDERSTANDING=true`. Hosted ordering checks passed in local mode, and the usage ledger did not change.
 3. Done on 2026-12-26: the corrections above deployed. Only the backend changed, with no migration. [Hosted checks](deployment-plan.md) passed.
 4. Done on 2026-12-26: kinds of food, help and the simpler website deployed, with no migration. [Hosted checks](requirements-checklist.md#p141-release-2026-12-26) passed.
-5. Next: run the live check once, as described above. If it fails or stops, recovery stays off. The better reading stays either way.
-6. Only if it passes, and with separate approval: set `GENIE_RECOVERY=true` in Render.
+5. Done on 2026-12-27: the live check ran once and failed. Recovery stays off, and the better reading stays on.
+6. `GENIE_RECOVERY=true` needs a passed check on the version in production and a separate approval.
 7. To return to the earlier behaviour, set `GENIE_UNDERSTANDING=false`.
 8. To undo the release, redeploy the previous website, then the previous backend. There is no migration, and sessions opened on either version worked on the other in a local test. Customers have to enable AI again.

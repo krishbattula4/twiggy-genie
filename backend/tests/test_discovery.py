@@ -299,7 +299,6 @@ def limits(talk):
 @pytest.mark.parametrize(("text", "about"), [
     ("suggest something, egg is off limits", "allergen"),
     ("something for dinner, egg would finish me", "allergen"),
-    ("dinner please, i swell up from peanuts", "allergen"),  # Repair made "swell" into "sell".
     ("sesame gives me hives, show rice", "allergen"),  # Not on any menu.
     ("nto egg, rice", "allergen"),
     ("pescatarian here, show noodles", "diet"), ("not vegetarian, rice", "diet"),

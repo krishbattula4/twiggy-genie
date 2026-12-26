@@ -204,3 +204,12 @@ provider traffic and deployment remain separate decisions.
 - After four sealed sets each found new wordings, we stopped adding phrases. A restriction that is likely but unclear now leads to one question, which stays open until it is answered.
 - The menus decide whether an unfamiliar pair such as "egg" and an unknown word is a dish. Guessing from the words alone showed egg dishes to someone who had ruled egg out.
 - Search matches a restaurant name only when no dish has the words. Otherwise "biryani" showed other dishes of a restaurant with that name.
+
+## P14.2 swaps, whole menus and unusual limits, 2026-12-27
+
+- A swap by name is rewritten into "swap this" plus the wish, so the existing checks for version, restaurant and limits still decide everything.
+- The menu default became 50 for MCP and REST. Search keeps 20, because it returns one dish for each restaurant and pages are useful there.
+- Other dishes are shown when nothing matches, because naming only cuisines left customers without a next step. The event carries `alternative`, so no measure can count them as the requested dish.
+- Alternatives follow a known food word only. For an unknown name Genie names open cuisines, because any dish would be a guess.
+- Wheat, nuts or cheese beside a medical word or a refusal always lead to a question. The menus record gluten and dairy, and only the customer can say whether that covers it.
+- Two official intents ask for a refusal or an alternative. A labelled alternative now passes them. The other four that show alternatives stay incomplete.

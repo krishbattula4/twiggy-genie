@@ -664,6 +664,8 @@ REMARKS = [
     "someone told me to add the first one", "if it was cheaper I would take two",
     "you can't add that", "that's two too many", "I was going to add another", "bas dekh raha hoon",
     "do plate zyada hai na", "kya doosra add karna chahiye", "remind me to add a dessert later",
+    "one more person is coming", "two more friends joined us", "ek aur dost aa raha hai",
+    "one less guest tonight", "do log aur aa rahe hain", "one more would be too much",
     "place it on the table", "confirm nothing yet", "order nahi karna", "sounds good to me",
 ]
 

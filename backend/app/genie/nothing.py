@@ -7,7 +7,8 @@ search tells "not on any menu" from "closed" and "not at that spice level". It i
 
 from collections import Counter
 
-from .words import FOOD, MODIFIERS
+from .reader import is_drink
+from .words import DRINKS, FOOD, MODIFIERS, SNACKS, THIRST
 
 # Asked for in this message only. None of them is a diet, an allergy or a spending limit.
 _WISHES = {
@@ -55,7 +56,7 @@ def limits(rules, earlier):
     return said
 
 
-async def explain(chat, args, results):
+async def explain(chat, args, results, units=1):
     rules, summary = results.constraints, results.conflict_summary
     name = subject(args)
     dishes = f"{name} dishes" if name else "matching dishes"
@@ -105,11 +106,78 @@ async def explain(chat, args, results):
             f"Is chat mein pehle bola tha, isliye abhi bhi: {listed(kept)}. Delete chat se nayi "
             "shuruaat hoti hai.",
         )
-    await instead(chat)
+    query = args.get("query", "")
+    words = set(query.split())
+    # A name nobody here knows, or a drink, gets words only: any dish shown would be a guess.
+    known = chat.offers and not words & (DRINKS | THIRST) and (not words or words & FOOD)
+    await instead(chat, query if known else None, units)
 
 
-async def instead(chat):
-    """End with real choices: the cuisines open now that fit every current limit."""
+def hearty(match):
+    """A meal rather than a sweet or a snack, going by the cuisine and the name."""
+    return match.restaurant.cuisine.casefold() != "desserts" and not (
+        set(match.dish.name.casefold().split()) & SNACKS
+    )
+
+
+def varied(matches):
+    """At most three dishes, each from another cuisine where there is one. Meals come first."""
+    ranked = sorted(matches, key=lambda m: not hearty(m))
+    chosen, kinds = [], set()
+    for match in [m for m in ranked if m.restaurant.is_open]:
+        if match.restaurant.cuisine not in kinds and not is_drink(match.dish.name):
+            chosen.append(match)
+            kinds.add(match.restaurant.cuisine)
+    return chosen[:3]
+
+
+async def nearest(chat, query, fitting):
+    """Open dishes that share a food word with what was asked for, under every current limit."""
+    words = [w for w in query.split() if w in FOOD]
+    for word in dict.fromkeys(reversed(words)) if len(query.split()) > 1 else ():
+        page = await chat.search(**chat.memory.get("limits", {}), query=word, limit=30)
+        if page is None:
+            break
+        if found := fitting(page):
+            return found, word
+    return [], ""
+
+
+async def instead(chat, query=None, units=1):
+    """End with real choices that fit every current limit, never passed off as what was asked for.
+
+    Without a query, only the open cuisines are named: food is no alternative to a drink.
+    """
+    if query is not None:
+        def fitting(page):  # Three plates within ₹500 rules out a dish for ₹200.
+            cap = page.constraints.max_total_paise
+            return [
+                m for m in page.matches
+                if chat.wanted(m) and (not cap or m.dish.price * 100 * (units or 1) <= cap)
+            ]
+
+        found, word = await nearest(chat, query, fitting)
+        page = None if found else await chat.search(**chat.memory.get("limits", {}), limit=30)
+        found = found or varied(fitting(page) if page else [])
+        if found:
+            named = {}
+            for match in found:
+                named.setdefault(match.dish.name, match)
+            chat.show(list(named.values())[:3], units)
+            await chat.emit("recommendations", cards=chat.memory["cards"], alternative=True)
+            what = f"other {word} dishes" if word else "other dishes"
+            kya = f"doosri {word} dishes" if word else "doosri dishes"
+            return await chat.say(
+                f"These are not what you asked for. They are {what} that are open now and fit "
+                "your limits. Pick one, or name another dish or cuisine. Cross-contact is unknown.",
+                f"Yeh wahi nahi hai jo aapne maanga. Yeh {kya} hain jo abhi khuli hain aur aapki "
+                "limits mein hain. Inmein se chunein, ya koi aur dish ya cuisine batayein. "
+                "Cross-contact ka pata nahi hai.",
+            )
+        return await chat.say(
+            "Which other dish or cuisine should I look for?",
+            "Kaunsi doosri dish ya cuisine dekhoon?",
+        )
     page = await chat.search(**chat.memory.get("limits", {}), limit=30)
     counts = Counter(match.restaurant.cuisine for match in page.matches) if page else {}
     if counts:

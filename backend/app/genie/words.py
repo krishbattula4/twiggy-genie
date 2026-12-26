@@ -42,7 +42,26 @@ ROMAN = {
     "gehu": "wheat", "gehun": "wheat", "bagair": "bina", "alergy": "allergy", "alergic": "allergic",
     "allergie": "allergy", "alergies": "allergies", "allergc": "allergic",
     "परेशानी": "pareshani", "दिक्कत": "dikkat", "तकलीफ": "taklif", "समस्या": "samasya",
-    "मांस": "meat", "माँस": "meat",
+    "मांस": "meat", "माँस": "meat", "मीट": "meat", "मांसाहारी": "nonveg", "मांसाहार": "meat",
+    "नॉन": "non",
+    "वेजिटेरियन": "veg", "प्योर": "pure", "शुद्ध": "pure", "जैनी": "jain",
+    "एग": "egg", "मिल्क": "milk", "आटा": "atta", "आटे": "atta", "मैदे": "maida", "नट्स": "nuts",
+    "सीफूड": "seafood", "प्रॉन": "prawn", "प्रॉन्स": "prawns", "लैक्टोज": "lactose",
+    "बटर": "butter", "क्रीम": "cream", "मलाई": "malai", "चीज": "cheez", "चीजों": "cheez",
+    "मना": "mana", "दोनों": "dono", "दोनो": "dono", "डॉक्टर": "doctor", "सूज": "sooj",
+    "खुजली": "khujli", "उल्टी": "ulti", "सांस": "saans", "बीमार": "bimar", "किसी": "kisi",
+    "इसमें": "isme", "उसमें": "usme", "उसके": "uske", "इसके": "iske",
+    "लेकिन": "lekin", "मगर": "magar", "पर": "par", "मैं": "main", "हम": "hum", "हूँ": "hoon",
+    "लेता": "leta", "लेती": "leti", "लेते": "lete", "खाता": "khata", "खाती": "khati",
+    "खाते": "khate", "सकता": "sakta", "सकती": "sakti", "करना": "karna", "करनी": "karna",
+    "खर्च": "kharch", "पैसे": "paise", "पास": "paas", "भीतर": "andar", "अधिक": "zyada",
+    "लिमिट": "limit", "मैक्स": "max", "ऊपर": "upar", "डिश": "dish", "डिशेज": "dishes",
+    "बताइए": "suggest", "दीजिए": "dijiye", "चाहिये": "chahiye", "देना": "dena",
+    "डेढ़": "dedh", "ढाई": "dhai", "साढ़े": "saadhe", "सवा": "sava", "पौने": "paune",
+    "पाँच": "paanch", "छह": "chhe", "छः": "chhe", "सात": "saat", "आठ": "aath", "नौ": "nau",
+    "बीस": "bees", "पच्चीस": "pachees", "तीस": "tees", "चालीस": "chalis", "पचास": "pachas",
+    "साठ": "saath", "सत्तर": "sattar", "पचहत्तर": "pachattar", "अस्सी": "assi", "नब्बे": "nabbe",
+    "हजार": "hazaar",
     # Drinks.
     "पीना": "peena", "पीने": "peene", "प्यास": "pyaas", "प्यासा": "pyaasa", "प्यासी": "pyaasi",
     "पानी": "pani", "जूस": "juice", "शरबत": "sharbat", "शर्बत": "sharbat", "छाछ": "chaas",
@@ -152,8 +171,8 @@ MEANINGS = {name: _set(text) for name, text in {
     "fast": "fast faster fastest quick quicker quickest quickly jaldi hurry hurried urgent soonest",
     "rated": "best top popular famous favourite favorite usually",
     "sweet": "sweet sweets meetha meethi mitha mithai dessert desserts sugary",
-    "spicy": "spicy spiciest teekha teekhi tikha tikhi mirchi mirch chilli chili chillies "
-             "masaledar fiery",
+    "spicy": "spicy spicier spiciest teekha teekhi teekhe tikha tikhi tikhe mirchi mirch chilli "
+             "chili chillies masaledar fiery",
     "hot": "hot",
     "mild": "mild milder mildest bland phika feeka soothing",
     "light": "light lighter halka halke heavy heavier filling bhaari",
@@ -308,7 +327,9 @@ AVOIDANCE = _set(
     "allergic allergy allergies intolerant intolerance react reacts reaction ill sick upset "
     "avoid without exclude skip minus sans hate cannot not no dont never nahi nahin mat bina na "
     "mana trouble troubles problem problems issue issues sensitive sensitivity dikkat pareshani "
-    "taklif takleef samasya banned hives rash away omit "
+    "taklif takleef samasya banned hives rash away omit band "
+    "swell swells swelling swollen itch itchy itching vomit vomiting anaphylaxis anaphylactic "
+    "epipen sooj soojta soojti khujli ulti saans bimar beemar parhez "
 )
 # Words that refuse, bound or restrict something. A misspelling near one of these is never turned
 # into an ordinary word, and nothing is turned into a refusal unless no other word is as close.
@@ -323,12 +344,17 @@ BOUNDS = _set(
 # Said of the body, these mean that something does harm, whether or not the menus know its name.
 HARM = _set(
     "allergic allergy allergies intolerant intolerance react reacts reaction ill sick hives rash "
-    "sensitive sensitivity trouble troubles dikkat pareshani taklif takleef samasya"
+    "sensitive sensitivity trouble troubles dikkat pareshani taklif takleef samasya "
+    "swell swells swelling swollen itch itchy itching vomit vomiting anaphylaxis anaphylactic "
+    "epipen sooj soojta soojti khujli ulti saans bimar beemar"
 )
+# These do not say so alone. Beside wheat, nuts or cheese they turn a mention into a limit.
+MEDICAL = HARM | _set("doctor hospital digest digesting pachta pachti pachte parhez mana avoid")
 # Real words one letter away from one of ours. They are not slips, so they stay as typed.
 REAL_WORDS = _set(
     "past coast deer dear tear spell smell deal base bass lover thick lather chart sleep hat theme "
-    "chose tried meat hoti hota hote"
+    "chose tried meat hoti hota hote band dono maida atta "
+    "khata khati khate"
 )
 ALLOWANCE = _set("ok okay fine allowed safe alright again back theek")
 ORDINALS = {

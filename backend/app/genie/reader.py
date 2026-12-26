@@ -66,6 +66,10 @@ _REQUESTS = (
     | {"make", "go", "order", "bring", "send", "need", "do", "karo", "kar", "kardo", "bhejo",
        "please", "pls", "plz", "increase", "bump", "raise", "update", "set"}
 )
+_COMPANY = frozenset(
+    "person persons people guest guests friend friends colleague colleagues cousin cousins kid "
+    "kids coming joining joined arriving log banda bande mehmaan mehman dost aadmi".split()
+)
 _ANSWER = frozenset("the one ones option number wala wali wale please pls plz just only".split())
 _LONG_DIETS = ("vegetarian", "eggetarian")
 _GUARDED = REFUSALS | BOUNDS | DIETS | {w for w in SYNONYMS if " " not in w}
@@ -665,7 +669,10 @@ def complaint(found):
 
 def requested(m):
     """Whether the customer asked for something. "We are only one now" merely says something."""
-    return bool(set(m.words) & _REQUESTS)
+    said = set(m.words) & _REQUESTS
+    if set(m.words) & _COMPANY:  # "One more person is coming" is about people, not plates.
+        said -= MEANINGS["more"] | MEANINGS["less"]
+    return bool(said)
 
 
 def bare(m):

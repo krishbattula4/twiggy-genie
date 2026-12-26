@@ -48,6 +48,8 @@ class Search(Filters):
 
 class Menu(Search):
     restaurant_id: RestaurantID
+    # A whole menu fits in one page unless the caller asks for a smaller one.
+    limit: int = Field(default=50, ge=1, le=50)
 
 
 class Edit(Replace):

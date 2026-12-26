@@ -2,6 +2,7 @@
 
 import json
 import re
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4, uuid5
 from zoneinfo import ZoneInfo
@@ -9,11 +10,13 @@ from zoneinfo import ZoneInfo
 from ..allergens import CLARIFY
 from ..commerce.contracts import MESSAGES
 from . import consent, nothing, orders, store
+from .exchange import Traded
 from .gateway import Rejected
 from .language import BLOCK, Ask, affirmative, parse
 from .nothing import listed
 from .privacy import besides_order, private_besides_order
 from .provider import validate
+from .words import FOOD
 
 QUESTIONS = {
     "diet": (
@@ -141,6 +144,13 @@ def pick(values, index, reason):
     return values[index - 1]
 
 
+def named_lines(lines, foods):
+    """Cart lines whose dish name has all of these words, or else any of them."""
+    return [x for x in lines if all(singular(w) in x.dish.name.lower() for w in foods)] or [
+        x for x in lines if any(singular(w) in x.dish.name.lower() for w in foods)
+    ]
+
+
 def singular(query):
     return re.sub(r"\b(\w{2,}[^\Ws])s\b", r"\1", query)
 
@@ -157,6 +167,7 @@ class Controller:
             metrics,
         )
         self.review = None
+        self.traded = None  # Set when a message names both sides of a swap.
         self.cap = None  # The cart's own spending limit, as last read.
         self.searched = {}  # Searches already made in this turn.
         self.earlier = dict(memory.get("limits", {}))  # Before this message added anything.
@@ -202,6 +213,12 @@ class Controller:
                 return None
             self.searched[key] = await self.call("search_restaurants", **args)
         return self.searched[key]
+
+    offers = False  # Whether other dishes may be shown when nothing matches.
+
+    def wanted(self, match):
+        """The understanding layer leaves out foods the customer turned down."""
+        return True
 
     def show(self, matches, units=None):
         self.memory["cards"] = [m.model_dump(mode="json") for m in matches[:5]]
@@ -267,6 +284,13 @@ class Controller:
         raw = self.turn.text.strip()
         if not await self.prelude(raw, previous):
             await self.carry_out(parse(raw, self.memory))
+
+    def keep_limits(self, raw):
+        """The understanding layer records limits said beside a question about past orders.
+
+        False when something may be a limit but was not understood as one.
+        """
+        return True
 
     async def prelude(self, raw, previous):
         """Approvals and order questions, always decided here first. True when answered."""
@@ -509,7 +533,7 @@ class Controller:
                         f"Yeh options {reason} ke khilaf hain. Yeh eligible alternatives mile. "
                         "Cross-contact ka pata nahi hai.",
                     )
-            return await nothing.explain(self, args, results)
+            return await nothing.explain(self, args, results, plan.quantity)
         self.show(items, plan.quantity)
         await self.emit("recommendations", cards=self.memory["cards"])
         if plan.clarify_terms:
@@ -535,6 +559,89 @@ class Controller:
             "Yeh options mile. Cross-contact ka pata nahi hai.",
         )
 
+    async def replacements(self, plan, line, basket):
+        """Offer dishes from the same restaurant to replace one line. Changes nothing itself."""
+        self.memory["cards"] = []
+        old, many = line.dish, line.quantity
+        args = dict(self.memory["limits"], **plan.filters, limit=50)
+        if plan.mild:  # "Lighter on spice" names spice, but it is no wish for more of it.
+            for key in ("min_spice", "spice_level"):
+                args.pop(key, None)
+        cheaper = bool(self.traded and self.traded.cheaper)
+        if plan.mild:
+            args["max_spice"] = max(0, old.spice_level - 1)
+        if cheaper:
+            args["max_price"] = max(1, min(args.get("max_price", 10**5), old.price - 1))
+        page = await self.call("get_menu", restaurant_id=basket.restaurant.id, **args)
+        others = [m for m in page.matches if m.dish.id != old.id]
+        if plan.mild and not old.spice_level:
+            others = []
+        cap = page.constraints.max_total_paise
+        room = cap and cap - (basket.total_paise - line.subtotal_paise)
+        fits = [m for m in others if not cap or m.dish.price * 100 * many <= room]
+        kind = " and ".join(filter(None, (plan.mild and "milder", cheaper and "cheaper")))
+        kaisa = " aur ".join(filter(None, (plan.mild and "kam teekhi", cheaper and "sasti")))
+        family = " ".join(w for w in old.name.lower().split() if w in FOOD)
+        asked = plan.query or (family if kind else "")
+        # Every word of a food that was asked for, or any word shared with the dish going out.
+        enough = all if plan.query else any
+        same = [m for m in fits if asked and enough(
+            singular(word) in m.dish.name.lower() for word in asked.split()
+        )]
+        if not fits:
+            if others:
+                text = (
+                    f"The other {kind + ' ' if kind else ''}dishes here would take {many} "
+                    f"{'plate' if many == 1 else 'plates'} over your ₹{cap / 100:g} limit, so your "
+                    "cart is unchanged.",
+                    f"Yahan ki doosri {kaisa + ' ' if kaisa else ''}dishes {many} plate mein "
+                    f"₹{cap / 100:g} ki limit se upar jaati hain, isliye cart nahi badla.",
+                )
+            elif kind:
+                text = (
+                    f"I found no {kind} dish within your limits at this restaurant, so your cart "
+                    "is unchanged. Ask for another dish to see other restaurants.",
+                    f"Is restaurant mein aapki limits mein {kaisa} dish nahi mili, isliye cart "
+                    "nahi badla. Doosre restaurant ke liye koi aur dish likhein.",
+                )
+            else:
+                text = (
+                    "Nothing else on this restaurant's menu fits what you asked for, so your cart "
+                    "is unchanged.",
+                    "Is restaurant ke menu mein aapki limits mein aur kuch nahi hai, isliye cart "
+                    "nahi badla.",
+                )
+            return await self.say(*text)
+        mains = [m for m in fits if m not in same]
+        self.show(same if plan.query and same else same + mains)
+        await self.emit("recommendations", cards=self.memory["cards"])
+        if plan.query and not same:
+            await self.say(
+                f"This restaurant has no {plan.query} that fits. These are other "
+                f"{kind + ' ' if kind else ''}dishes from the same menu.",
+                f"Is restaurant mein {plan.query} nahi hai jo aapki limits mein ho. Yeh isi menu "
+                f"ki doosri {kaisa + ' ' if kaisa else ''}dishes hain.",
+            )
+        elif kind and asked and not same:
+            await self.say(
+                f"There is no {kind} {family} dish here. These {kind} dishes are from the same "
+                "restaurant.",
+                f"Yahan {kaisa} {family} dish nahi hai. Yeh {kaisa} dishes isi restaurant ki hain.",
+            )
+        if plan.mild:
+            await self.say(
+                "Filtering by catalog spice levels only. The meaning of zero is "
+                "unverified, so mildness cannot be guaranteed.",
+                "Yeh menu ke spice level se hai. Zero ka matlab verify nahi hai, isliye kam "
+                "teekha hone ki guarantee nahi.",
+            )
+        await self.say(
+            "Here are possible replacements. Nothing changes until you pick one. Cross-contact is "
+            "unknown.",
+            "Yeh badalne ke options hain. Aapke chunne tak kuch nahi badlega. Cross-contact ka "
+            "pata nahi hai.",
+        )
+
     async def edit(self, plan, pending, basket=None):
         basket = basket if basket is not None else await self.cart()
         op = plan.operation
@@ -554,6 +661,24 @@ class Controller:
                 lines = [x for x in lines if x.dish.id == self.memory.get("last")]
             if op != "swap" and plan.query:
                 lines = [x for x in lines if x.dish.name.lower() == plan.query]
+            if op == "swap" and pending == "line" and (kept := self.memory.pop("exchange", None)):
+                # The question was only which line. What should come in was already said.
+                plan = replace(plan, mild=kept["mild"], query=kept["query"])
+                self.traded = Traded((), kept["cheaper"])
+            elif op == "swap" and pending != "swap":
+                self.memory["exchange"] = dict(  # Public food words only.
+                    mild=plan.mild, query=" ".join(w for w in plan.query.split() if w in FOOD),
+                    cheaper=bool(self.traded and self.traded.cheaper),
+                )
+            if op == "swap" and pending != "swap" and self.traded and self.traded.out:
+                lines = named_lines(lines, self.traded.out)
+                if not lines:
+                    food = " ".join(self.traded.out)
+                    await self.say(
+                        f"There is no {food} in your cart, so I changed nothing.",
+                        f"Aapke cart mein {food} nahi hai, isliye kuch nahi badla.",
+                    )
+                    raise Ask("line")
             if pending == "swap" and op == "swap":
                 lines = [x for x in lines if x.dish.id == self.memory.get("replace")]
                 if basket.version != self.memory.get("version"):
@@ -564,8 +689,9 @@ class Controller:
             self.memory.update(line_quantity=plan.quantity, line_version=basket.version)
             line = pick(lines, None if pending == "swap" and op == "swap" else index, "line")
         if op == "swap" and pending != "swap":
+            self.memory.pop("exchange", None)
             self.memory.update(replace=line.dish.id, version=basket.version)
-            await self.find(plan, basket.restaurant.id, line.dish.id, spice=line.dish.spice_level)
+            await self.replacements(plan, line, basket)
             if self.memory["cards"]:
                 raise Ask("swap")
             return

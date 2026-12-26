@@ -38,6 +38,8 @@ async def handle(ctx, raw):
     waiting = ctx.memory.pop("reorder", None)
     pending = ctx.memory.get("pending")
     request = order_request(raw)
+    if request and request.kind == "unclear" and not ctx.keep_limits(raw):
+        return False  # "Last time prawns put me in hospital": the allergy matters more.
     if request is None and not (waiting and pending in {"past", "reorder"}):
         return False
     ctx.memory.pop("pending", None)

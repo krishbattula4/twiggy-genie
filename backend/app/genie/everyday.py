@@ -40,6 +40,12 @@ _ORDER_NOW = re.compile(
     r"\W*$"
 )
 _HELP = (
+    ("diets", re.compile(
+        r"\bwhat (?:does|do|is) (?:the )?(?:jain|veg|non ?veg|eggetarian)(?: \w+)? "
+        r"(?:mean|stand for)\b"
+        r"|\bmeaning of (?:jain|veg|non ?veg|eggetarian)\b"
+        r"|\b(?:jain|veg|non ?veg|eggetarian)(?: \w+)? (?:ka matlab|matlab kya|kya hota)\b"
+    )),
     ("human", re.compile(
         r"\b(?:human|agent|representative|customer (?:care|service|support)|support team|helpline"
         r"|complain\w*|complaint|shikayat)\b|\btalk to (?:someone|somebody|a person)\b"

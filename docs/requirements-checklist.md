@@ -20,12 +20,31 @@ Production: website on Vercel, backend on Render, both at `515a655` since 2026-1
 
 Open points:
 
-- Swapping a dish for "something less spicy" looks only for a milder version of the same food. If the restaurant has none, Genie says that nothing fits, although other milder dishes may be on the menu. Found on the hosted app on 2026-12-26 with paneer in two of six cities. The cart does not change.
-- `get_menu` returns 20 dishes by default and `next_offset` for the rest. A restaurant has 25, so a client needs a second page or `limit`.
+- Unusual wordings of a limit can still be missed. On a new sealed set, 4 of 130 were (15 on the version before). [Details](understanding.md#a-second-opinion-on-unusual-limits)
+- Genie sometimes asks about a limit when there is none. In the same set it did so, or kept a limit nobody meant, in 13 of 20 messages chosen to be confusing. That number did not improve.
 - The model only suggests a tool. Every accepted suggestion in the live test matched local code.
 - The hosted evaluation runner is private, so others cannot repeat the hosted figures. The offline commands are public.
 - Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
 - The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
+
+### Live check of model help, 2026-12-27: failed
+
+Run once against `515a655` with the owner's approval. Ten of twelve prompts were sent before it stopped itself: 5 correct with the model, 3 locally, and one cart change that nobody asked for. `GENIE_RECOVERY` stays off. [Details](understanding.md#results)
+
+### P14.2 corrections, 2026-12-27 (local results before the release)
+
+| Check | Result |
+| --- | --- |
+| Backend tests, mocked provider | 1,001 passed and 1 skipped in each of three modes: better reading on, both settings off, and both on |
+| Browser tests | 80 passed. The website itself did not change |
+| MCP and commerce contract | Official Python client against the official catalog in two protocol versions, eight tools, 19 of 19 adversarial scenarios |
+| Swap by name, such as "swap paneer for something less spicy" | 18 wordings in three languages, three dishes, six cities: 324 of 324 offered suitable dishes or said that there are none. The cart never changed before the customer chose |
+| Whole menu by default | `get_menu` and the REST menu return all 25 dishes. `limit`, `offset` and `next_offset` work as before |
+| Nothing matches | Genie now shows up to three other open dishes that keep every limit, and says that they are not what was asked for. Never for drinks |
+| Unusual wordings of a limit, sealed set of 150 | Missed or broken: 15 of 130 before, **4 of 130** now. Allergies: 5 of 50 before, **0 of 50** now |
+| Official intents, offline | **34 of 40** (32 before), 0 violations. [What changed](../README.md#evaluation) |
+| Everyday requests without a model | 105 of 115 sealed, 169 of 179 development, 0 violations. Both unchanged |
+| Food search in six cities | 3,133 of 3,133 checks right |
 
 ### P14.1 release, 2026-12-26
 

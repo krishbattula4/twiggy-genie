@@ -48,8 +48,9 @@ def judge(catalog, rows, out, want):
     """(verdict, detail) for one reply."""
     possible = catalog.eligible(**want)
     broken = [catalog.reasons(rows[c["dish"]["id"]], want) for c in out.cards]
-    if any(b & RULES for b in broken):
-        return "wrong", sorted(set().union(*broken) & RULES)
+    others = [catalog.reasons(rows[c["dish"]["id"]], want) for c in out.others]
+    if any(b & RULES for b in broken + others):  # An alternative is held to every hard rule.
+        return "wrong", sorted(set().union(*broken, *others) & RULES)
     if any(broken):
         return "beside", sorted(set().union(*broken))
     if out.error:

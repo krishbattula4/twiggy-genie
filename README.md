@@ -97,17 +97,17 @@ Discover search_restaurants, get_menu, add_to_cart, view_cart, preview_order, pl
 
 ## Evaluation
 
-All figures are our own measurements, not organizer scores. The three results measure different things. Do not add them together or read any of them as an AI accuracy score. They were measured on the version deployed on 2026-12-25 (`158c212`).
+All figures are our own measurements, not organizer scores. The three results measure different things. Do not add them together or read any of them as an AI accuracy score. The offline result was measured on 2026-12-27 on the current code. The other two were measured on the version deployed on 2026-12-25 (`158c212`).
 
 | Result | Score | Uses a model |
 | --- | --- | --- |
-| Official intents, offline | **32 of 40 (80%)** | No |
+| Official intents, offline | **34 of 40 (85%)** | No |
 | Official intents, hosted site | **31 of 40 (77.5%)** | Partly. 3 of the 31 passes are AI-assisted |
 | Live model-assisted scenarios | **9 of 12 (75%)** | Yes |
 
 We observed zero constraint violations in all three.
 
-A newer layer for everyday requests, such as "I had a long day, surprise me", is on in production without model help since 2026-12-26. It raised a sealed set of 115 requests from 34 to 101 correct and kept the official result at 32 of 40. The same author wrote that set. No live model result exists for it yet. A later audit corrected how allergies, budgets and food names are read, and showed that unusual wordings can still be misread. See [Understanding everyday requests](docs/understanding.md).
+A newer layer for everyday requests, such as "I had a long day, surprise me", is on in production without model help since 2026-12-26. It raised a sealed set of 115 requests from 34 to 105 correct. The same author wrote that set. Letting the model help with unclear messages failed its live check on 2026-12-27, with 5 of 10 correct and one unrequested cart change, so that setting stays off. A later audit corrected how allergies, budgets and food names are read, and showed that unusual wordings can still be misread. See [Understanding everyday requests](docs/understanding.md).
 
 ### How Genie decides
 
@@ -116,7 +116,8 @@ Genie is a hybrid agent. Local code parses each message. If the customer has opt
 ### Method
 
 - Each official intent runs in its own temporary account with its original text, profile and expected outcome. The scoring code is in `backend/evaluation`. It checks diet, allergens, budget, delivery time, city, relevance, confirmation and unexpected orders against the catalog.
-- The offline run on 2026-12-23 had AI off and used a disposable database.
+- The offline run on 2026-12-27 had AI off and used a disposable database. It passed 32 on 2026-12-23. IDs 10 and 40 expect a refusal or an alternative, and Genie now shows labelled alternatives.
+- A looser count, in which labelled alternatives also stand in for a dish that the city does not have, gives 37 of 40. We report it separately and do not use it as the score.
 - The hosted runs on 2026-12-25 (UTC) used the same scoring against the deployed site. Nothing was retried or replaced.
 - A scenario counts as AI-assisted only if it passes and every model proposal it needed was accepted. A pass that relied on local fallback is reported separately.
 - We also wrote six multi-turn dialogues: Hinglish edits under a remembered budget, order confirmation and cancellation, a dairy-free swap, Jain and gluten-free clarification, Hindi script with a soy exclusion, and a menu request followed by prompt injection.
@@ -130,7 +131,7 @@ Genie is a hybrid agent. Local code parses each message. If the customer has opt
 | Could reach the model, run without it on purpose | 15 | 14 | 1 | 0 |
 | **Total** | **40** | **31** | **8** | **1** |
 
-- **Dataset limits:** IDs 5, 6, 10, 15, 20, 29, 34 and 40 are incomplete both offline and hosted. The requested merchant (ID 6) or a matching dish is not in the catalog for that city. The saved budget for ID 5 also cannot reach the ₹2,000 second approval. We did not change the data or substitute other dishes. These cases stay in the denominator.
+- **Dataset limits:** IDs 5, 6, 10, 15, 20, 29, 34 and 40 were incomplete in the hosted run. All except 10 and 40 are still incomplete offline. The requested merchant (ID 6) or a matching dish is not in the catalog for that city. The saved budget for ID 5 also cannot reach the ₹2,000 second approval. We did not change the data or substitute other dishes. These cases stay in the denominator.
 - **Lost response:** the reply for ID 17 never reached the test client. The server had completed that turn correctly in 1.9 seconds. The cause is unknown, so it counts as not passed.
 - **Rejected proposal:** for ID 11 the model reached its 512-token output limit. The server refused the reply and local code asked the correct clarifying question. This is the one fallback pass.
 

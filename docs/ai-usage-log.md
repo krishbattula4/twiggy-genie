@@ -345,3 +345,10 @@ it. No model request, migration, deployment or push.
 P14.1 release and audit, 2026-12-26: the owner had the work reviewed independently and approved the merge, both deployments
 and hosted checks. Claude Code carried them out and then audited the live app against the requirements. The audit found that
 a swap for something less spicy can wrongly say that nothing fits. It is listed as an open point. No model request was made.
+
+P14.2, 2026-12-27: the owner approved fixes for the swap, the menu size and unusual wordings of a limit, and asked for tests,
+review and a backend release. Claude Code found the causes and wrote the fixes. A separate assistant that never saw the code
+wrote 300 test messages, and half of them stayed sealed until the rules were finished. Two older test sets caught mistakes in
+the first version of these fixes: a crash on "lighter on spice", and suggestions whose total for ten plates went over the
+budget. Both are fixed and tested. The approved live check of model help ran once, against the version before these fixes. It
+failed and stopped itself after ten requests, so the owner's setting for it stays off.

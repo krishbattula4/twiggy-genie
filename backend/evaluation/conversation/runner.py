@@ -51,6 +51,8 @@ def outcome(events, record):
         return {"add": "add", "remove": "remove"}.get(record["intent"], "set")
     if ask == "swap" and "recommendations" in events:
         return "swap"
+    if events.get("recommendations", {}).get("alternative"):
+        return "nomatch"  # Labelled as something else, so what was asked for was not found.
     if "recommendations" in events:
         return "menu" if "get_menu" in calls else "recs"
     if ask:

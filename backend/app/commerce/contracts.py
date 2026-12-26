@@ -135,6 +135,11 @@ class Browse(Filters):
     view_only: bool = False
 
 
+class BrowseMenu(Browse):
+    # A whole menu fits in one page unless the caller asks for a smaller one.
+    limit: int = Field(default=50, ge=1, le=50)
+
+
 class Write(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     expected_version: int | None = Field(default=None, ge=1)

@@ -8,12 +8,13 @@ not certain and the customer has enabled it. All facts and cart changes still co
 
 import os
 import re
+from contextlib import suppress
 from copy import deepcopy
 from dataclasses import replace
 from datetime import datetime
 from uuid import uuid5
 
-from ..allergens import label
+from ..allergens import CLARIFY, label
 from ..p9.time_aware import (
     _PERIOD_KEYWORDS,
     _score_match,
@@ -22,6 +23,7 @@ from ..p9.time_aware import (
 )
 from . import advisor, consent, everyday, nothing, orders, store
 from .controller import Controller, pick, singular
+from .exchange import Traded, exchange
 from .gateway import Rejected
 from .language import (
     BLOCK,
@@ -34,6 +36,7 @@ from .language import (
     parse,
 )
 from .nothing import listed
+from .phrases import no_allergies
 from .privacy import besides_order, private_besides_order, stays_here
 from .reader import (
     DIETS,
@@ -62,6 +65,7 @@ from .words import (
     HARM,
     KNOWN,
     MEANINGS,
+    MEDICAL,
     MODIFIERS,
     SNACKS,
     THIRST,
@@ -174,6 +178,12 @@ TALK["human"] = (
     "Yahan support team nahi hai, kyunki order simulated hain aur paisa nahi lagta. Main khana "
     "dhoondne, cart badalne, aur order track ya cancel karne mein madad kar sakta hoon.",
 )
+TALK["diets"] = (
+    "Each dish is marked veg or non-veg, and some are marked Jain friendly. Eggetarian means veg "
+    "dishes and dishes with egg. Tell me which one to follow and I'll keep to it.",
+    "Har dish par veg ya non-veg likha hota hai, aur kuch par Jain friendly. Eggetarian matlab veg "
+    "aur egg wali dishes. Bataiye kaunsi diet rakhni hai.",
+)
 TALK["area"] = (
     "I show restaurants in the city set in your profile. Choose your delivery address with the "
     "location button at the top. If a spot is too far, I'll tell you straight away.",
@@ -207,7 +217,37 @@ def recovery():
 
 def avoiding(m):
     """An allergen named as something to keep away. Read this way it only adds a limit."""
-    return bool(m.allergens and set(m.words) & AVOIDANCE)
+    return bool(m.allergens and set(m.words) & (AVOIDANCE | {"nothing", "neither", "nor"}))
+
+
+def unsure_allergens(m):
+    """Wheat, nuts, cheese and the like, said as something to avoid. They always need a question.
+
+    An ordinary food such as paneer counts only beside a medical word: people also just dislike it.
+    """
+    words = set(m.words)
+    text = re.sub(r"\b(?:tree|ground) ?nuts?\b", " ", m.text)
+    found = []
+    for word in dict.fromkeys(WORD.findall(text)):
+        choices = CLARIFY.get(word, {}).get("choices")
+        if not choices and word != "fish" or not words & (
+            MEDICAL if word in FOOD else AVOIDANCE | MEDICAL
+        ):
+            continue
+        if len(choices) == 1 and set(choices[0]["labels"]) <= set(m.allergens):
+            continue  # Gluten was named as well, and that is all wheat could be turned into.
+        found.append(word)
+    return found
+
+
+def also_avoided(m):
+    """Allergens refused in another part of a message that already excludes something."""
+    names = []
+    for clause in re.split(r"[,.;:!?]+", m.text):
+        words = set(WORD.findall(clause))
+        if words & AVOIDANCE and not EXCLUSION.search(clause):
+            names += [label(w).replace("_", " ") for w in words if label(w)]
+    return list(dict.fromkeys(names))
 
 
 def either(m, food):
@@ -241,6 +281,7 @@ class Assistant(Controller):
         super().__init__(turn, memory, emit, None if self.advisor else provider, metrics, orders)
 
     unwanted = frozenset()
+    offers = True
 
     def now(self):
         return datetime.now(self.zone)
@@ -287,6 +328,7 @@ class Assistant(Controller):
         if number := everyday.chosen(m, self.memory.get("cards", [])):
             raw = f"add {m.count} of option {number}" if m.exact_count else f"add option {number}"
             m = message(raw)
+        raw, m = await self.trade(raw, m)
         m.text = everyday.tidy_budget(m.text)
         self.newest_budget(m)
         trial = deepcopy(self.memory)
@@ -349,6 +391,16 @@ class Assistant(Controller):
             self.memory["need_budget"] = True  # "Rice, 90 is all I have"
             raise Ask("budget")
         self.unwanted = m.unwanted
+        if self.traded:
+            if not plan or plan.operation != "swap":
+                plan = _plan("swap")
+            milder = m.any("mild", "light") or m.any("less") and m.any("spicy", "hot")
+            self.memory.pop("pending", None)  # A new swap is no answer to an earlier question.
+            # "Milder" and "cheaper" say how it should be. They are not the name of a dish.
+            name = " ".join(w for w in plan.query.split() if w in FOOD or w not in KNOWN)
+            return await self.carry_out(
+                replace(plan, mild=milder, index=self.traded.index, query=name)
+            )
         if m.drinks and m.index is None and not editing and not (
             plan and plan.merchant_lookup or m.asking and topic(m)
         ):
@@ -400,8 +452,13 @@ class Assistant(Controller):
         """Allergens written as a problem become plain exclusions. This only ever tightens."""
         if m.said("budget") and m.any("left", "howmuch") and m.count is None:
             return re.sub(r"\bbudget\b", " ", m.text)  # A question about it, not a new limit.
-        if not avoiding(m) or m.index is not None and m.question or EXCLUSION.search(m.text):
+        if m.index is not None and m.question:
             return m.text
+        vague = unsure_allergens(m)
+        if EXCLUSION.search(m.text):  # "No peanuts, milk makes me sick" states a second one.
+            return m.text + "".join(f" . without {name}" for name in also_avoided(m) + vague)
+        if not avoiding(m):
+            return m.text + "".join(f" . without {name}" for name in vague)
         # Whatever is listed beside an allergen is avoided too, so "gluten and zibble" still
         # stops for a clarification.
         avoided = [name.replace("_", " ") for name in m.allergens]
@@ -410,6 +467,7 @@ class Assistant(Controller):
                 pair = (m.words[i - 1], m.words[i + 1])
                 if any(map(label, pair)):
                     avoided += [w for w in pair if not label(w) and w not in KNOWN]
+        avoided += vague
         kept = " ".join(w for w in WORD.findall(m.text) if not label(w) and w not in avoided)
         return kept + "".join(f" without {name}" for name in avoided)
 
@@ -627,7 +685,8 @@ class Assistant(Controller):
         if not scene.lines:
             return None
         if change == "set_quantity":
-            if m.count is None or not requested(m):
+            # "One more" is a step, never the new total.
+            if m.count is None or not requested(m) or m.any("more", "less"):
                 return Reading("ask", True, "quantity")
             return Reading("change", not refusing, "to", m.count)
         # Removing is never done on the model's word alone. A swap only shows replacements.
@@ -833,6 +892,33 @@ class Assistant(Controller):
             self.memory["cart_lines"] = len(basket.lines)
         await self.emit("cart_updated", cart=basket.model_dump(mode="json"))
         await self.say("Your cart is empty now.", "Cart ab khaali hai.")
+
+    def keep_limits(self, raw):
+        """A limit said beside a question about orders holds for the rest of the chat."""
+        m = message(raw)
+        if m.diet_doubt:
+            return False
+        if not (m.allergens or set(m.words) & (DIETS | set(CLARIFY))):
+            return True
+        trial = deepcopy(self.memory)
+        with suppress(Ask):  # Whatever could not be settled is asked about in the next message.
+            parse(self.strict(m), trial)
+        self.memory.update({k: trial[k] for k in ("limits", "unknown", "unclear") if k in trial})
+        return set(m.allergens) <= set(self.memory.get("limits", {}).get("allergens", []))
+
+    async def trade(self, raw, m):
+        """Read "swap paneer for rice" as one line going out and one wish coming in."""
+        found = exchange(raw)
+        if not found or m.asking and not m.any("swap"):
+            return raw, m
+        if not self.memory.get("cart_lines"):
+            await self.cart()  # Something added from the menus is not known to this chat yet.
+        if not self.memory.get("cart_lines"):
+            return raw, m
+        said = message(f"swap this for {found.into}")
+        said.hindi = said.hindi or m.hindi
+        self.traded = Traded(found.out, said.any("cheap"), found.index)
+        return said.raw, said
 
     async def do_swap(self, reading, m, scene, plan):
         self.intent = "swap"
@@ -1040,7 +1126,7 @@ class Assistant(Controller):
             found = [x for x in found if x.dish.id not in ids] or found
         if not found:
             # The baseline search explains why: diet, allergens, budget, time or no such dish.
-            empty = _plan("search")
+            empty = _plan("search", None, units if units > 1 else None)
             whole = await self.search(**dict(limits, query=asked, limit=30)) if asked else None
             # Explain the phrase as said if the menus know it, otherwise its food words.
             known = whole and whole.conflict_summary
@@ -1182,6 +1268,7 @@ class Assistant(Controller):
         if not doubt:
             return raw, m
         food, names = doubt["food"], []
+        declined = declined or doubt["about"] == "allergen" and no_allergies(raw)
         if doubt["about"] == "allergen":
             if doubt["names"] and bare_words and set(m.words) & YES and not declined:
                 names = doubt["names"]
