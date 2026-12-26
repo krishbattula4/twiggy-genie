@@ -107,7 +107,7 @@ Tradeoffs:
 
 **Privacy projection.** The server sends only words from a [short public list](backend/app/genie/provider.py), such as "add", "first" or "dikhao", and a few fixed labels about the previous turn. Dish names, diets, allergens, amounts, addresses, cart contents and IDs stay on the server. A message with no listed word is never sent.
 
-**Consent.** AI is off for each login until the customer allows it. The permission belongs to one password login. The signed token names that login, so the permission survives a token renewal but never reaches another login. It ends when the customer withdraws it, signs out, or after one hour. An evaluation token has its own permission. Memory of past orders has its own separate switch.
+**Consent.** AI is off for each login until the customer allows it. The permission belongs to one password login. The signed token names that login, so the permission survives a token renewal but never reaches another login. It ends when the customer withdraws it, signs out, or after one hour. It is also tied to the version of the notice, so a page that showed an older text cannot turn AI on. An evaluation token has its own permission. Memory of past orders has its own separate switch.
 
 **Deterministic enforcement.** Shared code applies the strictest diet, all allergens and the lowest budget, and refuses closed restaurants. An unknown allergen blocks suggestions until the customer clarifies it. The model cannot change any of this.
 
@@ -123,7 +123,7 @@ Tradeoffs:
 
 Uncertain usage pauses new requests. The account review also expires after at most 30 days, and Genie then stays in local mode until it is renewed. Details are in [consent and limits](docs/p11-c-workers-ai.md).
 
-**Understanding layer.** `GENIE_UNDERSTANDING` adds a second reader for everyday requests. It is off by default. With it on, the model is asked only when local code is unsure, chooses among more operations and gets 1,024 output tokens within the same 200-neuron reservation. Turning it off restores the path described above. See [Understanding everyday requests](docs/understanding.md).
+**Understanding layer.** `GENIE_UNDERSTANDING` adds a local reader for everyday requests. `GENIE_RECOVERY` lets the model help with the unclear ones, with more operations to choose from and 1,024 output tokens within the same 200-neuron reservation. Both are off by default. Turning the first off restores the path described above. See [Understanding everyday requests](docs/understanding.md).
 
 ## Sessions
 

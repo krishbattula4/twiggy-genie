@@ -7,6 +7,7 @@ person, place, contact or amount words, and nothing from the private catalog.
 
 # Devanagari spellings the older translation table does not have. Meanings below use one spelling.
 ROMAN = {
+    "ad": "add",
     "भूख": "bhook", "भूखा": "bhook", "खाने": "khane", "खा": "kha", "मन": "mann", "कोई": "koi",
     "क्या": "kya", "अभी": "abhi", "समय": "samay", "नाश्ता": "nashta", "नाश्ते": "nashta",
     "सुबह": "subah", "दोपहर": "dopahar", "लंच": "lunch", "शाम": "shaam", "चाय": "chai",

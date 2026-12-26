@@ -57,6 +57,19 @@ _REQUESTS = (
     | {"make", "go", "order", "bring", "send", "need", "do", "karo", "kar", "kardo", "bhejo",
        "please", "pls", "plz", "increase", "bump", "raise", "update", "set"}
 )
+_ANSWER = frozenset("the one ones option number wala wali wale please pls plz just only".split())
+_SUPPOSED = re.compile(
+    r"\b(?:told|wonder\w*|remind|later|might|maybe|perhaps|shayad|thinking|"
+    r"too (?:many|much)|zyada hai|(?:was|were) (?:going|about)|"
+    r"if (?:it|i|we|you|that|there|they)|cannot|can't|cant|"
+    r"(?:i|we|they|he|she|that) would(?! (?:like|love)))\b"
+)
+_REFUSAL = re.compile(
+    r"^(?:no|nope|nahi|nahin)\b(?! (?:gluten|egg|dairy|spice))"
+    r"|\b(?:chahiye|karna|karo) (?:nahi|mat)\b|\bmat (?:karo|karna)\b"
+    r"|\b(?:not|dont|don't|never|mat|nahi|nahin)\b(?: \w+){0,2} "
+    r"(?:add|put|order|take|remove|change|daal\w*|dalo|chahiye|karna|karo|kar)\b"
+)
 _PEOPLE = frozenset(
     "we us hum they there people person persons log guests friends family everyone".split()
 )
@@ -82,6 +95,9 @@ def repair(word):
     if len(squeezed) > 3 and squeezed in KNOWN - YES:
         return squeezed
     near = [w for w in _REPAIRABLE if w[0] == word[0] and abs(len(w) - len(word)) <= 2]
+    swapped = [w for w in near if len(word) > 4 and sorted(w) == sorted(word)]
+    if len(swapped) == 1:
+        return swapped[0]  # "frist"
     best = get_close_matches(word, near, n=1, cutoff=0.84)
     return best[0] if best else word
 
@@ -225,10 +241,12 @@ def message(raw):
     # A word used in the name of a dish ("fried rice") states no preference of its own.
     has = frozenset(n for n, group in MEANINGS.items() if any(w in group for w in talk))
     starts = words[0] if words else ""
-    asking = starts in {
+    opening = [w for w in words if w not in {"and", "so", "but", "ok", "okay", "hmm", "well"}][:2]
+    first = opening[0] if opening else ""
+    asking = first in {
         "what", "whats", "which", "who", "when", "where", "why", "how", "is", "are", "does", "kya",
-        "kaun", "kab", "kaise",
-    } or starts == "do" and words[1:2] == ["you"]
+        "kaun", "kab", "kaise", "should", "shall",
+    } or first in {"do", "did"} and opening[1:] and opening[1] in {"you", "i", "we"}
     return Message(
         raw=raw, text=text, words=words, has=has, kinds=kinds,
         index=ordinals[0] if len(set(ordinals)) == 1 else ordinals[-1] if ordinals else None,
@@ -255,6 +273,7 @@ class Wish:
     others: bool = False  # Leave out what is already on screen.
     cheaper: bool = False
     untracked: bool = False  # Asked for a taste or mood the menus do not record.
+    unverified: str = ""  # The word for it, when it could be taken as a fact about the food.
     inferred: bool = False  # The cuisine was the model's idea, not the customer's words.
     open: bool = False  # No preference at all, so a question goes with the suggestions.
 
@@ -311,6 +330,7 @@ def wish(m, scene):
         others=others,
         cheaper=bool(scene.cards) and m.any("costly") or m.said("cheaper"),
         untracked=taste,
+        unverified=next((w for w in m.words if w in MEANINGS["light"]), ""),
     )
     return result if result != Wish() else None
 
@@ -480,6 +500,21 @@ def complaint(found):
 def requested(m):
     """Whether the customer asked for something. "We are only one now" merely says something."""
     return bool(set(m.words) & _REQUESTS)
+
+
+def bare(m):
+    """Only an option or a number, such as "the second one". It answers the last question."""
+    return all(kind in {"option", "number"} or word in _ANSWER for word, kind in m.kinds)
+
+
+def supposed(m):
+    """Talk about a change that might be, or was: reported, imagined, put off or regretted."""
+    return bool(_SUPPOSED.search(m.text))
+
+
+def refused(m):
+    """A plain no to a change: "don't add it", "nahi chahiye"."""
+    return not m.asking and bool(_REFUSAL.search(m.text))
 
 
 def settling(m):

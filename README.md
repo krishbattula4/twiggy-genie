@@ -107,7 +107,7 @@ All figures are our own measurements, not organizer scores. The three results me
 
 We observed zero constraint violations in all three.
 
-A newer layer for everyday requests, such as "I had a long day, surprise me", is built and is off by default. Without a model it raised a sealed set of 115 requests from 34 to 104 correct and kept the official result at 32 of 40. The same author wrote that set. No live model result exists for it yet. See [Understanding everyday requests](docs/understanding.md).
+A newer layer for everyday requests, such as "I had a long day, surprise me", is built and is off by default. Without a model it raised a sealed set of 115 requests from 34 to 101 correct and kept the official result at 32 of 40. The same author wrote that set. No live model result exists for it yet. See [Understanding everyday requests](docs/understanding.md).
 
 ### How Genie decides
 

@@ -32,11 +32,14 @@ The owner approved building and local testing. Merging, deployment, the new sett
 
 | Check | Result |
 | --- | --- |
-| Backend tests | 587 passed with the new layer off, as production runs it |
-| Existing chat tests with the layer on | 78 of 83 passed. Four drive the earlier model request directly and one expects its older wording for "something light" |
-| Browser tests | 69 passed with the layer off. The 31 chat, group, tracking, checkout and AI tests also passed with it on |
+| Backend tests, mocked provider | 644 passed in each of three modes: both settings off, better reading only, and both on. Three tests of the earlier 512-token request turn recovery off, because recovery replaces that request. The same checks exist for the new one |
+| The five tests that failed earlier | Pass. Two phrases became clearer, and "something light" must now name the word that Genie cannot verify, in every mode |
+| Hostile model, mocked | 42 remarks with four kinds of proposal: no cart change and no order |
+| Older page, new server | The real earlier page is refused, nothing is stored or sent, and the chat still works. The new page works with the earlier server |
+| Private sentences in permitted words | First version sent 104 of 113, now 0. On 50 sentences written afterwards part of 18 was sent, now 14. [Limits](understanding.md#what-may-leave) |
+| Browser tests | 71 passed with both off. The 24 chat, group, tracking, checkout and AI tests also passed with both on |
 | Official intents, offline | 32 of 40 with the layer off and on, same result for every ID |
-| Everyday requests without a model | 34 to 104 of 115 sealed requests, 40 to 172 of 179 development requests, 0 violations. [Method and limits](understanding.md#results-without-a-model) |
+| Everyday requests without a model | 34 to 101 of 115 sealed requests, 40 to 168 of 179 development requests, 0 violations. [Method and limits](understanding.md#results) |
 | Consent | Survives renewal for one login, ends within an hour, at withdrawal and at sign-out. Replayed and altered credentials are refused |
 | Version change | A session opened on either version renewed on the other |
 | Live model | Not run. [Twelve prompts and pass rules](understanding.md#live-check) are fixed |

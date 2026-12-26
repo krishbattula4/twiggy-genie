@@ -22,8 +22,21 @@ from ..p9.time_aware import (
 from . import advisor, consent, orders, store
 from .controller import Controller, pick
 from .language import BLOCK, CUISINE_TERMS, EXCLUSION, Ask, OrderRequest, Plan, parse
-from .privacy import besides_order, private_besides_order
-from .reader import OPEN, WORD, Reading, Scene, Wish, message, read, requested, topic
+from .privacy import besides_order, personal, private_besides_order
+from .reader import (
+    OPEN,
+    WORD,
+    Reading,
+    Scene,
+    Wish,
+    bare,
+    message,
+    read,
+    refused,
+    requested,
+    supposed,
+    topic,
+)
 from .reader import wish as preferences
 from .words import AVOIDANCE, FOOD, KNOWN, MODIFIERS
 
@@ -136,8 +149,13 @@ STAY = (
 
 
 def enabled():
-    """Independent of AI_ENABLED. Anything but an exact "true" keeps the baseline."""
+    """The local reader. Independent of AI_ENABLED. Anything but "true" keeps the baseline."""
     return os.getenv("GENIE_UNDERSTANDING", "false").lower() == "true"
+
+
+def recovery():
+    """The model's second opinion on unclear messages. It has no effect without the reader."""
+    return os.getenv("GENIE_RECOVERY", "false").lower() == "true"
 
 
 def avoiding(m):
@@ -151,9 +169,10 @@ def _plan(operation, index=None, quantity=None, *, mild=False, words=""):
 
 class Assistant(Controller):
     def __init__(self, turn, memory, emit, provider, metrics, orders=None):
-        super().__init__(turn, memory, emit, None, metrics, orders)
-        # Confident turns never spend a request. `provider` is asked only from `consult`.
-        self.advisor = provider if hasattr(provider, "advise") else None
+        # One model path per turn. With recovery, only unclear messages are asked about. Without
+        # it, clear requests keep the earlier check in `carry_out` and unclear ones stay local.
+        self.advisor = provider if recovery() and hasattr(provider, "advise") else None
+        super().__init__(turn, memory, emit, None if self.advisor else provider, metrics, orders)
 
     def now(self):
         return datetime.now(self.zone)
@@ -208,6 +227,8 @@ class Assistant(Controller):
                 return await self.do_talk(Reading("talk", True, "cancel"), m, scene, None)
             if not scene.lines:
                 raise stopped
+        if personal(raw):
+            self.provider = None
         if plan and self.settled(plan, m, scene):
             return await self.carry_out(plan)
         reading = read(m, scene)
@@ -259,7 +280,10 @@ class Assistant(Controller):
         if avoiding(m) and any(map(label, words)):
             return False  # "Allergic to dairy and egg" is not a search for egg.
         if plan.operation in {"add", "set", "remove", "swap"}:
-            return not m.asking and not m.negative and not m.any("hesitate") and not (
+            # An earlier edit is remembered, so praise alone must never repeat it.
+            return (requested(m) or bare(m)) and not (
+                m.asking or m.negative or m.any("hesitate") or supposed(m)
+            ) and not (
                 plan.operation == "swap" and m.count and m.index is None
             )
         if plan.operation == "search":
@@ -340,6 +364,7 @@ class Assistant(Controller):
                 # "I don't like any of these" is not answered by showing them again.
                 others=stated.others or bool(scene.cards and m.negative and m.any("this")),
                 cheaper=stated.cheaper, untracked=stated.untracked,
+                unverified=stated.unverified,
                 inferred=not stated.cuisine,
                 open=stated.open and args == {
                     "cuisine": "any", "heat": "any", "meal": args["meal"], "sort": "best_fit",
@@ -378,6 +403,17 @@ class Assistant(Controller):
     async def follow(self, reading, m, scene, plan):
         if m.asking and reading.kind in {"add", "change", "remove"}:
             raise Ask("intent")  # A question is answered or clarified. It never changes a cart.
+        if supposed(m) and reading.kind in {"add", "change", "remove"}:
+            raise Ask("intent")
+        if refused(m) and (
+            reading.kind in {"add", "ask_add"}
+            or reading.kind == "change" and not reading.sure
+            or reading.kind == "remove" and m.any("remove")
+        ):
+            return await self.do_stay(reading, m, scene, plan)
+        if reading.kind == "add" and not (requested(m) or bare(m)):
+            # Praise is not a request, whether local code or the model read it as one.
+            reading = Reading("ask_add", True, count=reading.count)
         self.intent = reading.kind
         handler = getattr(self, "do_" + reading.kind)
         await handler(reading, m, scene, plan)
@@ -711,14 +747,26 @@ class Assistant(Controller):
         else:
             text = ("Here are matching options.", "Yeh options mile.")
         notes = []
-        if wish.untracked:
-            notes.append(("Menus don't record that kind of detail, so I went by cuisine and dish "
-                          "name.", "Menu mein yeh jankari nahi hai, isliye cuisine aur naam se."))
+        if wish.unverified:
+            notes.append((f"Menus have no portion or nutrition details, so I can't verify "
+                          f"'{wish.unverified}'.",
+                          f"Menu mein portion ya nutrition nahi hai, isliye '{wish.unverified}' "
+                          "verify nahi ho sakta."))
+        elif wish.untracked:
+            notes.append(("Menus don't record taste or mood, so these are only suggestions.",
+                          "Menu mein swaad ya mood nahi likha, isliye yeh sirf suggestions hain."))
         if wish.min_spice is not None or wish.max_spice is not None:
             notes.append(("Spice levels come from the menus and can't be guaranteed.",
                           "Spice level menu se hai, guarantee nahi."))
         notes.append(("Cross-contact is unknown.", "Cross-contact ka pata nahi hai."))
         await self.say(*(" ".join(part) for part in zip(text, *notes, strict=True)))
+        if wish.unverified:
+            self.memory["pending"] = "dish"
+            await self.emit("clarification_required", reason="dish")
+            return await self.say(
+                "Would you prefer mild spice, a lower price, or a specific dish?",
+                "Kam teekha, sasta ya koi khaas dish chahiye?",
+            )
         if wish.open:
             self.memory["pending"] = "dish"
             await self.emit("clarification_required", reason="dish")

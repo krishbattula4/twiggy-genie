@@ -106,3 +106,10 @@ def configure(monkeypatch):
         return pin
 
     return setup
+
+
+@pytest.fixture
+def earlier_request(monkeypatch):
+    """For tests of the 512-token model request itself. Recovery replaces that request, and
+    test_understanding.py holds the same checks for it."""
+    monkeypatch.setenv("GENIE_RECOVERY", "false")

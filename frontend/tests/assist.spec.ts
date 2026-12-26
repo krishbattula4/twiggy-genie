@@ -41,14 +41,15 @@ async function withAi(page: Page, state: Fields) {
     const request = route.request()
     actions.push(request.method())
     const on = request.method() === 'PUT'
-    if (on) expect(request.postDataJSON()).toEqual({ accepted: true, notice: 'workers-ai-v1' })
+    // A server from before versioned notices names none. It accepts only the first version.
+    if (on) expect(request.postDataJSON()).toEqual({ accepted: true, notice: state.cloudflare_notice ?? 'workers-ai-v1' })
     Object.assign(state, on ? ON() : OFF)
     await route.fulfill({ json: { consented: on } })
   })
   return actions
 }
 
-const OFF = { ai: false, ai_status: 'off', cloudflare_offer: true, cloudflare_consented: false, cloudflare_until: null }
+const OFF = { cloudflare_notice: 'workers-ai-v2', ai: false, ai_status: 'off', cloudflare_offer: true, cloudflare_consented: false, cloudflare_until: null }
 const ON = (minutes = 60) => ({
   ai: true, ai_status: 'ready', cloudflare_offer: true, cloudflare_consented: true,
   cloudflare_until: new Date(Date.now() + minutes * 60_000).toISOString(),
@@ -105,6 +106,26 @@ test('availability, a paused limit and each reply are labelled for what they are
   await strip(page).getByRole('button', { name: 'Turn off AI' }).click()
   await expect(strip(page).getByRole('button', { name: 'Enable AI assistance' })).toBeVisible()
   expect(actions).toEqual(['DELETE'])
+})
+
+test('a page with an older notice cannot turn AI on', async ({ page }) => {
+  const actions = await withAi(page, { ...OFF, cloudflare_notice: 'workers-ai-v3' })
+  await register(page)
+  await expect(strip(page)).toContainText('This page is out of date')
+  await expect(strip(page).getByRole('button')).toHaveCount(0)
+  await expect(label(page)).toHaveText('Local')
+  await page.getByLabel('Message Genie').fill('Cart dikhao')
+  await page.getByRole('button', { name: 'Send', exact: true }).click()
+  await expect(page.locator('.bubble-mode').last()).toHaveText('Local reply')
+  expect(actions).toEqual([])
+})
+
+test('the earlier server still accepts this page', async ({ page }) => {
+  const actions = await withAi(page, { ...OFF, cloudflare_notice: undefined })
+  await register(page)
+  await strip(page).getByRole('button', { name: 'Enable AI assistance' }).click()
+  await expect(label(page)).toHaveText('AI ready')
+  expect(actions).toEqual(['PUT'])
 })
 
 test('no AI service means no offer', async ({ page }) => {

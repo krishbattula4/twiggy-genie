@@ -3,7 +3,7 @@
 import os
 import re
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid5
 
 from sqlalchemy import func, select
 
@@ -52,7 +52,8 @@ def grant_current(grant, now=None):
 CF_MODEL = "@cf/openai/gpt-oss-20b"
 CF_SCOPE = "cloudflare-pilot-v1"
 CF_PRODUCTION_SCOPE = "cloudflare-production-v1"
-CF_NOTICE = "workers-ai-v1"
+CF_NOTICE = "workers-ai-v2"  # The text a customer must have been shown.
+CF_RECORD = "workers-ai-v1"  # The only label the database fence accepts in a stored row.
 CF_INPUT_BYTES_LIMIT = 4096
 CF_INPUT_TOKEN_BOUND = 8192
 CF_OUTPUT_TOKEN_BOUND = 512
@@ -161,6 +162,15 @@ def cf_consent_schema(db):
     return db.scalar(select(func.to_regclass("public.cloudflare_session_consents"))) is not None
 
 
+def cf_consent_key(login):
+    """The stored identity of a consent: this login and this version of the notice.
+
+    The database fence looks consents up by this value, so an approval of an older text, given
+    before a release or in a page that was left open, can never admit a request.
+    """
+    return uuid5(login, CF_NOTICE)
+
+
 def cf_consent_until(db, owner, token_id):
     """When the current consent ends by itself. Validity is always decided by `cf_consented`."""
     return db.scalar(select(CloudflareConsent.expires_at).where(
@@ -178,7 +188,7 @@ def cf_consented(db, owner, token_id, now=None):
             .where(
                 CloudflareConsent.user_id == owner,
                 CloudflareConsent.token_id == token_id,
-                CloudflareConsent.notice == CF_NOTICE,
+                CloudflareConsent.notice == CF_RECORD,
                 CloudflareConsent.accepted_at <= now,
                 CloudflareConsent.expires_at > now,
                 CloudflareConsent.expires_at <= CloudflareConsent.accepted_at + timedelta(hours=1),

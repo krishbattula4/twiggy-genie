@@ -28,7 +28,9 @@ from .controller import Controller
 from .eligibility import (
     CF_CONSENT_LIFETIME,
     CF_NOTICE,
+    CF_RECORD,
     cf_configured,
+    cf_consent_key,
     cf_consent_schema,
     cf_consent_until,
     cf_consented,
@@ -58,7 +60,7 @@ class Turn(Revision):
 
 
 class Consent(Input):
-    notice: Literal["workers-ai-v1"]
+    notice: Literal["workers-ai-v2"]  # An older page showed an older text, so it is refused.
     accepted: bool
 
 
@@ -68,13 +70,14 @@ class CartSwitchDecision(Revision):
 
 
 def consent_id(request):
-    """One consent per password login: it survives renewal and never reaches another login.
+    """One consent per password login and notice version. It survives renewal, and never reaches
+    another login or a newer notice.
 
     A token without a login identity, such as an evaluation token, keeps its own consent.
     """
     state = request.state
     if isinstance(request.app.state.provider, WorkersAI):
-        return state.login_id
+        return cf_consent_key(state.login_id)
     return state.token_id
 
 
@@ -114,7 +117,7 @@ def opt_in(payload: Consent, request: Request, owner: Owner, db: DB):
             user_id=owner.id,
             token_id=consent_id(request),
             auth_version=owner.auth_version,
-            notice=CF_NOTICE,
+            notice=CF_RECORD,
             accepted_at=now,
             # Access ends sooner at logout or at the login's own two-hour stop.
             expires_at=request.state.token_expiry
@@ -132,7 +135,10 @@ def withdraw(request: Request, owner: Owner, db: DB):
         db.execute(
             delete(CloudflareConsent).where(
                 CloudflareConsent.user_id == owner.id,
-                CloudflareConsent.token_id.in_([request.state.login_id, request.state.token_id]),
+                # Rows written by an earlier version are cleared as well.
+                CloudflareConsent.token_id.in_([
+                    consent_id(request), request.state.login_id, request.state.token_id,
+                ]),
             )
         )
         db.commit()
@@ -157,6 +163,7 @@ def history(request: Request, owner: Owner, db: DB):
         "cloudflare_offer": cf_offer,
         "cloudflare_consented": consented,
         "cloudflare_until": until,
+        "cloudflare_notice": CF_NOTICE,
         # One word for the page. "limited" never says whose requests used the shared allowance.
         "ai_status": "unavailable" if not cf_offer else "off" if not ai
         else "ready" if store.cf_open(state.engine, uid) else "limited",

@@ -193,4 +193,7 @@ provider traffic and deployment remain separate decisions.
 - Order numbers looked private to the new filter, which blocked the Track and Cancel buttons while the layer was on. The existing tests were run with the layer on to find this. The number is still never saved or sent.
 - Spelling repair changed a blocked word into a harmless one. Blocked words are now checked as typed and as repaired.
 - The first live-check rules accepted any question. A fake model that always answered "add to cart" passed them, so each prompt now also needs the right choice.
-- The notice identifier stays `workers-ai-v1` because the database accepts no other. The order of deployment makes sure that the new text is live before the new version. A page left open from before could still show the old text.
+- The first plan relied on an hour between two deployments to end older consents. That does not cover a page left open with the old text. The notice now has a version that the server requires, and consent is stored under a key made from the login and that version. This needed no migration.
+- Better reading and model help got separate settings, so that a failed live check does not remove the better reading.
+- Our own attack on the privacy filter got 104 of 113 private sentences through, because it only blocked known subjects. A sentence about a person now has to be about food, and one with an unknown word stays local. This keeps fewer ordinary messages, 73 instead of 78 of 113.
+- "The first one looks good" repeated an earlier add, without any model. Every cart change now needs a request in the customer's words or a bare answer such as "the second one". The holdout fell from 104 to 101 and we kept the safer rule.

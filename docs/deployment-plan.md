@@ -2,7 +2,7 @@
 
 **Status, 2026-12-26.** The app is deployed: website on Vercel, one backend worker on Render, database on Neon at revision `0007`, and Workers AI on for customers who enable it. Deployments are manual. The dated sections below record the preparation, and phrases such as "not deployed" describe that date.
 
-**Next release, not approved yet.** It adds the consent line, consent that survives renewal and the [understanding layer](understanding.md#turning-it-on-and-off), which stays off. There is no migration. Keep `render.yaml` unchanged, because its template turns AI off and a sync could apply that to the live service. Set `GENIE_UNDERSTANDING` in the Render dashboard instead.
+**Next release, not approved yet.** It adds the consent line, consent that survives renewal and the [understanding layer](understanding.md#turning-it-on-and-off), which stays off. There is no migration. Keep `render.yaml` unchanged, because its template turns AI off and a sync could apply that to the live service. Set `GENIE_UNDERSTANDING` and `GENIE_RECOVERY` in the Render dashboard instead, one at a time.
 
 P11-A local readiness preparation adds a mandatory [ledger cutover and unpaid
 eligibility gate](p11-a-readiness.md). P11-C.2 advances the expected schema to

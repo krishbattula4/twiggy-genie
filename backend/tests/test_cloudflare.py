@@ -22,7 +22,9 @@ from app.genie.eligibility import (
     CF_NOTICE,
     CF_OUTPUT_TOKEN_BOUND,
     CF_PRODUCTION_SCOPE,
+    CF_RECORD,
     CF_SCOPE,
+    cf_consent_key,
 )
 from app.main import app
 from app.models import Attempt, CloudflareConsent, ProviderEligibility, User
@@ -48,7 +50,7 @@ def grant(engine, configure):
                     user_id=owner,
                     token_id=jti,
                     auth_version=1,
-                    notice=CF_NOTICE,
+                    notice=CF_RECORD,
                     accepted_at=now,
                     expires_at=now + timedelta(hours=1),
                 )
@@ -69,6 +71,7 @@ class Fragmented(httpx.AsyncByteStream):
             yield body[i : i + 17]
 
 
+@pytest.mark.usefixtures("earlier_request")
 def test_signed_turn_over_mcp(configure, monkeypatch):
     sent = []
 
@@ -127,7 +130,8 @@ def test_signed_turn_over_mcp(configure, monkeypatch):
         assert http.put(path, headers=headers, json=consent).status_code == 200
         with Session(engine) as db:
             sibling = token(db.get(User, owner), app.state.secret, datetime.now(UTC))
-            assert db.get(CloudflareConsent, (owner, jti)).expires_at.timestamp() == claims["exp"]
+            row = db.get(CloudflareConsent, (owner, cf_consent_key(jti)))
+            assert row.expires_at.timestamp() == claims["exp"]
             assert not db.scalar(select(func.count()).select_from(ProviderEligibility))
         other = {"Authorization": "Bearer " + sibling}
         foreign = issue(http)
@@ -139,7 +143,7 @@ def test_signed_turn_over_mcp(configure, monkeypatch):
         assert http.delete(path, headers=other).status_code == 200
         assert not sent
         assert demo.read()["ai"]
-        assert "cart_updated" in demo.run("show veg food")
+        assert "cart_updated" in demo.run("show veg food under 300")
         assert demo.results[-1]["calls"] == ["view_cart"]
         assert "synthetic-private" not in repr(demo.results) + repr(demo.read()["history"])
         attempt = demo.read()["history"][-1]["attempts"][0]
@@ -147,17 +151,17 @@ def test_signed_turn_over_mcp(configure, monkeypatch):
         assert classify_inference([attempt]) == ("model", {})
         assert "local mode" not in str(demo.read()["history"][-1]["replies"])
         # Exhaustion still completes locally, without sending another request.
-        assert "cart_updated" in demo.run("show veg food")
-        assert demo.run("show veg food")["recommendations"]["cards"]
+        assert "cart_updated" in demo.run("show veg food under 300")
+        assert demo.run("show veg food under 300")["recommendations"]["cards"]
         assert "local mode" in str(demo.read()["history"][-1]["replies"])
         assert http.delete(path, headers=headers).status_code == 200
         assert not demo.read()["ai"]
-        assert demo.run("show veg food")["recommendations"]["cards"]
+        assert demo.run("show veg food under 300")["recommendations"]["cards"]
         assert sent == [True, True]
         assert http.put(path, headers=headers, json=consent).status_code == 200
         assert http.post("/api/auth/logout", headers=headers).status_code == 204
         assert http.put(path, headers=headers, json=consent).status_code == 401
-        assert not app.state.provider.for_user(owner, jti).available()
+        assert not app.state.provider.for_user(owner, cf_consent_key(jti)).available()
 
 
 def call(name="add_to_cart", args="{}", number=1):
@@ -179,6 +183,7 @@ CART_REPLIES = [
 ]
 
 
+@pytest.mark.usefixtures("earlier_request")
 def test_hinglish_cart_turn_calls_the_model_once(configure, monkeypatch):
     """Search in local mode, consent, then one model request. Bad proposals change nothing."""
     monkeypatch.setattr(store, "cf_budget", lambda *args: "test")  # Ten customers in one run.
@@ -249,6 +254,7 @@ def test_hinglish_cart_turn_calls_the_model_once(configure, monkeypatch):
             assert not any(row.retry_at for row in rows)
 
 
+@pytest.mark.usefixtures("earlier_request")
 def test_provider_failure_continues_locally(configure):
     """A spent attempt still answers the customer, says AI was not used, and is never resent."""
     replies = [
@@ -347,7 +353,7 @@ def test_old_schema_remains_local_until_upgrade(configure):
             == 403
         )
         assert http.delete(path, headers=demo.headers).status_code == 200
-        assert demo.run("show veg food")["recommendations"]["cards"]
+        assert demo.run("show veg food under 300")["recommendations"]["cards"]
 
 
 @pytest.mark.parametrize("status", [401, 429, 503, 302, 200])

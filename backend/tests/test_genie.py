@@ -696,11 +696,14 @@ def test_conflict_explanation_spice_range_light_and_merchant_refs(demo):
         for c in light_ev["recommendations"]["cards"]
     )
 
-    # Standalone "something light" on a fresh user clarifies with no cards.
+    # "something light" alone names what cannot be verified and asks one question. Whether or not
+    # options come with it, no reply presents a dish as light and nothing is added.
     solo_user = Scenario(demo.http, issue(demo.http, city="Pune", diet="nonveg", allergens=[]))
     solo_light = solo_user.run("something light")
-    assert "recommendations" not in solo_light
     assert solo_light["clarification_required"]["reason"] == "dish"
+    solo_text = " ".join(solo_user.results[-1]["replies"]).lower()
+    assert "can't verify 'light'" in solo_text and solo_text.count("light") == 1
+    assert solo_text.count("?") == 1 and not {"add_to_cart"} & set(solo_user.results[-1]["calls"])
 
     # Hard numeric/medical nutrition claims refuse/clarify with zero cards.
     for phrase in ("low calorie dinner", "oil free curry", "diabetic lunch", "keto bowl"):

@@ -26,7 +26,7 @@ import {
   type Preview,
   type TraceEntry,
 } from './api'
-import { AI_LABEL, AiAssist, aiStatus, type AiState } from './components/AiAssist'
+import { AI_LABEL, AiAssist, aiStatus, NOTICE, type AiState } from './components/AiAssist'
 import { ChoiceStrip } from './components/ChoiceStrip'
 import { FoodCard } from './components/FoodCard'
 import { GenieMascot } from './components/GenieMascot'
@@ -239,7 +239,11 @@ export function Genie({
       if (data.cloudflare_consented) {
         await account('/genie/cloudflare-consent', 'DELETE', token)
       } else {
-        await account('/genie/cloudflare-consent', 'PUT', token, { accepted: true, notice: 'workers-ai-v1' })
+        await account('/genie/cloudflare-consent', 'PUT', token, {
+          accepted: true,
+          // A server from before versioned notices names none. It accepts only the first version.
+          notice: data.cloudflare_notice ? NOTICE : 'workers-ai-v1',
+        })
       }
       setData(await load())
     } catch {

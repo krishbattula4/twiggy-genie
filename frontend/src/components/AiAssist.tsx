@@ -7,7 +7,11 @@ export type AiState = {
   cloudflare_offer?: boolean
   cloudflare_consented?: boolean
   cloudflare_until?: string | null
+  cloudflare_notice?: string
 }
+
+/** The text below. Change this with every change of meaning: the server refuses older versions. */
+export const NOTICE = 'workers-ai-v2'
 
 const POLICY = 'https://www.cloudflare.com/service-specific-terms-other-terms/#cloudflare-ai-services-acceptable-use-policy'
 const DATA = 'https://developers.cloudflare.com/workers-ai/platform/data-usage/'
@@ -33,6 +37,13 @@ export function AiAssist({ data, busy, lapsed, onChange }: {
   const status = aiStatus(data)
   const on = Boolean(data?.cloudflare_consented)
   if (!data || !on && status !== 'off') return null
+  if (!on && data.cloudflare_notice && data.cloudflare_notice !== NOTICE) {
+    return (
+      <section aria-label="AI assistance" className="ai-strip">
+        <p>This page is out of date, so AI can’t be enabled here. Refresh it and sign in again to see the current terms.</p>
+      </section>
+    )
+  }
   if (on && status === 'ready' && !open) {
     return (
       <section aria-label="AI assistance" className="ai-strip is-on">

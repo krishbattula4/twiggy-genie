@@ -272,7 +272,7 @@ def test_eligible_sdk_choice_executes_over_mcp_then_revocation_stays_local(
         demo = Scenario(http, headers)
         try:
             assert demo.read()["ai"]
-            assert "cart_updated" in demo.run("show veg food")
+            assert "cart_updated" in demo.run("show veg food under 300")
             assert demo.results[-1]["calls"] == ["view_cart"]
             assert demo.results[-1]["attempts"][0]["function"] == "view_cart"
             with engine.begin() as conn:
@@ -280,7 +280,9 @@ def test_eligible_sdk_choice_executes_over_mcp_then_revocation_stays_local(
                     delete(ProviderEligibility).where(ProviderEligibility.user_id == owner)
                 )
             assert not demo.read()["ai"]
-            assert demo.run("show veg food")["recommendations"]["cards"]
+            cards = demo.run("show veg food under 300")["recommendations"]["cards"]
+            assert cards and all(card["dish"]["price"] <= 300 for card in cards)
+            assert all(card["dish"]["veg_type"] == "veg" for card in cards)
             assert not demo.results[-1]["attempts"]
             assert len(calls) == 1
         finally:

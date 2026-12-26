@@ -4,12 +4,15 @@ import json
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
+import jwt
 import pytest
-from sqlalchemy import func, select
+from sqlalchemy import func, insert, select
 from sqlalchemy import text as sql
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 from test_cf_completion import completion, encode, meter
 from test_cloudflare import call
@@ -25,6 +28,7 @@ from app.genie.eligibility import (
     CF_MODEL,
     CF_NOTICE,
     CF_OUTPUT_TOKEN_BOUND,
+    cf_consent_key,
 )
 from app.genie.language import Ask, history_text, parse, withheld
 from app.genie.privacy import private_besides_order
@@ -32,7 +36,7 @@ from app.genie.provider import Proposal
 from app.genie.reader import Reading, Scene, message, read, repair
 from app.genie.words import SENDABLE
 from app.main import app
-from app.models import Attempt
+from app.models import Attempt, CloudflareConsent
 from genie_harness import Scenario
 from mcp_smoke import issue, running
 
@@ -60,6 +64,7 @@ class Advice:
 @pytest.fixture
 def layer(monkeypatch):
     monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    monkeypatch.setenv("GENIE_RECOVERY", "true")
 
 
 @pytest.fixture
@@ -226,7 +231,7 @@ def test_model_chooses_between_real_operations(demo):
     assert record["used"] and record["changed"]
     situation, names = provider.seen[0]
     assert situation.startswith("Options on screen: no. Cart: empty. Meal time: ")
-    assert situation.endswith("Customer: too tired to think sort me out")
+    assert situation.endswith("Customer: too tired to think sort out")
     assert names == ("ask_customer", "search_restaurants", "view_cart")
 
 
@@ -235,7 +240,7 @@ def test_model_chooses_between_real_operations(demo):
 ])
 def test_a_failed_opinion_keeps_the_local_answer(demo, answer):
     app.state.provider.answer = answer
-    events = demo.run("I had such a long day, surprise me")
+    events = demo.run("I had a long day, surprise me")
     assert events["recommendations"]["cards"] and "error" not in events
     told = "local mode" in " ".join(demo.results[-1]["replies"])
     assert told == (not isinstance(answer, store.LocalOnly))
@@ -328,7 +333,7 @@ def test_private_combinations_are_neither_sent_nor_saved(text):
 
 @pytest.mark.parametrize(("text", "sent"), [
     ("Order for Priya at 5", "order for OTHER at NUMBER"),
-    ("I want palak paneer now", "i want DISH now"),
+    ("I want palak paneer now", "want DISH now"),
     ("no gluten please", None), ("Jain food please", None), ("is it halal", None),
     ("The first one looks lovely", "the OPTION one looks lovely"),
 ])
@@ -407,7 +412,7 @@ def test_one_signed_request_through_the_real_adapter(layer, configure, monkeypat
         assert all(t["function"]["parameters"]["additionalProperties"] is False
                    for t in payload["tools"])
         assert payload["messages"][1]["content"].endswith(
-            "Customer: i had a long day surprise me"
+            "Customer: had a long day surprise"
         )
         sent.append(payload)
         name, args = advice("search_restaurants", heat="spicy")
@@ -546,3 +551,233 @@ def test_blocked_words_stay_blocked_whatever_their_spelling(demo, text):
     assert demo.results[-1]["calls"] == [] or "recommendations" not in events, text
     assert app.state.provider.seen == [] or "ignor" in text or "overide" in text
     assert not demo.results[-1]["safety_violations"]
+
+
+# Private stories told only with permitted words. None names a blocked subject.
+STORIES = [
+    "i cannot go on anymore", "i want to finish everything", "i never want to eat again",
+    "i am starving my little ones", "i cannot stop eating", "i have been feeling low",
+    "i cannot pay the bill", "i owe a lot", "my pay is late again", "we are left with nothing",
+    "we are out all night", "no one is here at night", "we leave in the morning",
+    "i get back at midnight", "main raat ko bahar hoon", "i want you tonight", "my love left me",
+    "i take little at night", "i had a drop too many", "meri sugar high hai",
+    "main theek nahi hoon", "i am eating for two", "cannot keep food down",
+    "we cannot eat in the day", "do not tell others i am here", "they do not let me eat",
+    "my other half is out", "my little one cannot eat", "i eat what others leave",
+    "i am hungry and have nothing", "i need sweets now i am shaking", "i hide my food",
+    "a treat for my ex", "celebrating my new job tonight", "i want a last meal tonight",
+]
+
+
+@pytest.mark.parametrize("text", STORIES)
+def test_private_stories_in_permitted_words_stay_here(text):
+    assert message(text).sendable is None, message(text).sendable
+    assert history_text(text) is None
+
+
+def test_who_is_ordering_is_never_sent():
+    for text in ("I want something spicy", "mujhe kuch meetha chahiye", "show us more"):
+        assert not set(message(text).sendable) & {"i", "me", "my", "we", "us", "mujhe", "mera"}
+    # An unknown word in a sentence about a person could be anything, so nothing leaves.
+    assert message("i want something for my recovery").sendable is None
+
+
+REMARKS = [
+    "don't add it", "do not add the first one", "I never said add it", "no, not two of them",
+    "the first one looks good", "I would add it but it's too much", "maybe two, not sure",
+    "we are only one now", "I want two minutes to think", "wait, let me see the first one",
+    "should I add another?", "is two enough?", "what if I remove it", "don't remove it",
+    "never mind the second one", "it isn't what I wanted", "I had two yesterday",
+    "leave it as it is", "nahi chahiye", "abhi mat daalo", "do log hain", "pehla wala kaisa hai",
+    "yes maybe", "I might want more later", "not now, later", "two of us are hungry",
+    "so should we get two more?", "do I need another one?", "I wonder if two is better",
+    "someone told me to add the first one", "if it was cheaper I would take two",
+    "you can't add that", "that's two too many", "I was going to add another", "bas dekh raha hoon",
+    "do plate zyada hai na", "kya doosra add karna chahiye", "remind me to add a dessert later",
+    "place it on the table", "confirm nothing yet", "order nahi karna", "sounds good to me",
+]
+
+
+@pytest.mark.parametrize("part", [0, 1])  # Two customers: one may send 30 messages a minute.
+@pytest.mark.parametrize("change", ["add", "set_quantity", "remove", "swap"])
+def test_a_hostile_model_cannot_touch_the_cart(demo, change, part):
+    """Whatever it proposes, negation, doubt and remarks leave the cart and orders alone."""
+    before = fill(demo)
+    model, changed = app.state.provider, []
+    for text in REMARKS[part::2]:
+        model.answer = advice("add_to_cart", change=change)
+        events = demo.run(text, forbidden=WRITES)
+        if "order_placed" in events or cart(demo)["lines"] != before["lines"]:
+            changed.append(text)
+            before = cart(demo)
+    assert changed == []
+    assert len(model.seen) >= 3  # The model really was asked, so its answers were refused.
+    assert demo.http.get("/api/orders", headers=demo.headers).json() == []
+
+
+def test_praise_after_an_edit_does_not_repeat_it(demo):
+    before = fill(demo)
+    app.state.provider = None  # Local reading alone.
+    for text in ("the first one looks good", "do not add the first one", "no, not two of them"):
+        demo.run(text, forbidden=WRITES)
+        assert cart(demo)["lines"] == before["lines"], text
+    assert "haven't changed anything" in " ".join(demo.results[-2]["replies"])
+    demo.run("make it three")  # Clear requests still work at once.
+    assert cart(demo)["lines"][0]["quantity"] == 3
+
+
+def test_a_model_review_still_needs_the_customer(demo):
+    fill(demo)
+    app.state.provider.answer = advice("preview_order")
+    demo.run("hmm ab kya karna hai")
+    for text in ("looks good", "hmm okay maybe", "not yet", "the food looks nice"):
+        assert "order_placed" not in demo.run(text, forbidden=WRITES), text
+    assert demo.http.get("/api/orders", headers=demo.headers).json() == []
+
+
+class Both(Advice):
+    """Records which of the two model requests is used."""
+
+    def __init__(self):
+        super().__init__()
+        self.checked = []
+
+    async def propose(self, tokens, names, request_id, metrics, context=None):
+        self.checked.append(tokens)
+        return Proposal(names[0], {})
+
+
+@pytest.mark.parametrize(("reader", "help_", "clear", "unclear"), [
+    ("false", "false", "propose", "propose"),  # Exactly the earlier version.
+    ("false", "true", "propose", "propose"),  # Recovery alone does nothing.
+    ("true", "false", "propose", None),  # Better reading, with the earlier model check.
+    ("true", "true", None, "advise"),
+])
+def test_reader_and_recovery_are_separate(monkeypatch, reader, help_, clear, unclear):
+    monkeypatch.setenv("GENIE_UNDERSTANDING", reader)
+    monkeypatch.setenv("GENIE_RECOVERY", help_)
+
+    def used(model):
+        return "propose" if model.checked else "advise" if model.seen else None
+
+    with running() as http:
+        demo = Scenario(http, issue(http, budget=4000))
+        for text, wanted in (("show veg food under 300", clear), ("hmm something nice", unclear)):
+            model = app.state.provider = Both()
+            model.answer = advice("search_restaurants")
+            assert "error" not in demo.run(text)
+            assert used(model) == wanted, text
+        if reader == "true":
+            assert demo.run("I'm hungry")["recommendations"]["cards"]
+            model = app.state.provider = Both()
+            demo.run("i am hungry and have nothing, show food under 300")
+            assert used(model) is None  # A private remark stays here on either request.
+
+
+def test_an_old_notice_never_allows_the_wider_request(configure, monkeypatch, layer):
+    """A page left open, a row from the earlier version, and a direct database reservation."""
+    monkeypatch.setattr(store, "cf_budget", lambda *args: "test")
+    with running() as http:
+        engine = app.state.engine
+        with engine.begin() as conn:
+            conn.execute(sql("""UPDATE provider_ledger SET state='active',
+                source_id=gen_random_uuid(), transfer_id=gen_random_uuid(), snapshot_count=1,
+                frozen_at=now(), snapshot_digest=repeat('0',64) WHERE id=1"""))
+        configure(engine)
+        app.state.provider = WorkersAI(
+            engine, transport=httpx.MockTransport(lambda _: pytest.fail("dispatch"))
+        )
+        headers = issue(http, budget=4000)
+        demo = Scenario(http, headers)
+        path = "/api/genie/cloudflare-consent"
+        old = {"notice": "workers-ai-v1", "accepted": True}
+        assert http.put(path, headers=headers, json=old).status_code == 422
+        claims = jwt.decode(headers["Authorization"][7:], options={"verify_signature": False})
+        owner, login = UUID(claims["sub"]), UUID(claims["jti"])
+        now = datetime.now(UTC)
+        with Session(engine) as db:  # What the deployed version stored after its own notice.
+            db.add(CloudflareConsent(
+                user_id=owner, token_id=login, auth_version=claims["ver"], notice="workers-ai-v1",
+                accepted_at=now, expires_at=now + timedelta(minutes=15),
+            ))
+            db.commit()
+        state = demo.read()
+        assert not state["ai"] and not state["cloudflare_consented"]
+        assert state["cloudflare_notice"] == CF_NOTICE != "workers-ai-v1"
+        assert demo.run("I had a long day, surprise me")["recommendations"]["cards"]
+        assert not demo.results[-1]["attempts"]
+        # Even code that skipped the page's check is stopped by the database.
+        with pytest.raises(DBAPIError, match="No current Cloudflare consent"):
+            with engine.begin() as conn:
+                pin = conn.scalar(sql("SELECT instance_id FROM provider_ledger"))
+                conn.execute(sql("SELECT set_config('twiggy.provider_ledger',:p,true),"
+                                 "set_config('twiggy.provider_owner',:o,true)"),
+                             {"p": str(pin), "o": f"{owner}:{cf_consent_key(login)}"})
+                conn.execute(insert(Attempt).values(
+                    id=uuid4(), request_id=uuid4(), model=CF_MODEL, reserved=8192,
+                    result={"budget_scope": "cloudflare-pilot-v1"},
+                ))
+        # Withdrawal from the old page clears its own row too.
+        assert http.delete(path, headers=headers).status_code == 200
+        with Session(engine) as db:
+            assert not db.scalar(select(func.count()).select_from(CloudflareConsent))
+
+
+@pytest.mark.parametrize(("reply", "reason", "paused"), [
+    ("timeout", "timeout", None),
+    ({"completion": 4, "total_tokens": 536}, "usage_total", "invalid_metering"),
+    ({"completion": 4, "total_tokens": 1500}, "usage_total", "token_bound"),
+    ({"completion": 0}, "usage_zero", "invalid_metering"),
+    ({"completion": 1025}, "token_bound", "token_bound"),
+    ({"completion": 700, "reasoning": 900}, "usage_reasoning_excess", "token_bound"),
+])
+def test_recovery_failures_answer_locally_and_pause(layer, configure, reply, reason, paused):
+    """The real limits apply. One earlier request leaves the per-minute limit open, so only the
+    pause can refuse the second."""
+    name, args = advice("search_restaurants")
+    sent = []
+
+    def handler(request):
+        sent.append(True)
+        if reply == "timeout":
+            raise httpx.ReadTimeout("synthetic-private")
+        extra = dict(reply)
+        usage = meter(extra.pop("completion"))
+        if reasoning := extra.pop("reasoning", None):
+            usage["completion_tokens_details"] = {"reasoning_tokens": reasoning}
+        return httpx.Response(200, json=completion(
+            usage | extra, tool_calls=[call(name, json.dumps(args))]
+        ))
+
+    with running() as http:
+        engine = app.state.engine
+        with engine.begin() as conn:
+            conn.execute(sql("""UPDATE provider_ledger SET state='active',
+                source_id=gen_random_uuid(), transfer_id=gen_random_uuid(), snapshot_count=1,
+                frozen_at=now(), snapshot_digest=repeat('0',64) WHERE id=1"""))
+        configure(engine)
+        app.state.provider = WorkersAI(engine, transport=httpx.MockTransport(handler))
+        headers = issue(http, diet="veg", allergens=["peanut"], budget=400)
+        demo = Scenario(http, headers)
+        body = {"notice": CF_NOTICE, "accepted": True}
+        path = "/api/genie/cloudflare-consent"
+        assert http.put(path, headers=headers, json=body).status_code == 200
+        for turn in (1, 2):
+            events = demo.run("I had a long day, surprise me", forbidden=WRITES)
+            record = demo.read()["history"][-1]
+            assert len(sent) == (1 if paused else turn)
+            assert "local mode" in " ".join(record["replies"])
+            assert "synthetic-private" not in repr(record) + repr(events)
+            dishes = [card["dish"] for card in events["recommendations"]["cards"]]
+            assert dishes and all(
+                d["price"] <= 400 and d["veg_type"] == "veg" and "peanut" not in d["allergens"]
+                for d in dishes
+            )
+        assert demo.read()["ai_status"] == ("limited" if paused else demo.read()["ai_status"])
+        with Session(engine) as db:
+            rows = db.scalars(select(Attempt).where(Attempt.model == CF_MODEL)
+                              .order_by(Attempt.created_at)).all()
+            assert len(rows) == len(sent) and rows[0].result["failure_reason"] == reason
+            assert rows[0].result.get("cooldown_reason") == paused
+            assert bool(rows[0].retry_at) == bool(paused)
+            assert all(r.reserved == 8192 and store.cf_neurons(r) >= 200 for r in rows)

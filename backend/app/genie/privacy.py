@@ -10,7 +10,7 @@ personal circumstances are therefore refused for the message as a whole.
 
 import re
 
-from .words import OFF_TOPIC, SENDABLE
+from .words import FOOD, MEANINGS, OFF_TOPIC, SENDABLE
 
 _DIGIT = (
     "zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|"
@@ -53,11 +53,84 @@ _PERSONAL = re.compile(
     r"|\b(?:take|taking|took|on)\b.*\b(?:every|daily)\b"
     r"|\b(?:on|keep|keeping|observ\w*) (?:a |my |the )?fast\b"
 )
+_NOT = r"(?:not|never|cannot|cant|can't|dont|don't|won't|stop|nahi|nahin|mat|unable|only|allowed)"
+_WE = r"(?:i am|i'm|im|i was|i will be|i'll be|we are|we're|we were|we will be|they are|they're|" \
+    r"main|hum|no one is|nobody is|nobody|koi)"
+# Harmless words can still tell a private story. These shapes describe a person, not an order.
+_STORY = re.compile(
+    # Feelings, unless they are the kind people have about food.
+    r"\bfeel(?:s|ing)?\b(?! (?:like|lazy|hungry|bored|sleepy|adventurous|tired|starved|famished)\b)"
+    r"|\b(?:give up|go on|had enough|want out|end it|take it any ?more|(?:finish|done with) "
+    r"everything|never want|not (?:okay|ok|good)|theek nahi)\b"
+    # Trouble with eating, and rules somebody lives by.
+    rf"|\b{_NOT}\b(?: \w+){{0,2}} (?:eat|eating|eaten|chew\w*|swallow\w*|digest\w*|kha\w*)\b"
+    r"|\b(?:cannot|cant|can't|can not|not allowed to) (?:have|take|keep|drink|go|stop|get)\b"
+    r"|\b(?:eating for|eat(?:ing)? (?:too|very|only|every))\b|\bhad too\b"
+    r"|\b(?:eat|eating) less\b|\b(?:be|am|get) (?:lighter|heavier)\b|\blast (?:meal|dinner)\b"
+    r"|\bthan i can pay\b|\btoo many\b|\bkeep\b.*\bdown\b"
+    r"|\bthrow(?:ing)? up\b|\b(?:until|till|before|after) "
+    r"(?:evening|morning|night|dark|sun\w*|we)\b"
+    r"|\b(?:my|mera|meri) sugar\b|\bsugar (?:is|badh\w*|high|low|level)\b"
+    # Money trouble.
+    r"|\b(?:they|we|i|still) owe\b(?!\?)|\bowe (?:me|us|them|others|a)\b"
+    r"|\b(?:cannot|not|late|need to|my|mera|meri)\b(?: \w+){0,2} pay\b|\bpay\b.*\b(?:late|back)\b"
+    r"|\bleft with\b"
+    # Where somebody is, and when.
+    rf"|\b{_WE}\b(?: \w+){{0,3}}? (?:out(?! of ideas)|here|in(?! (?:the |a )?(?:mood|hurry))|"
+    r"away|over|down|low|late|left|with|back|bahar|yahan|akel\w|saath)\b"
+    r"|\b(?:i|we|they) (?:go|leave|come|wait|sleep)\b|\bget back\b|\bcome over\b"
+    r"|\b(?:all|every) (?:day|night|evening|morning)\b"
+    r"|\bis (?:always |not )?(?:here|in|away|open at)\b"
+    # Going without, and wanting things to end.
+    r"|\b(?:tired|bored|sick|stop|end|hate)\b(?: \w+){0,2} (?:everything|it all|all of it)\b"
+    r"|\ball to stop\b"
+    r"|\b(?:have|having|had|got|given?|gave) (?:nothing|no (?:food|meal|dinner|lunch|money))\b"
+    r"|\b(?:all the time|our fast|my pay|some help|what others leave|being single)\b"
+    r"|\b(?:usko|unko|mujhe) khana (?:mat|chhodo|nahi)\b|\bso (?:no one|nobody|not one)\b"
+    r"|\bmakes? me\b"
+    # Other people.
+    r"|\b(?:he|she|him|his|her|hers|little ones?|(?:other|better) half|mine is|in love|my love|"
+    r"left (?:me|us)|you and me|hot night)\b"
+    r"|\b(?:love|want|need|miss|with|see|get) (?:you|them|usko)\b(?! to\b)"
+    r"|\bstays? with\b|\bi took\b|\bandar nahi\b"
+    r"|\bthey (?:do|did|hit|let|took|left|never|will)\b|\brid of them\b"
+    r"|\btell (?:them|others|anyone|any one|no one|nobody)\b"
+    r"|\b(?:usko|unko|kisi ko)\b.*\bbata\w*\b|\bmat bata\w*\b"
+)
+_PEOPLE = re.compile(
+    r"\b(?:i|i'm|im|i'd|i've|my|me|mine|we|we're|us|our|they|them|their|others|nobody|"
+    r"no one|main|mera|meri|mere|mujhe|hum|humein|woh|usko|koi)\b"
+)
+# What makes a sentence with a person in it about food. Times of day do not: they also say when
+# somebody is home.
+_ABOUT_FOOD = FOOD.union(*(MEANINGS[name] for name in (
+    "hunger", "eat", "suggest", "breakfast", "brunch", "lunch", "evening_snack", "dinner", "cheap",
+    "costly", "fast", "rated", "sweet", "spicy", "hot", "mild", "light", "texture", "comfort",
+    "cool", "weather", "feeling", "cart", "swap", "seller", "total",
+)), {
+    "something", "anything", "options", "option", "order", "cook", "craving", "mood", "budget",
+    "add", "this", "these", "more", "checkout", "delivery", "hello", "hi", "hey", "thanks",
+    "thank", "namaste", "get", "show", "dikhao", "kuch", "wala", "wali", "wale", "first",
+    "second", "third", "ready", "hurry", "joining", "last", "usual",
+}) - set(
+    "morning subah evening shaam sham night raat tonight outside usually owe owed bill help "
+    "any paying hold".split()
+)
+# Said about the options on screen or to Genie.
+_ABOUT_THIS = re.compile(
+    r"\bany of (?:them|these)\b|\bchanged my mind\b|\bgo ahead\b|\blooks good\b"
+    r"|^(?:what|how) (?:do|can|should) i\b|^what (?:am|have) i\b"
+)
 # The page's own Track and Cancel buttons send an order's number. The service still checks whose
 # order it is.
 _ORDER = re.compile(r"(?<![\w-])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\w-])")
 _DIET = re.compile(r"\b(halal|kosher|jain|vegan|veg|vegetarian|non-?veg|eggetarian)\b")
 MAX_SENT_WORDS = 16
+# Never sent. What is wanted matters to the model, who wants it does not.
+_FIRST_PERSON = frozenset(
+    "i im ive id am my me mine myself we us our ours main mera meri mere mujhe hum humein hoon"
+    .split()
+)
 
 
 def private(raw):
@@ -82,8 +155,19 @@ def private_besides_order(raw):
 
 
 def personal(raw):
-    """Circumstances such as health, family or whereabouts. Never saved or sent."""
-    return private(raw) or bool(_PERSONAL.search(raw.casefold()))
+    """Circumstances such as health, family or whereabouts. Never saved or sent.
+
+    A sentence about a person is refused unless it is also about food or an order. This cannot
+    recognise every private sentence, so the notice still asks people to leave such things out.
+    """
+    text = " ".join(raw.casefold().replace("’", "'").split())
+    if private(raw) or _PERSONAL.search(text):
+        return True
+    if _ASKING.match(text) and re.search(r"\b(?:pay|owe)\b", text):
+        return False  # "What do I owe?" asks about the cart.
+    return bool(_STORY.search(text)) or bool(_PEOPLE.search(text)) and not (
+        _ABOUT_THIS.search(text) or _ABOUT_FOOD & set(re.findall(r"[\w']+", text))
+    )
 
 
 def sendable_words(raw, words):
@@ -93,8 +177,11 @@ def sendable_words(raw, words):
         return None
     if len(words) > MAX_SENT_WORDS:  # A long message is a story, not a request.
         return None
+    about_people = _PEOPLE.search(text.replace("’", "'"))
     sent = []
     for word, kind in words:
+        if word in _FIRST_PERSON:
+            continue
         # The strict parser's spelling is undone, so the model reads what the customer meant.
         word = {"describe": "about", "dont": "not"}.get(word, word)
         shown = word if kind == "word" and word in SENDABLE else "NONFOOD" if (
@@ -105,6 +192,8 @@ def sendable_words(raw, words):
         # Runs of unknown words or numbers never reveal how many there were.
         if not (sent and shown == sent[-1]):
             sent.append(shown)
-    if 2 * sent.count("OTHER") > len(sent):
+    if about_people and "OTHER" in sent:
+        return None  # Something unknown was said about a person, so none of it leaves.
+    if not sent or 2 * sent.count("OTHER") > len(sent):
         return None  # Mostly unknown: too little to choose from.
     return tuple(sent)

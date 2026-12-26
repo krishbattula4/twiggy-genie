@@ -15,7 +15,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app import accounts, security
-from app.genie.eligibility import CF_NOTICE, cf_consented
+from app.genie.eligibility import CF_NOTICE, CF_RECORD, cf_consent_key, cf_consented
 from app.main import app
 from app.models import DIETS, Address, Cart, CloudflareConsent, Profile, User
 from app.security import HASHER
@@ -183,7 +183,7 @@ def test_bounded_session_grant(client, engine, monkeypatch):
     with Session(engine) as db:
         db.add(CloudflareConsent(
             user_id=uid, token_id=UUID(original["jti"]), auth_version=original["ver"],
-            notice=CF_NOTICE, accepted_at=start, expires_at=start + timedelta(minutes=15),
+            notice=CF_RECORD, accepted_at=start, expires_at=start + timedelta(minutes=15),
         ))
         db.commit()
         assert cf_consented(db, uid, UUID(original["jti"]), start)
@@ -596,7 +596,7 @@ def test_ai_consent_follows_one_login_and_nothing_else(client, engine, configure
     # At most one hour, whatever the login does. The database enforces the same limit.
     with Session(engine) as db:
         row = db.scalar(select(CloudflareConsent).where(
-            CloudflareConsent.token_id == UUID(claims(laptop)["sid"])
+            CloudflareConsent.token_id == cf_consent_key(UUID(claims(laptop)["sid"]))
         ))
         assert row.expires_at - row.accepted_at == timedelta(hours=1)
         late = row.expires_at + timedelta(seconds=1)
