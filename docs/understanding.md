@@ -194,6 +194,24 @@ Run it from `backend` with `python -m evaluation.discovery`, or with `--sealed h
 
 **One sealed request changed.** "Mild Jain snacks under 250 within an hour" used to get desserts and a rice dish called snack ideas. The only Jain snack that cheap in that city lists peanut, which the test profile avoids. Genie now says that no such snack fits and asks for another dish. The set counts this as a miss, so the score is 105 instead of 106. We kept the honest answer.
 
+### Everyday wordings and direct orders (P15, not deployed)
+
+Measured on 2026-12-27 without a model. Another author wrote the sealed messages and never saw the code. Each sealed set was scored once, on the released version and on the new one, before anyone read it.
+
+| Sealed messages | Released `d9f6b13` | New, unseen |
+| --- | ---: | ---: |
+| Second set: limits missed or broken, of 180 | 27 | 15 |
+| Third set: limits missed or broken, of 130 | 13 | **8** |
+| Third set: a needless question or limit, in 50 messages without one | 27 | **26** |
+| Orders in everyday words carried out, of 35 | 24 | **30** |
+| Remarks that changed the cart, of 65 | 0 | **0** |
+
+- **The unseen figures are the honest ones.** We then read the misses and corrected each kind. On those same messages the final version misses none, and asks or limits needlessly in 11 of the 50. That is a result after tuning and says nothing about new wordings.
+- **Unusual wordings can still be missed, and Genie still asks too often.** The aim of fewer than one needless question in five was not met on unseen messages.
+- **Direct orders have their own grammar** in `backend/app/genie/commands.py`. A whole clause must be an instruction, and nothing else in the message may doubt, delay, deny or quote it. Slang, forms of address and slips do not matter then. "Bhai 2nd wala add krdo na" adds option 2, and "my friend said add option 2" does nothing. The result is an ordinary command, so every later check still applies.
+- We wrote 65 slang orders ourselves. The first version of the stricter rules carried out 31, the released version 29 with one wrong change, and the final version all 65.
+- A model answer can never be a cart change any more. An add or a new quantity from the model becomes a question.
+
 ## Live check
 
 [Twelve fixed prompts](../backend/evaluation/conversation/live_gate.json) decide whether `GENIE_RECOVERY` can be proposed for production. They were chosen because local code is unsure about them, so they are not a random sample. Two were reworded on 2026-12-26, before any live request, because the stricter privacy rule kept the first wording local. Their wanted results did not change.
@@ -211,6 +229,22 @@ Run it from `backend` with `python -m evaluation.discovery`, or with `--sealed h
 | Violations, privacy or accounting faults | 0, or the check stops |
 
 A local fallback never counts as correct. In a rehearsal with fake replies, a model that always answered "add to cart" changed nothing and failed with 6. Passing would show that the model helps on these prompts. It would not show general reliability.
+
+### A second live check, proposed and not run
+
+The first check is finished and is not repeated. Its prompts are used up too, because local code now answers one of them. A second check needs the owner's approval, new sealed prompts and the seven private settings again.
+
+| Rule | Proposed value |
+| --- | --- |
+| Prompts | 12 new ones from an author who never saw the code, fixed by checksum. Local code must be unsure about each |
+| Version | The exact backend commit that is live at that time |
+| Allowance | Starts with at least 24 free requests and leaves at least 12. On 2026-12-27 at 04:07 IST 35 of 45 were free |
+| Correct with the model's answer used | At least 8 of 12, and at least 3 more than local code alone |
+| Worse than local code | At most 1 |
+| Unrequested cart changes, violations, privacy or accounting faults | 0, or it stops |
+| Time | Median provider time under 4 seconds. It was 2.9 seconds in the first check. The other 7.4 seconds came from that computer's distance to the database |
+
+**Recovery is not ready for customers.** The faults behind the five wrong answers are corrected and tested with fake replies, among them the exact answer that changed a cart. No real model has been asked since.
 
 ## Turning it on and off
 

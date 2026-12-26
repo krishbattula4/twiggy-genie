@@ -213,3 +213,13 @@ provider traffic and deployment remain separate decisions.
 - Alternatives follow a known food word only. For an unknown name Genie names open cuisines, because any dish would be a guess.
 - Wheat, nuts or cheese beside a medical word or a refusal always lead to a question. The menus record gluten and dairy, and only the customer can say whether that covers it.
 - Two official intents ask for a refusal or an alternative. A labelled alternative now passes them. The other four that show alternatives stay incomplete.
+
+## P15 direct orders, sleeping server and photos, 2026-12-27
+
+- Asking whenever two words are unknown stopped the last remark from changing a cart, but it also turned away ordinary slang. Orders now have a grammar of their own, and the unknown-word rule is only the fallback.
+- A model answer that adds or changes something becomes a question. The first live check changed a cart without a request, and no test can list every remark.
+- The key for a new group lives in the group's existing data, so no migration is needed. The backend must be deployed before the website, because the released backend refuses the new field.
+- The page waits for the readiness check after ten quiet minutes instead of repeating failed requests. An order or a session renewal must not be sent twice.
+- Photos may be stored for a week and not forever, because their names do not change with their content.
+- The router package served two pages and had a high advisory. Thirty lines replace it.
+- The six open official intents stay incomplete. Counting them as passed would need invented products or a special case for each.

@@ -63,7 +63,7 @@ Start the two Hinglish rows after `shellfish` with a new account. A spending lim
 - **Simulation:** a new order reaches delivery in about two minutes. The delivery estimate shown beside it is a separate calculation from preparation time and distance.
 - **Cancellation:** an order can be cancelled only in the first 15 seconds, before the restaurant accepts it. Use the button on the order right after placing it.
 - **Allergens:** Genie checks the allergens listed in the catalog. It cannot know about cross-contact.
-- **Voice:** automated tests use a simulated microphone and speaker. We have not recorded a test with real hardware.
+- **Voice:** automated tests use a simulated microphone and speaker. The owner checked voice input and spoken replies in person. There is no recording.
 - **Sign-in:** refreshing the page signs you out.
 
 ## Production and local setup

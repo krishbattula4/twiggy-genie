@@ -353,3 +353,11 @@ the first version of these fixes: a crash on "lighter on spice", and suggestions
 budget. Both are fixed and tested. The approved live check of model help ran once, against the version before these fixes. It
 failed and stopped itself after ten requests, so the owner's setting for it stays off. Claude Code then deployed the backend and ran the hosted checks. In
 one of them it also acted as an outside MCP client.
+
+P15, 2026-12-27: the owner asked for fewer missed limits, fewer needless questions, reliable group orders, faster photos and a
+final verification, and let Claude Code continue alone overnight within fixed limits. Claude Code wrote
+the changes. A separate assistant that never saw the code wrote the sealed messages. The owner pointed out that the new
+unknown-word rule could turn away ordinary slang. A test with 65 slang orders proved that right: only 31 were carried out, and
+the rule was replaced. On unseen messages 8 of 130 limits were still missed, and needless questions hardly fell. Those misses
+were corrected afterwards, and only the first figure counts as unseen. The owner checked voice input and spoken replies in
+person. No model request, migration, deployment or push.

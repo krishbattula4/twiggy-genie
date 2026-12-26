@@ -16,7 +16,7 @@ Production: website on Vercel, backend on Render, backend at `d9f6b13` since 202
 | Diet, allergen and budget rules, second approval above ₹2,000, injection handling | Met | Shared code, tests and hosted checks. The model's own resistance to injection is not shown |
 | At least 25 intents end to end | Met | All 40 run offline and hosted. [Results and limits](../README.md#evaluation) |
 | Streaming trace, past-order memory, live tracking, Hinglish, group orders, time suggestions | Met | Browser tests and hosted checks |
-| Voice input and spoken replies | Partly verified | Automated tests with simulated speech. In Chrome, reading aloud starts and the microphone path hears speech, but no text came from a generated voice. No recorded test with a real microphone and speaker |
+| Voice input and spoken replies | Met | Automated tests with simulated speech. The owner personally checked live voice input and spoken output, reported on 2026-12-27. There is no recording |
 
 Open points:
 
@@ -26,6 +26,29 @@ Open points:
 - The hosted evaluation runner is private, so others cannot repeat the hosted figures. The offline commands are public.
 - Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
 - The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
+
+### P15, 2026-12-27: local results, not deployed
+
+| Check | Result |
+| --- | --- |
+| Backend tests, mocked provider | 1,213 passed and 1 skipped in each of three modes |
+| Browser tests | 89 passed |
+| Official intents, offline | **34 of 40** fulfilled, 0 violations. The other six (05, 06, 15, 20, 29, 34) ask for something the catalog has no match for |
+| The data's own `expect` fields | None is broken in any of the 40. 36 are fully met. 15 and 29 are met with a labelled alternative. 05 and 06 cannot be tried, because the dish or restaurant is missing |
+| Adversarial scenarios | 19 of 19 |
+| Swaps by name | 324 of 324 |
+| MCP | Official Python client in two protocol versions, and the official TypeScript client: all eight tools, 0 failures |
+| Limits and orders in unusual words | [Unseen and tuned results](understanding.md#everyday-wordings-and-direct-orders-p15-not-deployed) |
+| Dataset | All six source files and four reports match their checksums |
+| Production packages of the website | 0 known vulnerabilities. The router package had 1 high advisory and is removed |
+
+**Group orders.** The first click on "Create group" could fail with "Connection interrupted". The free server sleeps after 15 quiet minutes, and the page sent one request with a 12-second limit. If only the reply was lost, a second click made a second group. The page now sends one key for each new group, waits for the server and sends the same request again, and the server returns the same group for the same key. Tests cover a sleeping server, lost replies, a double click, six copies at once, a slow phone connection and a failure followed by another click. Each ends with one group.
+
+**Other requests after a quiet spell.** The page now waits for the readiness check first, says so, and then sends the request once. Nothing that places an order is ever sent twice.
+
+**Photos.** The browser asked the host about every photo again on each visit, and a lost request left "Photo unavailable". Photos may now be kept for a week, the first ones load at once, each keeps its space and shows a placeholder, and one lost request is repeated. A test measures no layout shift.
+
+**Development tools.** `npm audit` still lists advisories for tools that run only on a developer's computer, among them Vite's development server. They are not part of the website.
 
 ### P14.2 release, 2026-12-27
 
