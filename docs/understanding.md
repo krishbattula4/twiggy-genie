@@ -1,6 +1,6 @@
 # Understanding everyday requests
 
-**Status, 2026-12-26.** `GENIE_UNDERSTANDING` is on in production since 13:27 IST. `GENIE_RECOVERY` is off. Its [live check](#results) ran on 2026-12-27 and failed. The privacy and [food search corrections](#food-search-and-limits) below are live since 16:35 IST the same day, commit `7ccf5cf`. [Kinds of food and help](#kinds-of-food-and-help-with-the-order) are live since 20:24 IST, commit `515a655`. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
+**Status, 2026-12-27.** `GENIE_UNDERSTANDING` is on in production since 2026-12-26, 13:27 IST. `GENIE_RECOVERY` is off. Its [live check](#results) ran on 2026-12-27 and failed. The privacy and [food search corrections](#food-search-and-limits) below are live since 16:35 IST that day, commit `7ccf5cf`. [Kinds of food and help](#kinds-of-food-and-help-with-the-order) are live since 20:24 IST, commit `515a655`. [Swaps and unusual limits](#a-second-opinion-on-unusual-limits) are live since 2026-12-27, commit `d9f6b13`. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
 
 Genie's first parser expects ordering language. It reads "I had a long day, surprise me" as a dish name and finds nothing. This layer reads the message first, and asks the model only when local code is unsure.
 

@@ -39,7 +39,7 @@ We wrote these prompts for this page. On 2026-12-26 we ran the first 14 rows off
 | `Add the first one`, then `Make it 2` | Cart changes over several turns |
 | `Swap it for a different dish`, then `second` | One question, then an atomic swap |
 | `Cart dikhao` | Hinglish |
-| `Make it 15`, then `Checkout please` | A priced review, with nothing ordered yet |
+| `Make it 30`, then `Checkout please` | A priced review, with nothing ordered yet |
 | `yes`, then `yes` again | Two separate approvals when the total is above ₹2,000 |
 | `Where is my order?` | Order status, with live tracking in the chat |
 | `Suggest veg food under ₹400` | A spending limit for the whole cart |
@@ -97,15 +97,16 @@ Discover search_restaurants, get_menu, add_to_cart, view_cart, preview_order, pl
 
 ## Evaluation
 
-All figures are our own measurements, not organizer scores. The three results measure different things. Do not add them together or read any of them as an AI accuracy score. The offline result was measured on 2026-12-27 on the current code. The other two were measured on the version deployed on 2026-12-25 (`158c212`).
+All figures are our own measurements, not organizer scores. The results measure different things. Do not add them together or read any of them as an AI accuracy score. The two results without a model were measured on 2026-12-27 on the version now in production. The other two were measured on the version deployed on 2026-12-25 (`158c212`).
 
 | Result | Score | Uses a model |
 | --- | --- | --- |
 | Official intents, offline | **34 of 40 (85%)** | No |
-| Official intents, hosted site | **31 of 40 (77.5%)** | Partly. 3 of the 31 passes are AI-assisted |
+| Official intents, hosted API, AI off | **34 of 40 (85%)** | No |
+| Official intents, hosted site, earlier version | **31 of 40 (77.5%)** | Partly. 3 of the 31 passes are AI-assisted |
 | Live model-assisted scenarios | **9 of 12 (75%)** | Yes |
 
-We observed zero constraint violations in all three.
+We observed zero constraint violations in all four.
 
 A newer layer for everyday requests, such as "I had a long day, surprise me", is on in production without model help since 2026-12-26. It raised a sealed set of 115 requests from 34 to 105 correct. The same author wrote that set. Letting the model help with unclear messages failed its live check on 2026-12-27, with 5 of 10 correct and one unrequested cart change, so that setting stays off. A later audit corrected how allergies, budgets and food names are read, and showed that unusual wordings can still be misread. See [Understanding everyday requests](docs/understanding.md).
 
@@ -117,6 +118,7 @@ Genie is a hybrid agent. Local code parses each message. If the customer has opt
 
 - Each official intent runs in its own temporary account with its original text, profile and expected outcome. The scoring code is in `backend/evaluation`. It checks diet, allergens, budget, delivery time, city, relevance, confirmation and unexpected orders against the catalog.
 - The offline run on 2026-12-27 had AI off and used a disposable database. It passed 32 on 2026-12-23. IDs 10 and 40 expect a refusal or an alternative, and Genie now shows labelled alternatives.
+- The hosted run with AI off took place on 2026-12-27, right after the release. The release before it scored 32 the same way that night. Both fail the same IDs as their offline runs.
 - A looser count, in which labelled alternatives also stand in for a dish that the city does not have, gives 37 of 40. We report it separately and do not use it as the score.
 - The hosted runs on 2026-12-25 (UTC) used the same scoring against the deployed site. Nothing was retried or replaced.
 - A scenario counts as AI-assisted only if it passes and every model proposal it needed was accepted. A pass that relied on local fallback is reported separately.

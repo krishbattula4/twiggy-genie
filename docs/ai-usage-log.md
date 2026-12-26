@@ -351,4 +351,5 @@ review and a backend release. Claude Code found the causes and wrote the fixes. 
 wrote 300 test messages, and half of them stayed sealed until the rules were finished. Two older test sets caught mistakes in
 the first version of these fixes: a crash on "lighter on spice", and suggestions whose total for ten plates went over the
 budget. Both are fixed and tested. The approved live check of model help ran once, against the version before these fixes. It
-failed and stopped itself after ten requests, so the owner's setting for it stays off.
+failed and stopped itself after ten requests, so the owner's setting for it stays off. Claude Code then deployed the backend and ran the hosted checks. In
+one of them it also acted as an outside MCP client.

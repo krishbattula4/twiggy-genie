@@ -4,19 +4,19 @@
 
 This section describes the app now. Everything below it is a dated record. Words such as "pending", "disabled" and "not deployed" there describe that date.
 
-Production: website on Vercel, backend on Render, both at `515a655` since 2026-12-26, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The hosted and live model scores in the README were measured on the earlier version `158c212`.
+Production: website on Vercel, backend on Render, backend at `d9f6b13` since 2026-12-27, website at `515a655` since 2026-12-26, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
 | Accounts, profile, addresses, budget, owner isolation, official catalog | Met | Account and isolation tests, hosted sign-up and login, 120 restaurants and 3,000 dishes |
 | Catalog filters, estimates, cart, closed restaurants, orders and cancellation | Met | Commerce and checkout tests, a hosted order followed to delivery in 120 seconds |
-| MCP over Streamable HTTP, bearer login, exactly eight tools, mandatory confirmation ID | Met | Official SDK and Inspector 2.20.0 against the hosted endpoint. The organizer's own client is untested |
+| MCP over Streamable HTTP, bearer login, exactly eight tools, mandatory confirmation ID | Met | Official Python and TypeScript SDKs, Inspector 2.20.0 and Claude Code against the hosted endpoint. The organizer's own client is untested |
 | `POST /api/eval/token` returns only a token | Met | Account and MCP tests, hosted runs |
 | Genie ordering, multi-turn edits, swaps, clarification, preview and approval | Met | Controller and browser tests, 29 of 29 hosted chat checks |
 | Diet, allergen and budget rules, second approval above ₹2,000, injection handling | Met | Shared code, tests and hosted checks. The model's own resistance to injection is not shown |
 | At least 25 intents end to end | Met | All 40 run offline and hosted. [Results and limits](../README.md#evaluation) |
 | Streaming trace, past-order memory, live tracking, Hinglish, group orders, time suggestions | Met | Browser tests and hosted checks |
-| Voice input and spoken replies | Partly verified | Automated tests with simulated speech. No recorded test with a real microphone and speaker |
+| Voice input and spoken replies | Partly verified | Automated tests with simulated speech. In Chrome, reading aloud starts and the microphone path hears speech, but no text came from a generated voice. No recorded test with a real microphone and speaker |
 
 Open points:
 
@@ -26,6 +26,24 @@ Open points:
 - The hosted evaluation runner is private, so others cannot repeat the hosted figures. The offline commands are public.
 - Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
 - The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
+
+### P14.2 release, 2026-12-27
+
+CI passed on `d9f6b13`, then only the backend was deployed. There was no migration, no setting change and no website change. Pushing to `main` deployed nothing by itself.
+
+| Hosted check, AI off | Result |
+| --- | --- |
+| Official intents | **34 of 40**, 0 violations. The release before it scored 32 the same night |
+| Swap in English, Hinglish and Hindi, six cities | 18 of 18 offered milder dishes from the same restaurant. The cart changed only after the choice |
+| Whole menu by default | All 120 restaurants, up to 25 dishes, none cut short |
+| Limits said in unusual ways | Seven of seven applied or asked about |
+| Orders | One approval at ₹1,710 and two at ₹3,420, tracking and cancellation |
+| Customer walk on a phone and a desktop screen | 24 of 24 checks on each |
+| [Independent MCP clients](mcp-client-guide.md#client-evidence-and-reproduction) | The official TypeScript client and Claude Code each used all eight tools |
+| Voice in Chrome | Reading a reply aloud started. Dictation heard speech in a generated voice file but gave no text, so it still needs a check with a real person |
+| Usage ledger | Unchanged |
+
+The first run of the swap check met the request limit, because several checks ran at once from one computer. Three cities were repeated alone and passed.
 
 ### Live check of model help, 2026-12-27: failed
 
@@ -41,7 +59,7 @@ Run once against `515a655` with the owner's approval. Ten of twelve prompts were
 | Swap by name, such as "swap paneer for something less spicy" | 18 wordings in three languages, three dishes, six cities: 324 of 324 offered suitable dishes or said that there are none. The cart never changed before the customer chose |
 | Whole menu by default | `get_menu` and the REST menu return all 25 dishes. `limit`, `offset` and `next_offset` work as before |
 | Nothing matches | Genie now shows up to three other open dishes that keep every limit, and says that they are not what was asked for. Never for drinks |
-| Unusual wordings of a limit, sealed set of 150 | Missed or broken: 15 of 130 before, **4 of 130** now. Allergies: 5 of 50 before, **0 of 50** now |
+| Unusual wordings of a limit, sealed set of 150 | Missed or broken: 15 of 130 before, **4 of 130** now. Allergies: 5 of 50 before, **0 of 50** now. Measured before a last check on model proposals was added, which does nothing without a model |
 | Official intents, offline | **34 of 40** (32 before), 0 violations. [What changed](../README.md#evaluation) |
 | Everyday requests without a model | 105 of 115 sealed, 169 of 179 development, 0 violations. Both unchanged |
 | Food search in six cities | 3,133 of 3,133 checks right |

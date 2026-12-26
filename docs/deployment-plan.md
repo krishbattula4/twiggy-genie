@@ -4,7 +4,9 @@
 
 **Released 2026-12-26.** The consent line, consent that survives renewal and the [understanding layer](understanding.md#turning-it-on-and-off). `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off.
 
-**Released 2026-12-26, evening. This is the current version.** Easier sign-up and addresses, a smaller AI control, and answers about [kinds of food](understanding.md#kinds-of-food-and-help-with-the-order), commit `515a655`. Backend first, then the website. No migration or setting change. CI passed on `main` first, and the [hosted checks](requirements-checklist.md#p141-release-2026-12-26) passed on a phone and a desktop screen. To undo it, redeploy the previous website, then the backend at `7ccf5cf`. The new website cannot check a new address with the older backend, so the website goes first.
+**Released 2026-12-27. This is the current backend.** Swaps by name, whole menus by default and [limits said in unusual ways](understanding.md#a-second-opinion-on-unusual-limits), commit `d9f6b13`. Backend only: no migration, no website change, no new dependency or setting. The [hosted checks](requirements-checklist.md#p142-release-2026-12-27) passed. To undo it, redeploy the backend at `515a655`.
+
+**Released 2026-12-26, evening. This is the current website.** Easier sign-up and addresses, a smaller AI control, and answers about [kinds of food](understanding.md#kinds-of-food-and-help-with-the-order), commit `515a655`. Backend first, then the website. No migration or setting change. CI passed on `main` first, and the [hosted checks](requirements-checklist.md#p141-release-2026-12-26) passed on a phone and a desktop screen. To undo it, redeploy the previous website, then the backend at `7ccf5cf`. The new website cannot check a new address with the older backend, so the website goes first.
 
 **Released 2026-12-26, later the same day.** Privacy, allergy, budget and search [corrections](understanding.md#food-search-and-limits), commit `7ccf5cf`. Backend only: no migration, no website change, no new dependency or setting. `AI_ENABLED` is true, `CF_QUOTA_MODE` is production, `GENIE_UNDERSTANDING` is true and `GENIE_RECOVERY` is false.
 
