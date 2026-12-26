@@ -295,7 +295,7 @@ test('catalog, menu and compact cards load local representative photos and handl
   const catalog = page.getByRole('region', { name: 'Catalog' })
   const images = catalog.locator('img[src="/food/masala-dosa.webp"]')
   await expect(images).toHaveCount(2)
-  await expect(images.first()).toHaveAttribute('loading', 'lazy')
+  await expect(images.first()).toHaveAttribute('loading', 'eager')  // The first cards are on screen.
   await expect(images.first()).toHaveAttribute('decoding', 'async')
   await images.first().scrollIntoViewIfNeeded()
   await expect.poll(() => images.first().evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(300)
@@ -358,4 +358,42 @@ test('a new account whose automatic sign-in fails keeps its email and is never c
   await page.getByRole('button', { name: 'Sign in', exact: true }).click()
   await expectSignedIn(page)
   expect(calls).toMatchObject({ register: 1, login: 2 })
+})
+
+test('a photo keeps its space while it loads and survives one lost request', async ({ page }) => {
+  await mockApi(page, { login: [200], profiles: [200], catalog: matches })
+  let asked = 0
+  let release = () => {}
+  const held = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/food/masala-dosa.webp', async route => {
+    asked++
+    if (asked === 1) return route.abort('connectionreset')
+    await held
+    return route.continue()
+  })
+  await page.addInitScript(() => {
+    const shifts = window as unknown as { shift: number }
+    shifts.shift = 0
+    new PerformanceObserver(list => {
+      for (const entry of list.getEntries() as (PerformanceEntry & { value: number; sources?: { node?: Node }[] })[]) {
+        if (entry.sources?.some(source => (source.node as Element | undefined)?.closest?.('.food-card'))) shifts.shift += entry.value
+      }
+    }).observe({ type: 'layout-shift', buffered: true })
+  })
+  await signIn(page)
+  await expectSignedIn(page)
+  await page.getByRole('button', { name: 'Catalog', exact: true }).click()
+  const card = page.getByRole('region', { name: 'Catalog' }).locator('.food-card').filter({ has: page.locator('img[src="/food/masala-dosa.webp"]') }).first()
+  const photo = card.locator('.food-photo')
+  await expect(photo).toHaveClass(/is-loading/)
+  await expect(card.getByText('Photo unavailable')).toHaveCount(0)
+  const before = await card.boundingBox()
+  await page.evaluate(() => { (window as unknown as { shift: number }).shift = 0 })
+  release()
+  await expect(photo).not.toHaveClass(/is-loading/)
+  await expect.poll(() => photo.locator('img').evaluate(image => (image as HTMLImageElement).naturalWidth)).toBe(300)
+  const after = await card.boundingBox()
+  expect(after!.height).toBeCloseTo(before!.height, 1)
+  expect(await page.evaluate(() => (window as unknown as { shift: number }).shift)).toBe(0)
+  expect(asked).toBeGreaterThanOrEqual(2)
 })

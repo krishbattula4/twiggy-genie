@@ -49,6 +49,7 @@ export function FoodCard({
   isMenuView = false,
   index,
   compact = false,
+  eager = false,
   actions,
 }: {
   restaurant: Restaurant
@@ -57,6 +58,7 @@ export function FoodCard({
   isMenuView?: boolean
   index?: number
   compact?: boolean
+  eager?: boolean
   actions?: ReactNode
 }) {
   const allergens = dish.allergens
@@ -71,7 +73,7 @@ export function FoodCard({
       <article className="food-card food-card-compact">
         <div className="food-compact-row">
           <div className="food-compact-visual">
-            <FoodPhoto dishName={dish.name} compact />
+            <FoodPhoto dishName={dish.name} compact eager={eager} />
             {index != null && (
               <span className="choice-badge tabular" aria-hidden="true">#{index}</span>
             )}
@@ -122,7 +124,7 @@ export function FoodCard({
   return (
     <article className="food-card">
       <div className="food-card-visual">
-        <FoodPhoto dishName={dish.name} />
+        <FoodPhoto dishName={dish.name} eager={eager} />
         <div className="food-visual-top">
           <DietBadge vegType={dish.veg_type} jain={dish.jain_friendly} />
           <span className="rating-pill" aria-label={ratingLabel}>

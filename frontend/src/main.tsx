@@ -1,8 +1,8 @@
-import { StrictMode, useEffect, useState } from 'react'
+import { StrictMode, useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { ShieldCheck, Sparkles, Truck, Workflow } from 'lucide-react'
-import { checkHealth } from './api'
+import { awake, checkHealth, serverWaking } from './api'
 import { Account, type Session } from './Account'
 import { GenieMascot } from './components/GenieMascot'
 import { Shop } from './Shop'
@@ -77,6 +77,21 @@ function Health() {
           Retry
         </button>
       )}
+    </div>
+  )
+}
+
+/** Tells a returning customer why the next step takes a moment, and starts waking at once. */
+function WakeNotice() {
+  const waking = useSyncExternalStore(serverWaking.subscribe, serverWaking.current)
+  useEffect(() => {
+    const back = () => { if (!document.hidden) void awake() }
+    document.addEventListener('visibilitychange', back)
+    return () => document.removeEventListener('visibilitychange', back)
+  }, [])
+  return (
+    <div className="wake-notice" aria-live="polite">
+      {waking && <p className="inline-wait"><span className="loader" aria-hidden="true" />Waking the server after a quiet spell. This can take up to a minute. Your request will continue by itself.</p>}
     </div>
   )
 }
@@ -183,6 +198,7 @@ function App() {
   return (
     <div className="app-shell">
       <a className="skip" href="#main">Skip to content</a>
+      <WakeNotice />
       <header className="site-header">
         <Link to="/" className="brand-link">
           <span className="brand-mark" aria-hidden="true">

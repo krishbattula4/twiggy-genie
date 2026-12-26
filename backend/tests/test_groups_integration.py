@@ -559,3 +559,46 @@ def test_database_failures_are_logged_without_customer_details(monkeypatch, capl
     ]
     for private in (host["Authorization"][7:], group["id"], "permission denied", "300000", "D9001"):
         assert private not in caplog.text
+
+
+def test_a_repeated_creation_key_returns_the_same_group():
+    """A lost reply or a second click must never leave two groups behind."""
+    def create(who, key, budget=50000):
+        return http.post("/api/groups", headers=who, json={"budget_paise": budget, "key": key})
+
+    with running() as http:
+        host, other = issue(http), issue(http)
+        first = create(host, "attempt-0001").json()
+        assert create(host, "attempt-0001").json()["id"] == first["id"]
+        assert create(host, "attempt-0002").json()["id"] != first["id"]
+        assert create(host, "attempt-0001", 60000).json()["id"] != first["id"]
+        assert create(other, "attempt-0001").json()["id"] != first["id"]  # Keys are per customer.
+        with ThreadPoolExecutor(6) as pool:  # Six copies arriving together make one group.
+            made = list(pool.map(lambda _: create(host, "attempt-0003"), range(6)))
+        assert {r.status_code for r in made} == {200}
+        assert len({r.json()["id"] for r in made}) == 1
+        assert len(http.get("/api/groups", headers=host).json()) == 4
+        # What members added meanwhile is returned, not reset.
+        send(http, host, first, "item", dish_id="D9001", quantity=2)
+        again = create(host, "attempt-0001").json()
+        assert again["id"] == first["id"] and again["version"] == 2
+        assert "attempt-0001" not in str(again) and "created_key" not in str(again)
+        # A key from an ended group starts a new one.
+        end(first)
+        assert create(host, "attempt-0001").json()["id"] != first["id"]
+        for bad in ("short", "x" * 65, 12345678):
+            assert create(host, bad).status_code == 422
+        assert "id" in http.post("/api/groups", headers=other, json={"budget_paise": 50000}).json()
+
+
+def test_a_repeated_key_still_works_at_the_group_limit():
+    with running() as http:
+        host = issue(http)
+        body = {"budget_paise": 50000, "key": "the-tenth-group"}
+        for _ in range(9):
+            start(http, host)
+        made = http.post("/api/groups", headers=host, json=body).json()
+        again = http.post("/api/groups", headers=host, json=body)
+        assert again.status_code == 200 and again.json()["id"] == made["id"]
+        refused = http.post("/api/groups", headers=host, json=dict(body, key="one-too-many"))
+        assert refused.status_code == 409 and refused.json()["error"] == "group_limit"

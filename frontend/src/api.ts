@@ -86,7 +86,7 @@ export class CustomerSession {
       if (!this.#access) throw new AccountError(401)
       const headers = new Headers(options.headers)
       headers.set('Authorization', 'Bearer ' + this.#access)
-      return fetch(endpoint(path), { ...options, headers })
+      return heard(await fetch(endpoint(path), { ...options, headers }))
     }
     const previous = this.#access
     const response = await send()
@@ -156,6 +156,56 @@ export async function waitForReady(onAttempt: (attempt: number, total: number) =
         throw error
       }
       await new Promise<void>(resolve => setTimeout(resolve, attempt * 2000))
+    }
+  }
+}
+
+// The free server sleeps after 15 quiet minutes. A request sent then can time out on its way, and
+// a checkout or a session renewal must never be sent twice. So wait for the read-only readiness
+// check first, and only then send the request once.
+const QUIET_MS = 10 * 60000
+let wake: Promise<void> | undefined
+let wakingNow = false
+const watchers = new Set<() => void>()
+function announce(value: boolean) { wakingNow = value; watchers.forEach(watcher => watcher()) }
+export const serverWaking = {
+  subscribe: (watcher: () => void) => { watchers.add(watcher); return () => { watchers.delete(watcher) } },
+  current: () => wakingNow,
+}
+/** Any answer, even a refusal, proves that the server is up. */
+function heard(response: Response) {
+  if (readyAt && response.status < 500) readyAt = Math.max(readyAt, Date.now())
+  return response
+}
+
+export function awake(): Promise<void> {
+  if (!readyAt || Date.now() - readyAt < QUIET_MS) return Promise.resolve()
+  wake ??= (async () => {
+    // An awake server answers at once, so the message appears only when there is a real wait.
+    const timer = window.setTimeout(() => announce(true), 1200)
+    // After a failed check the request is still tried, and reports its own error.
+    try { await waitForReady(() => undefined, new AbortController().signal) } catch { /* reported by the request */ }
+    finally { window.clearTimeout(timer); announce(false); wake = undefined }
+  })()
+  return wake
+}
+
+/** No answer, or an answer from a server that is still waking. Refusals are never resent. */
+export const interrupted = (error: unknown) => error instanceof AccountError
+  ? [408, 502, 503, 504].includes(error.status) : error instanceof Error && error.name !== 'AbortError'
+
+/**
+ * Sends a request that is safe to repeat. After an interruption it waits until the server is
+ * ready and sends the same request again, so a sleeping server costs time and never a click.
+ */
+export async function dependable<T>(send: () => Promise<T>, waiting: () => void, signal = new AbortController().signal): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await send()
+    } catch (error) {
+      if (attempt === 3 || signal.aborted || !interrupted(error)) throw error
+      waiting()
+      await waitForReady(waiting, signal)
     }
   }
 }
@@ -341,6 +391,7 @@ export function account<T>(
 export async function account(path: string, method: string, token?: CustomerSession, body?: object, signal?: AbortSignal): Promise<unknown> {
   const timeout = path === '/auth/login' || path === '/auth/register' ? 30000
     : path === '/profile' && method === 'GET' ? 25000 : 12000
+  if (token) await awake()
   const timeoutSignal = AbortSignal.timeout(timeout)
   const options: RequestInit = {
     method, redirect: 'error', credentials: 'omit', cache: 'no-store',

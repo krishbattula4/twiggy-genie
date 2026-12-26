@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import {
   account,
+  awake,
   type CustomerSession,
   formatEta,
   formatLimit,
@@ -478,6 +479,7 @@ export function Genie({
     if (typed.current.size > 20) typed.current.delete(typed.current.keys().next().value!)
     const turnAt = new Date().toISOString()
     try {
+      await awake()
       const response = await token.request('/genie/turn', {
         method: 'POST',
         cache: 'no-store',
@@ -607,6 +609,7 @@ export function Genie({
           eta={eta}
           isMenuView
           compact
+          eager
           index={i + 1}
           actions={
             <>

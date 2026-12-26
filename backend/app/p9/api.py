@@ -56,6 +56,8 @@ class Command(BaseModel):
 class Create(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     budget_paise: int = Field(ge=1, le=10_000_000)
+    # The page makes one key for each new group and sends it again when a reply is lost.
+    key: str | None = Field(default=None, min_length=8, max_length=64)
 
 
 def contexts(db, data, *, write=True):
@@ -240,12 +242,21 @@ def recommendations(db: DB, owner: Owner, filters: Annotated[Filters, Query()]):
 def create(payload: Create, db: DB, owner: Owner):
     mine = GroupOrder.owner_id == owner.id
     ended = GroupOrder.data["expires"].astext <= utc().isoformat()
+    created_key = digest([str(owner.id), payload.budget_paise, payload.key]) if payload.key else ""
+    same = select(GroupOrder.id).where(
+        mine, ~ended, GroupOrder.data["created_key"].astext == created_key
+    )
+    if created_key and (gid := db.scalar(same)):
+        return read(gid, db, owner)
     # An ended group can no longer be opened, so its row is reused. The runtime role may not
     # delete groups. Locked before the profile, in the same order as group edits.
     spare = db.scalar(
         select(GroupOrder).where(mine, ended).order_by(GroupOrder.id).limit(1).with_for_update()
     )
     ctx = Context(db, owner)  # Its profile lock makes the count below race-free.
+    if created_key and (gid := db.scalar(same)):
+        db.rollback()  # Two copies arrived together. Free the locks, then read as usual.
+        return read(gid, db, owner)
     active = select(func.count()).select_from(GroupOrder).where(mine, ~ended)
     if db.scalar(active) >= MAX_ACTIVE_GROUPS:
         raise Conflict("group_limit")
@@ -258,6 +269,8 @@ def create(payload: Create, db: DB, owner: Owner):
         invite=None,
         replays={},
     )
+    if created_key:
+        data["created_key"] = created_key
     # Everything about a group is in these columns. The new ID ends old links and separates
     # order replay keys. Placed orders are stored in their own tables and are not touched.
     group = spare or GroupOrder(owner_id=owner.id)

@@ -977,13 +977,14 @@ export function Shop({
                 )}
 
                 <div className="catalog-grid">
-                  {page?.matches.map(({ restaurant, dish, eta: estimate, orderable }) => (
+                  {page?.matches.map(({ restaurant, dish, eta: estimate, orderable }, position) => (
                     <FoodCard
                       key={dish.id}
                       restaurant={restaurant}
                       dish={dish}
                       eta={estimate}
                       isMenuView={Boolean(menu)}
+                      eager={position < 6}
                       actions={
                         menu ? (
                           <button

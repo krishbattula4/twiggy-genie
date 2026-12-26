@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import {
   account,
+  awake,
   type CustomerSession,
   AccountError,
   formatRupees,
@@ -393,6 +394,7 @@ export function OrderTracker({
       if (!rotating) setStreamState(drops === 0 ? 'connecting' : 'reconnecting')
       rotating = false
       try {
+        await awake()
         const response = await token.request(`/orders/${encodeURIComponent(selectedId)}/stream`, {
           method: 'GET',
           cache: 'no-store',

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react'
 import { ArrowLeft, Check, Copy, Link2, Lock, Plus, Search, Share2, ShoppingBag, Star, Users } from 'lucide-react'
-import { account, AccountError, type CustomerSession, type Dish, formatEta, formatRupees, type Cart, type Preview, type Profile, type Restaurant, syncServerClock } from './api'
+import { account, AccountError, type CustomerSession, dependable, type Dish, formatEta, formatRupees, type Cart, type Preview, type Profile, type Restaurant, syncServerClock } from './api'
 import { AllergyNotice } from './components/Allergens'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
@@ -61,7 +61,7 @@ function explain(error: unknown) {
     return GROUP_MESSAGES[error.code ?? ''] ?? error.message
   }
   return error instanceof Error && error.message && !/fetch|abort|timed? ?out/i.test(error.message)
-    ? error.message : 'Connection interrupted. Check the basket before trying again.'
+    ? error.message : 'We could not reach the server. Check your connection, then try again. Nothing is lost or added twice.'
 }
 
 /** The token stays in the fragment, so browsers never send it to a server in a URL. */
@@ -114,8 +114,11 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
   const [celebration, setCelebration] = useState<Celebration | null>(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [waiting, setWaiting] = useState('')
+  const [unreached, setUnreached] = useState(false)
   const [now, setNow] = useState(Date.now())
   const inFlight = useRef(false)
+  const creation = useRef<{ budget: number; key: string } | undefined>(undefined)
   const current = useRef<Group | undefined>(undefined)
   const queue = useRef(new Map<string, number>())
   const saving = useRef(false)
@@ -155,11 +158,16 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
     inFlight.current = true
     setBusy(true); setError('')
     try { await work() } catch (failure) { setError(explain(failure)) }
-    finally { inFlight.current = false; setBusy(false) }
+    finally { inFlight.current = false; setBusy(false); setWaiting('') }
   }
 
-  const post = useCallback((id: string, body: object) =>
-    account<Group>(`/groups/${id}`, 'POST', token, { key: crypto.randomUUID(), ...body }), [token])
+  const waking = useCallback(() => setWaiting('Waking the server. This can take up to a minute after a quiet spell. Please keep this page open.'), [])
+  /** The server answers a repeated key with the first reply, so resending never acts twice. */
+  const post = useCallback((id: string, body: { operation: string; [field: string]: unknown }) => {
+    const command = { key: crypto.randomUUID(), ...body }
+    const send = () => account<Group>(`/groups/${id}`, 'POST', token, command)
+    return body.operation === 'confirm' ? send() : dependable(send, waking)
+  }, [token, waking])
   const fetchGroup = useCallback((id: string) => account<Group>(`/groups/${id}`, 'GET', token), [token])
 
   // An invitation can arrive while the app is already open.
@@ -172,16 +180,18 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
   useEffect(() => {
     if (hidden || group || groups) return
     let active = true
-    account<GroupRef[]>('/groups', 'GET', token).then(async list => {
+    const controller = new AbortController()
+    dependable(() => account<GroupRef[]>('/groups', 'GET', token, undefined, controller.signal), () => { if (active) waking() }, controller.signal).then(async list => {
       if (!active) return
-      setGroups(list)
+      setGroups(list); setUnreached(false)
       // Return to a basket in progress once. Afterwards the customer chooses.
       const recent = list.find(item => item.state !== 'PLACED')
       if (recent && !invite && !opened.current) show(await fetchGroup(recent.id))
       opened.current = true
-    }).catch(failure => { if (active) { setGroups([]); setError(explain(failure)) } })
-    return () => { active = false }
-  }, [hidden, group, groups, invite, token, show, fetchGroup])
+    }).catch(failure => { if (active) { setGroups([]); setUnreached(true); setError(explain(failure)) } })
+      .finally(() => { if (active && !inFlight.current) setWaiting('') })
+    return () => { active = false; controller.abort() }
+  }, [hidden, group, groups, invite, token, show, fetchGroup, waking])
 
   const groupId = group?.id
   // Nothing changes after a delivery or cancellation, so the page stops asking.
@@ -307,6 +317,8 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
       throw failure
     }
     show(next)
+    // A reply that was lost took its link with it, because links are never stored. Make a new one.
+    if (operation === 'invite' && !next.invite) next = await post(next.id, { operation, expected_version: next.version })
     if (next.invite) { setShare(`${window.location.origin}/#group=${next.id}:${next.invite}`); setCopied(false) }
     if (operation === 'revoke') setShare('')
     if (operation === 'preview' || operation === 'confirm' || operation === 'unlock') onCommerceChange()
@@ -318,8 +330,15 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
   function create(event: FormEvent) {
     event.preventDefault()
     void perform(async () => {
-      show(await account<Group>('/groups', 'POST', token, { budget_paise: Math.round(Number(budget) * 100) }))
-      await command('invite')
+      const amount = Math.round(Number(budget) * 100)
+      // The same key goes with every retry, also after an error, so one group is ever created.
+      if (creation.current?.budget !== amount) creation.current = { budget: amount, key: crypto.randomUUID() }
+      const { key } = creation.current
+      const made = await dependable(() => account<Group>('/groups', 'POST', token, { budget_paise: amount, key }), waking)
+      creation.current = undefined
+      show(made)
+      try { await command('invite') }
+      catch { throw new Error('Your group is ready, but its link could not be made. Choose “Create new link” to invite people.') }
     })
   }
 
@@ -407,7 +426,7 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
             ))}</ul>
           </article>
         )}
-        <form className="group-card" onSubmit={create}>
+        <form className="group-card" onSubmit={create} aria-busy={busy}>
           <h2>Start a group order</h2>
           <ol className="group-steps">
             <li>Create the group and share its link.</li>
@@ -416,7 +435,7 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
           </ol>
           <label>Group budget in rupees<input type="number" min="1" max="100000" step="1" required value={budget} onChange={event => setBudget(event.target.value)} /></label>
           {profile.budget != null && Number(budget) > profile.budget && <p className="inline-warn">Your saved budget of ₹{profile.budget.toLocaleString('en-IN')} also limits the group. Raise it in Account to spend more.</p>}
-          <button className="btn-primary" type="submit" disabled={busy || unclear}>{busy ? 'Working…' : 'Create group'}</button>
+          <button className="btn-primary" type="submit" disabled={busy || unclear}>{busy ? 'Creating your group…' : 'Create group'}</button>
         </form>
         {!invite && (
           <form className="group-card" onSubmit={submitLink}>
@@ -595,7 +614,8 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
       </div>
       {!hidden && celebration && <OrderCelebration celebration={celebration} />}
       <AllergyNotice profile={profile} onFix={onFixAllergy}>You can’t join or add to a group order until you clarify it.</AllergyNotice>
-      {error && <p className="inline-alert" role="alert">{error}</p>}
+      {waiting && <p className="inline-wait" role="status"><span className="loader" aria-hidden="true" />{waiting}</p>}
+      {error && <p className="inline-alert" role="alert">{error}{unreached && !group && <> <button type="button" className="btn-soft btn-compact" onClick={() => { setError(''); setGroups(undefined) }}>Try again</button></>}</p>}
       {!group ? renderStart() : (
         <div className="group-layout">
           <div className="group-main">
