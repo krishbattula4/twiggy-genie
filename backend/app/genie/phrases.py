@@ -16,7 +16,7 @@ from .words import FOOD, GLUE, MEANINGS, ROMAN, TRANSLATE
 
 _SCRIPT = ROMAN | TRANSLATE
 _WORD = re.compile(r"[\u0900-\u097f]+|(?<!\w)[^\W\d_]+(?!\w)")
-_THOUSANDS = re.compile(r"\b(\d{1,2})\s?k\b")
+_THOUSANDS = re.compile(r"(?<![\d.])(\d{1,2}(?:\.\d)?)\s?k\b")
 _UNITS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
     "nine": 9, "ek": 1, "do": 2, "teen": 3, "chaar": 4, "char": 4, "paanch": 5, "panch": 5,
@@ -53,6 +53,9 @@ _SIDE = r"(?:under|below|beneath|less than|lower than|cheaper than|within|up ?to
     r"at (?:the )?most|max(?:imum)?(?: of)?|tops|till|until)"
 
 _MONEY = [(re.compile(pattern), result) for pattern, result in [
+    # "Not under 300" may be a lowest price or a mistake. The bare word makes the parser ask.
+    (rf"\b(?:{_NO}|mat)(?: (?:show|be|go|keep|it|me|anything|want))* "
+     rf"(?:under|below|less than|lower than|cheaper than)\s+{_A}", " budget "),
     # Most specific first. "Not more than 300" must not leave a loose "more than 300".
     (rf"\b{_NO}{_JOINING}\s+{_OVER}\s+{_A}", r" up to ₹\1 "),
     (rf"\b{_SIDE}\s+(?=(?:₹\s*)?\d+{_NOT_MONEY}\s*(?:se (?:kam|neeche|niche|sast[aei])|tak|max)\b)",
@@ -107,7 +110,7 @@ _LISTS = [re.compile(pattern) for pattern in (
     rf"\b({_LIST})\s+(?:allergic|allergy) (?:hoon|hun|hu|hai)\b",
 )]
 _LEAVING = re.compile(r"\b(?:chh?od ?kar|chh?od ke|hata ?kar|hata ke)\b")
-_FREE = re.compile(rf"\b({_LIST})\s*-?\s*free\b")
+_FREE = re.compile(rf"\b({_LIST})\s*(?:-?\s*free|-\s*less)\b")
 _AND_NO = re.compile(r"(?:\s*,\s*|\s+)(?:and|or|nor|aur|&)?\s*(?:with\s+)?(?:no|without)\b(?=\s)")
 _NO_TERM = rf"(?:no|without|avoid|excluding)\s+{_TERM}(?:{_SEP}{_TERM})*?"
 _WANTED = re.compile(
@@ -209,7 +212,9 @@ def _hundreds(match):
 def _amounts(text):
     text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
     text = re.sub(rf"(?<![\w.])(\d+)({_RUPEES}|{_MINUTES}|hours?\b|hrs?\b)", r"\1 \2", text)
-    text = _THOUSANDS.sub(r"\g<1>000", text)
+    text = _THOUSANDS.sub(lambda m: str(int(float(m[1]) * 1000)), text)
+    text = re.sub(r"\b(?:upto|atmost|under|below|within|max|budget|only)(?=\d)", r"\g<0> ", text)
+    text = re.sub(r"\bat ?most\b", "at most", text)
     text = _SPOKEN.sub(lambda m: f"{m[1]}{_UNITS[m[2]] * 100 + _TENS[m[3]]}", text)
     text = _HUNDREDS.sub(_hundreds, text)
     text = re.sub(r"\b(?:rs|inr|rupees)\s*\.?\s*(?=\d)", "₹", text)
@@ -241,6 +246,10 @@ def _amounts(text):
 
 def _avoided(text):
     text = re.sub(r"\bjains\b", "jain", text)
+    text = re.sub(r"\bnon ?-?vegetarians?\b", "non veg", text)
+    text = re.sub(  # "eggfree", "eggless"
+        r"\b([a-z]{3,})(?:less|free)\b", lambda m: f"{m[1]} free" if label(m[1]) else m[0], text
+    )
     text = re.sub(r"\bveggie\b(?! (?:burger|pizza|bowl|wrap|roll|rice|noodles))", "veg", text)
     text = re.sub(r"\b(?:minus|sans)\b(?= )", "without", _LEAD.sub(r"\1 ", text))
     text = _KEEP_OFF.sub(

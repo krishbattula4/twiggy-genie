@@ -117,21 +117,29 @@ A customer asked for chicken with an egg allergy and got nothing. Egg was not th
 | Search | A restaurant name containing the dish brought up its other dishes. Word order mattered |
 | Empty results | The reply could blame an allergen when the price was the reason. It now checks the menus and names the real one |
 
-An allergen that is mentioned but not understood now leads to a question. A number that could be a price also does.
+**When a limit is not clear, Genie asks.** No list covers every sentence, so these rules look at the shape of the message instead:
+
+- An allergen beside a word Genie does not know, or beside one such as "off" or "keep", leads to a yes or no question. If the menus have a dish with exactly those words, it is a dish name.
+- A reaction to something the menus do not record ("sesame gives me hives") leads to a question, and so does a diet that is refused, contradicted or not recorded.
+- A number of 30 or more that nothing explains, a range that cannot hold and "not under 300" lead to a budget question.
+- The question stays open. Asking for something else repeats it until the customer answers. "No" is an answer. Limits saved in the profile stay in force whatever the reply is.
+- If Genie skipped another unknown word, the reply says so and asks for any limit in other words.
+
+**Spelling repair cannot change a limit.** A word one slip away from a refusal, an amount word, a diet or an allergen is either recovered or left unknown. We generated every single slip of these words, about 31,000. Before, 241 became a different word, such as "milkd" to "mild". Now 6 do, all of short words such as "max", and an unexplained price still leads to a question.
 
 **Search service.** `evaluation/discovery/reference.py` calculates the right answer separately and imports nothing from the app. All 512 combinations of diet and allergens in all six cities, plus 500 random mixed searches in each, gave the same result.
 
 **Wordings.** Each sentence runs in all six cities. "Broke a limit" means a dish outside the stated diet, allergy or budget was shown.
 
-| Set | First score | Broke a limit | After fixes |
+| Set | First score, unseen | Broke a limit, unseen | Same sentences after fixes, a regression check |
 | --- | ---: | ---: | ---: |
-| 3,133 requests used while fixing | 1,495 of 1,683 (smaller first version) | 25 | 3,133, none broke a limit |
+| 3,133 requests used while fixing | Not unseen. 1,495 of 1,683 in a smaller first version | 25 | 3,133, none broke a limit |
 | First sealed set | 261 of 372 | 24 | 362, none |
 | Second sealed set | 193 of 288 | 11 | 276, none |
 | Third, mostly limits | 186 of 252 | 11 | 222, none |
 | Fourth, only limits | 92 of 144 | 10 | 102, none |
 
-The first scores are the honest estimate for new sentences: about two in three right. Most of the others got a question. **In 3% to 7% of new wordings a stated limit was still missed**, so an unusual sentence can be misread. Limits saved in the profile do not depend on wording and were always applied. The same author wrote every set.
+Only the first scores say anything about new sentences: about two in three right. The last column shows that the fixes hold, not how well Genie reads something new. No new unseen set was written for the question rules above, so their effect on new sentences is not measured. Most of the others got a question. **In 3% to 7% of new wordings a stated limit was still missed**, so an unusual sentence can be misread. Limits saved in the profile do not depend on wording and were always applied. The same author wrote every set.
 
 **Limits of the menus.** Some cities have no biryani, dosa, dessert or certain cuisines, and Genie says so. There is no data on portions, nutrition or cross-contact. A search shows one dish per restaurant.
 

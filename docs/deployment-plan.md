@@ -4,7 +4,14 @@
 
 **Released 2026-12-26.** The consent line, consent that survives renewal and the [understanding layer](understanding.md#turning-it-on-and-off). `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off.
 
-**Next release, not approved yet.** Privacy, allergy, budget and search [corrections](understanding.md#food-search-and-limits). Merge, wait for CI, then deploy that exact commit to Render only. The website and database do not change. Check health, readiness, one Hindi allergy request and one "300 tak" request in local mode. To undo it, redeploy commit `a529595`. Keep `render.yaml` unchanged, because its template turns AI off and a sync could apply that to the live service. Change `GENIE_UNDERSTANDING` and `GENIE_RECOVERY` in the Render dashboard instead, one at a time.
+**Next release, not approved yet.** Privacy, allergy, budget and search [corrections](understanding.md#food-search-and-limits) from branch `p13-e-privacy`. Backend only: no migration, no website change, no new dependency or setting.
+
+1. Merge the reviewed commit to `main` and wait for CI on that commit.
+2. In Render check `AI_ENABLED=true`, `CF_QUOTA_MODE=production`, `GENIE_UNDERSTANDING=true` and `GENIE_RECOVERY=false`. Do not sync the Blueprint. Deploy exactly that commit.
+3. Check health, readiness and the deployed commit. In local mode try an allergy in Hindi script, "300 tak", an unclear allergy, a cart change and a review. The usage ledger must not change.
+4. If the service fails, fix forward or redeploy `a529595`. **That version is an emergency fallback, not a safe baseline:** it ignores allergies in Hindi script and several ways to state a budget. `GENIE_UNDERSTANDING=false` is no safer, because the older parser has the same gaps.
+
+Keep `render.yaml` unchanged, because its template turns AI off and a sync could apply that to the live service. Change `GENIE_UNDERSTANDING` and `GENIE_RECOVERY` in the Render dashboard instead, one at a time.
 
 P11-A local readiness preparation adds a mandatory [ledger cutover and unpaid
 eligibility gate](p11-a-readiness.md). P11-C.2 advances the expected schema to

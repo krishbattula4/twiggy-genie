@@ -193,7 +193,8 @@ async def reorder(ctx, order_id, refs, agreed=None):
         raise Ask("dish")  # Cleared from memory since the question was asked.
     # Restrictions stated in this chat still apply, and an unclear one still stops everything.
     for flag, reason in (
-        ("unknown", "allergen"), ("unsupported_diet", "diet"), ("need_budget", "budget"),
+        ("unknown", "allergen"), ("doubt", "allergen"), ("unsupported_diet", "diet"),
+        ("need_budget", "budget"),
     ):
         if ctx.memory.get(flag):
             raise Ask(reason)

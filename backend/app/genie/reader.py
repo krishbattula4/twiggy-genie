@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from difflib import get_close_matches
 from functools import lru_cache
 
-from ..allergens import CLARIFY, label
+from ..allergens import CLARIFY, SYNONYMS, label
 from ..models import CITIES
 from .language import BUDGET, EXCLUSION, INDEX, VOCAB, WORDS
 from .phrases import MIN_PRICE, plain
@@ -19,6 +19,7 @@ from .privacy import ORDER_NUMBER, seen, sendable_words
 from .words import (
     ALLOWANCE,
     AVOIDANCE,
+    BOUNDS,
     FOOD,
     GLUE,
     HINDI,
@@ -29,6 +30,7 @@ from .words import (
     OFF_TOPIC,
     ORDINALS,
     REAL_WORDS,
+    REFUSALS,
     ROMAN,
     TOPICS,
     TRANSLATE,
@@ -61,6 +63,8 @@ _REQUESTS = (
        "please", "pls", "plz", "increase", "bump", "raise", "update", "set"}
 )
 _ANSWER = frozenset("the one ones option number wala wali wale please pls plz just only".split())
+_LONG_DIETS = ("vegetarian", "eggetarian")
+_GUARDED = REFUSALS | BOUNDS | DIETS | {w for w in SYNONYMS if " " not in w}
 _SUPPOSED = re.compile(
     r"\b(?:told|wonder\w*|remind|later|might|maybe|perhaps|shayad|thinking|"
     r"too (?:many|much)|zyada hai|(?:was|were) (?:going|about)|"
@@ -112,8 +116,35 @@ def repair(word):
     if label(word) or word in CLARIFY:
         return word
     squeezed = re.sub(r"(.)\1+$", r"\1", word)
-    if len(squeezed) > 3 and squeezed in KNOWN - YES:
-        return squeezed
+    if squeezed in REFUSALS or len(squeezed) > 3 and squeezed in KNOWN - YES:
+        return squeezed  # "nooo"
+    if len(diets := near_to(word, _LONG_DIETS)) == 1:
+        return diets[0]  # "vegeterian". It only ever tightens.
+    best = _likely(word)
+    if best == word:
+        return word
+    if best in REFUSALS | BOUNDS:
+        # "nost" may be "not" or "most", and "moat" is not "mat", so they stay as typed.
+        short = best in REFUSALS and len(best) < 4
+        return word if short or near_to(word, _RECOGNISED - {best}) else best
+    # "milkd" must not become "mild", nor "dalal" "daal".
+    return word if near_to(word, _GUARDED) else best
+
+
+def recognised(word):
+    """Whether this word, exactly as given, means something here."""
+    return len(word) < 2 or word in _RECOGNISED or word.isdecimal() or bool(label(word))
+
+
+def near_to(word, group):
+    """The words of a group one slip away, including two swapped letters."""
+    return [
+        w for w in group if w != word and abs(len(w) - len(word)) <= 2
+        and (_slip(word, w) or len(w) > 2 and sorted(w) == sorted(word) and w[0] == word[0])
+    ]
+
+
+def _likely(word):
     near = [w for w in _REPAIRABLE if w[0] == word[0] and abs(len(w) - len(word)) <= 2]
     swapped = [w for w in near if len(word) > 4 and sorted(w) == sorted(word)]
     if len(swapped) == 1:
@@ -185,6 +216,8 @@ class Message:
     indexes: int = 0
     count: int | None = None
     stray: bool = False  # A number too large for a count, with nothing to say what it is.
+    slips: tuple = ()  # Unknown words one slip away from a refusal, a bound or a diet.
+    diet_doubt: bool = False  # A diet was named, but not one clear diet that menus record.
     exact_count: bool = False  # "to three", "only one": a target, not a change.
     allergens: tuple = ()
     unwanted: frozenset = frozenset()  # Foods named only to say no to them.
@@ -233,6 +266,28 @@ def _numbers(words, text):
     if len(values) != 1 or not 1 <= found[0][0] <= 99:
         return None, False
     return found[0][0], any(exact for _, exact in found)
+
+
+_STRAY = re.compile(
+    r"(?<![\d.])(?:[3-9]\d|\d{3,})(?!\d|\s*\.\s*\d|"
+    r"\s*(?:units?|plates?|portions?|servings?|people|persons?|log)\b)"
+)
+_NEGATED_DIET = re.compile(
+    r"\b(?:no|not|dont|never|cannot)(?: (?:a|an|really|pure|strictly|eat|want|like))* "
+    r"(?:veg|vegetarian|eggetarian|jain)\b|\b(?:veg|vegetarian|jain) (?:nahi|nahin|mat)\b"
+)
+
+
+def _diet_doubt(text, words, unknown):
+    """Turned down, contradicted, misspelled or not on any menu: "pescatarian", "veg or nonveg"."""
+    text = re.sub(r"\bnon[ -]veg(?:etarian)?\b", "nonveg", text)
+    named = set(WORD.findall(text)) & DIETS
+    return bool(
+        _NEGATED_DIET.search(text) or "nonveg" in named and len(named) > 1
+        or re.search(r"\b(?:on|follow|following) (?:a |an |my )?(?:\w+ )?diet\b|\bplant[ -]based\b",
+                     text)
+        or any(w.endswith("tarian") or len(w) > 3 and near_to(w, DIETS) for w in unknown)
+    )
 
 
 def message(raw):
@@ -295,7 +350,9 @@ def message(raw):
         index=ordinals[0] if len(set(ordinals)) == 1 else ordinals[-1] if ordinals else None,
         indexes=len(set(ordinals)), count=count, exact_count=exact,
         unwanted=refused_food,
-        stray=bool(re.search(r"(?<![\d.])\d{3,}(?!\s*\.\s*\d)", uncounted)),
+        stray=bool(_STRAY.search(uncounted)),
+        slips=tuple(w for w in unknown if near_to(w, REFUSALS)),
+        diet_doubt=_diet_doubt(text, words, unknown),
         allergens=tuple(dict.fromkeys(found)), dish=" ".join(parts), unknown=tuple(unknown),
         question="?" in raw or starts in MEANINGS["question"] or bool(
             set(words) & {"kya", "kaun", "kaunsa", "kab", "kaise", "kahan"}

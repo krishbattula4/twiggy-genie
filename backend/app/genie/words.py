@@ -289,6 +289,21 @@ AVOIDANCE = _set(
     "mana trouble troubles problem problems issue issues sensitive sensitivity dikkat pareshani "
     "taklif takleef samasya banned hives rash away omit "
 )
+# Words that refuse, bound or restrict something. A misspelling near one of these is never turned
+# into an ordinary word, and nothing is turned into a refusal unless no other word is as close.
+REFUSALS = _set(
+    "no not never dont cannot without avoid except exclude minus skip nahi nahin mat bina free "
+    "allergic allergy allergies intolerant"
+)
+BOUNDS = _set(
+    "under below above over within upto max maximum minimum least most budget limit less more "
+    "than tak andar zyada kam"
+)
+# Said of the body, these mean that something does harm, whether or not the menus know its name.
+HARM = _set(
+    "allergic allergy allergies intolerant intolerance react reacts reaction ill sick hives rash "
+    "sensitive sensitivity trouble troubles dikkat pareshani taklif takleef samasya"
+)
 # Real words one letter away from one of ours. They are not slips, so they stay as typed.
 REAL_WORDS = _set(
     "past coast deer dear tear spell smell deal base bass lover thick lather chart sleep hat theme "

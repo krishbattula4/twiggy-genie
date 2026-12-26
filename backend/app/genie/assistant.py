@@ -34,6 +34,7 @@ from .language import (
 from .nothing import listed
 from .privacy import besides_order, private_besides_order, stays_here
 from .reader import (
+    DIETS,
     OPEN,
     WORD,
     Reading,
@@ -42,13 +43,25 @@ from .reader import (
     bare,
     message,
     read,
+    recognised,
     refused,
     requested,
     supposed,
+    tidy,
     topic,
 )
 from .reader import wish as preferences
-from .words import AVOIDANCE, FOOD, KNOWN, MODIFIERS
+from .words import (
+    AVOIDANCE,
+    FOOD,
+    GLUE,
+    HARM,
+    KNOWN,
+    MEANINGS,
+    MODIFIERS,
+    TRANSLATE,
+    YES,
+)
 
 PERIOD = {
     "breakfast": ("breakfast", "nashta"),
@@ -180,6 +193,18 @@ def either(m, food):
     return foods[:3] if joined and len(foods) > 1 else []
 
 
+_DECLINED = frozenset("no nope nah none nothing nahi nahin nai neither".split())
+# Unknown elsewhere, but beside an allergen they only browse: "something related to egg".
+_BROWSING = frozenset(
+    "related type types based nearby near variety varieties thinking bana bani jaye all "
+    "right".split()
+)
+# Known words that may set an allergen aside: "egg is off the table", "egg would finish me".
+_ASIDE = (
+    MEANINGS["leave"] | MEANINGS["remove"] | MEANINGS["done"] | {"off", "hold", "keep"}
+) - _BROWSING
+
+
 def _plan(operation, index=None, quantity=None, *, mild=False, words=""):
     return Plan(operation, index, quantity, {}, "", False, mild, words)
 
@@ -214,6 +239,10 @@ class Assistant(Controller):
             ) in {"address", "account"}:
                 return await self.do_talk(Reading("talk", True, about), m, None, None)
             raise Ask("privacy")
+        if not previous:
+            raw, m = await self.answered(raw, m)
+        if m is None:
+            return
         stopped = None
         try:
             if await self.prelude(raw, previous):
@@ -222,12 +251,16 @@ class Assistant(Controller):
             if ask.args[0] != "order":
                 raise
             stopped = ask  # "Cancel" or "track" without an order: maybe about the cart.
+        if m.diet_doubt:
+            return await self.doubt("diet", m)  # Before any of it is recorded as a limit.
         trial = deepcopy(self.memory)
         try:
             plan, problem = parse(self.strict(m), trial), None
         except Ask as ask:
             plan, problem = None, ask.args[0]
         trial["hindi"] = trial.get("hindi") or m.hindi
+        if self.memory.get("pending") == "budget" and not trial.get("need_budget"):
+            m.stray = False  # The number answered the question.
         # Limits, unclear allergies and unsupported diets always persist, whoever reads the rest.
         self.memory.clear()
         self.memory.update(trial)
@@ -249,14 +282,18 @@ class Assistant(Controller):
                 return await self.do_talk(Reading("talk", True, "cancel"), m, scene, None)
             if not scene.lines:
                 raise stopped
-        if self.unclear_allergen(m):
-            names = listed(m.allergens)
-            await self.emit("clarification_required", reason="allergen")
-            return await self.say(
-                f"Should I keep dishes that list {names} out? Say “no {names}”, or name only the "
-                "dish you want.",
-                f"Kya {names} wali dishes hata doon? “no {names}” likhein, ya sirf dish ka naam.",
-            )
+        editing = scene.lines and (
+            m.any("remove", "swap") or plan and plan.operation in {"remove", "swap", "set"}
+        )
+        if self.harmed(m) or not editing and self.unclear_allergen(m) and not (
+            await self.dish_named(m)
+        ):
+            return await self.doubt("allergen", m)
+        if self.still_open(m, plan):
+            return await self.doubt()
+        if plan and plan.operation == "search" and m.stray and not plan.merchant_lookup:
+            self.memory["need_budget"] = True  # "Rice, 90 is all I have"
+            raise Ask("budget")
         self.unwanted = m.unwanted
         if m.unwanted and not m.allergens and (
             m.dish or not scene.lines or m.any("suggest", "swap", "eat", "hunger")
@@ -773,27 +810,152 @@ class Assistant(Controller):
         self.show(chosen, units)
         await self.emit("recommendations", cards=self.memory["cards"])
         await self.explain(wish, period, missed, query)
+        if set(m.unknown) - set(query.split()):
+            await self.say(
+                "I skipped a word I don't know. If it was an allergy, a diet or a limit, please "
+                "say it another way.",
+                "Ek shabd samajh nahi aaya. Agar woh allergy, diet ya limit thi, to doosre "
+                "shabdon mein likhein.",
+            )
 
     def unclear_allergen(self, m):
-        """"Rice hold the egg": an allergen apart from the food, said in words nobody here knows.
+        """"Rice, hold the egg": an allergen named in a sentence that is not a plain request for it.
 
-        Searching would ignore what may be an allergy. One question costs much less.
+        Nobody can list every way to say it. Searching would ignore what may be an allergy, or
+        even show that food. One question costs much less.
         """
-        others = {w for w in m.dish.split() if w in FOOD and not label(w)}
         kept_out = set(self.memory.get("limits", {}).get("allergens", []))
-        if not others or avoiding(m) or set(m.allergens) <= kept_out:
+        if set(m.allergens) <= kept_out or avoiding(m):
             return False
-        if not m.unknown and m.said("and", "or", "aur", "ya", "with", "plus", "wala", "wali"):
-            return False  # "Rice with egg" asks for both.
-        # Side by side they are one dish name, and the search explains any conflict with it.
-        runs = "".join("x" if kind in {"dish", "other"} else " " for _, kind in m.kinds)
-        for run in re.finditer("x+", runs):
-            words = m.words[run.start():run.end()]
-            # "Rice, egg is off limits": a comma means they were not one name.
-            together = " ".join(words) in " ".join(m.text.split())
-            if together and any(map(label, words)) and others & set(words):
+        if set(m.slips) - _BROWSING:
+            return True  # "Nto egg"
+        others = {w for w in m.dish.split() if w in FOOD and not label(w)}
+        joined = m.said("and", "or", "aur", "ya", "with", "plus", "wala", "wali")
+        apart = bool(others) and (bool(m.unknown) or not joined)
+        for clause in re.split(r"[,.;:!?]+", m.text):
+            words = [TRANSLATE.get(w, w) for w in WORD.findall(clause)]
+            # Side by side they are one dish name, and the search explains any conflict with it.
+            run, name = [], False
+            for i, word in enumerate([*words, ""]):
+                if word in FOOD | MODIFIERS or label(word) or word and word in m.unknown:
+                    run.append(i)
+                    continue
+                part = {words[j] for j in run}
+                name = name or any(map(label, part)) and bool(others & part)
+                run = []
+            if name:
                 return False
-        return True
+        # "Egg is off limits", with or without another food. Judged as typed: spelling repair
+        # turned "swell up" into "sell".
+        return apart or any(
+            any(map(label, words)) and any(
+                w in _ASIDE or not recognised(w) and w not in _BROWSING for w in words
+            )
+            for words in map(WORD.findall, re.split(r"[,.;:!?]+", tidy(m.raw, mend=False)))
+        )
+
+    async def dish_named(self, m):
+        """Whether the menus have a dish called by an allergen and the unknown words beside it."""
+        beside = "|".join(map(re.escape, {*m.unknown, *filter(label, m.words)})) or "$^"
+        beside = f"(?:{beside})"
+        phrase = re.search(rf"\b{beside}(?: {beside})+\b", " ".join(m.text.split()))
+        if not phrase or m.slips or not any(map(label, phrase[0].split())):
+            return False
+        limits = dict(self.memory.get("limits", {}), limit=1, availability="all")
+        found = await self.search(**limits, query=phrase[0])
+        return bool(found and (found.matches or found.conflict_summary))
+
+    @staticmethod
+    def harmed(m):
+        """Something makes this customer ill, but it is not a word our menus record."""
+        return bool(
+            not m.allergens and m.unknown and set(m.words) & HARM and not EXCLUSION.search(m.text)
+        )
+
+    async def doubt(self, about=None, m=None):
+        """Ask one question about a possible restriction and remember that it is open.
+
+        Only labels and public food words are kept, never the customer's own words.
+        """
+        if about:
+            self.memory["doubt"] = {
+                "about": about, "names": list(m.allergens) if about == "allergen" else [],
+                "food": " ".join(w for w in m.dish.split() if w in FOOD and not label(w)),
+            }
+        self.memory.pop("pending", None)
+        doubt = self.memory["doubt"]
+        self.intent = "search"
+        await self.emit("clarification_required", reason=doubt["about"])
+        if doubt["about"] == "diet":
+            return await self.say(
+                "Which diet should I follow: veg, eggetarian, jain or non-veg? Menus record no "
+                "other diet.",
+                "Kaunsi diet rakhoon: veg, eggetarian, jain ya non-veg? Menu mein aur koi diet "
+                "record nahi hai.",
+            )
+        if doubt["names"]:
+            names = listed(doubt["names"])
+            return await self.say(
+                f"Should I leave out dishes that list {names}? Please reply yes or no.",
+                f"Kya {names} wali dishes hata doon? Haan ya nahi likhein.",
+            )
+        await self.say(
+            "Is there something you must avoid? Menus record only dairy, egg, gluten, peanut, "
+            "shellfish, soy and tree nuts. Name one of them, or reply “none”.",
+            "Kya kuch avoid karna hai? Menu mein sirf dairy, egg, gluten, peanut, shellfish, soy "
+            "aur tree nuts record hain. Inmein se naam likhein, ya “none”.",
+        )
+
+    async def answered(self, raw, m):
+        """The message to act on, once a reply settles an open question. None when that is all."""
+        bare_words = set(m.words) <= YES | GLUE | _DECLINED | MEANINGS["thanks"]
+        declined = bare_words and bool(set(m.words) & _DECLINED)
+        if self.memory.get("need_budget") and self.memory.get("pending") == "budget":
+            if declined or re.fullmatch(r"(?:no|any|koi) (?:price |upper )?(?:limit|budget)\W*",
+                                        raw.casefold()):
+                self.memory.update(need_budget=False)
+                self.memory.pop("pending", None)
+                await self.say("Okay, no price limit from this chat. What would you like?",
+                               "Theek hai, is chat mein koi price limit nahi. Kya chahiye?")
+                return raw, None
+        doubt = self.memory.get("doubt")
+        if not doubt:
+            return raw, m
+        food, names = doubt["food"], []
+        if doubt["about"] == "allergen":
+            if doubt["names"] and bare_words and set(m.words) & YES and not declined:
+                names = doubt["names"]
+            elif m.allergens and all(w in GLUE | YES or label(w) for w in m.words):
+                names = m.allergens  # "Egg and soy"
+            elif not declined:
+                return raw, m  # Read as usual. `still_open` asks again unless it is settled.
+            text = food + "".join(f" without {name.replace('_', ' ')}" for name in names)
+        elif set(m.words) & DIETS and not m.diet_doubt:
+            text = raw if set(m.dish.split()) & FOOD else f"{raw} {food}"
+        elif declined:
+            text = food
+        else:
+            return raw, m
+        del self.memory["doubt"]
+        self.provider = self.advisor = None  # These are not the customer's own words.
+        text = text.strip() or "suggest something"
+        return text, message(text)
+
+    def still_open(self, m, plan):
+        """Whether a possible restriction is unanswered. Only then is the question repeated."""
+        doubt = self.memory.get("doubt")
+        if not doubt:
+            return False
+        names = set(doubt["names"])
+        settled = doubt["about"] == "allergen" and (
+            names and (names <= set(self.memory.get("limits", {}).get("allergens", []))
+                       or names <= set(m.allergens))  # Excluded, or plainly asked for.
+            or not names and avoiding(m)
+        )
+        if settled:
+            del self.memory["doubt"]
+            return False
+        return not (plan and plan.operation in {"view", "remove"} or m.asking and topic(m))
 
     def wanted(self, match):
         """Not a food this message said no to. The search tool has no filter for that."""

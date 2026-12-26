@@ -405,8 +405,10 @@ def parse(raw, memory):
             memory["need_budget"] = False
             memory["limit"] = min(memory.get("limit", 10000000), value * 100 - int(strict))
         rest = rest.replace(cap[0], " ")
-    elif words & {"budget", "under", "below", "₹"} and "previous" not in words:
+    elif words & {"budget", "limit", "under", "below", "₹"} and "previous" not in words:
         memory["need_budget"] = True
+    if floor and int(floor[1]) * 100 > memory.get("limit", 10000000):
+        memory["need_budget"] = True  # "Under 200 but above 400" cannot both hold.
     new = Limits(
         diet=diet, allergens=blocked, max_total_paise=memory.get("limit"), max_eta_minutes=minutes
     )
@@ -447,6 +449,7 @@ def parse(raw, memory):
                 and 2 <= len(candidate) <= 60
                 and first_word not in MERCHANT_SKIP_FIRST
                 and not set(candidate.split()) & {"cart", "basket", "menu"}
+                and not label(candidate)  # "I swell up from peanuts"
             ):
                 merchant_name = candidate
                 norm_candidate = normalize(candidate)

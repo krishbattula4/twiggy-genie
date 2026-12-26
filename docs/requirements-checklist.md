@@ -33,11 +33,12 @@ The owner turned `GENIE_UNDERSTANDING` on in production and approved this local 
 | Check | Result |
 | --- | --- |
 | Hosted understanding, local mode | 23 checks passed: informal, Hindi and Hinglish requests, meals, cart changes, questions and refusals. The usage ledger did not change |
-| Backend tests, mocked provider | 765 passed in each of three modes |
-| Browser tests | 71 passed with both settings off, before the last wording fixes. On the final code the 32 chat, cart, group, tracking and checkout tests passed with better reading on. Three tests expected exactly one search and now accept several |
+| Backend tests, mocked provider | 811 passed with better reading on, and again with both settings on. 810 passed with both off, before one last change to the better reading |
+| Unclear limits | Allergies, diets and budgets that cannot be resolved lead to one question that stays open. 46 new tests cover this and the repair rule |
+| Browser tests | 71 passed with both settings off, before the last wording fixes. On the final code the 32 chat, cart, group, tracking and checkout tests passed with better reading on. Three tests expected exactly one search. They now accept one to three, and require that each is the expected tool, succeeded and is counted. A backend test checks that no search is repeated and that each carries every limit. 20 affected browser tests passed again after the last review |
 | Private sentences that would be sent | 20 to 0 of 227, and 44 to 2 of 83 sealed ones, 0 after reading those two |
 | Search service against a separate calculation | Every diet and allergen combination in six cities, no difference |
-| New wordings | First scores of four sealed sets: 261 of 372, 193 of 288, 186 of 252 and 92 of 144. 56 of these 1,056 replies broke a stated limit. After fixes none does. [Details](understanding.md#food-search-and-limits) |
+| New wordings | First scores of four sealed sets: 261 of 372, 193 of 288, 186 of 252 and 92 of 144. 56 of these 1,056 replies broke a stated limit. The same sentences pass after fixes, which is a regression check and not unseen accuracy. [Details](understanding.md#food-search-and-limits) |
 | Official intents, offline | 32 of 40 in both modes, 0 violations |
 | Everyday requests without a model | 106 of 115 sealed, 169 of 179 development, 0 violations |
 

@@ -87,3 +87,13 @@ export async function addFromCatalog(page: Page, dish: string) {
     .getByRole('button', { name: 'View menu' }).click()
   await button(page, `Add ${dish}`).click()
 }
+
+/** One reply may search a few times. Every call must be the expected tool, succeed and be counted. */
+export async function toolsRan(turn: Locator, tool: string, most = 3) {
+  const chips = turn.locator('.tool-chip')
+  await expect(chips.first()).toBeVisible()
+  const calls = await chips.allTextContents()
+  expect(calls.length).toBeLessThanOrEqual(most)
+  for (const call of calls) expect(call.trim()).toMatch(new RegExp(`^${tool} · ok · \\d+`))
+  return calls.length
+}

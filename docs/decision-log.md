@@ -201,4 +201,6 @@ provider traffic and deployment remain separate decisions.
 - Amounts and avoided foods are rewritten into one form before parsing, instead of adding sentence patterns to two parsers.
 - An allergen that is named but not understood gets a question. No list of phrasings is complete, and ignoring one can harm someone.
 - A price after "above" counts as a ceiling when the sentence talks about paying or refuses it. A wrong ceiling hides dishes, and a wrong minimum breaks a budget.
+- After four sealed sets each found new wordings, we stopped adding phrases. A restriction that is likely but unclear now leads to one question, which stays open until it is answered.
+- The menus decide whether an unfamiliar pair such as "egg" and an unknown word is a dish. Guessing from the words alone showed egg dishes to someone who had ruled egg out.
 - Search matches a restaurant name only when no dish has the words. Otherwise "biryani" showed other dishes of a restaurant with that name.

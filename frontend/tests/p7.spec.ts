@@ -2,6 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
+import { toolsRan } from './journey'
 
 const shotDir = path.resolve('..', '.cache', 'p7-screenshots')
 
@@ -59,8 +60,10 @@ test('P7 desktop: chat-first collapsed workspace, independent cart/trace panels,
   // Send a query: MCP trace stays collapsed, showing real execution summary pill
   await chat.getByLabel('Message Genie').fill('kuch veg suggest karo')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.getByText(/search_restaurants · ok/).first()).toBeVisible()
-  await expect(traceToggle).toContainText(/(\d)\/\1 ok · \d+ ms/)
+  await expect(chat.getByRole('button', { name: 'Choose option 1', exact: true })).toBeVisible()
+  await expect(chat.getByLabel('Message Genie')).toBeEnabled()
+  const calls = await toolsRan(chat.locator('.chat-turn').last(), 'search_restaurants')
+  await expect(traceToggle).toContainText(new RegExp(`${calls}/${calls} ok · \\d+ ms`))
   await expect(traceToggle).toHaveAttribute('aria-expanded', 'false')
 
   // Capture spacious chat with collapsed side panels & real execution summary pill
@@ -196,7 +199,9 @@ test('P7 mobile: single bottom nav, pinned composer, independent drawers and no 
 
   await chat.getByLabel('Message Genie').fill('kuch veg suggest karo')
   await page.getByRole('button', { name: 'Send', exact: true }).click()
-  await expect(chat.getByText(/search_restaurants · ok/).first()).toBeVisible()
+  await expect(chat.getByRole('button', { name: 'Choose option 1', exact: true })).toBeVisible()
+  await expect(chat.getByLabel('Message Genie')).toBeEnabled()
+  await toolsRan(chat.locator('.chat-turn').last(), 'search_restaurants')
   await page.getByRole('button', { name: 'Choose option 1', exact: true }).click()
   const cartToggle = page.getByRole('button', { name: 'Toggle cart' })
   const traceToggle = page.getByRole('button', { name: 'Toggle MCP trace inspector' })

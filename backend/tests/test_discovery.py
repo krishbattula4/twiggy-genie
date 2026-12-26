@@ -17,11 +17,11 @@ from app.commerce.contracts import Filters
 from app.db import build_engine
 from app.genie.language import parse
 from app.genie.phrases import plain
-from app.genie.reader import message
+from app.genie.reader import REFUSALS, message, repair
 from app.models import CITIES
 from evaluation.discovery.__main__ import run, sealed, turns
 from evaluation.discovery.offline import Shopper, Talk
-from evaluation.discovery.reference import ALLERGENS, DIETS, Catalog
+from evaluation.discovery.reference import ALLERGENS, DIETS, Catalog, suits
 from seed import seed
 from testing import disposable, migrate
 
@@ -290,3 +290,145 @@ def test_two_foods_are_two_searches(market, monkeypatch):
     out = Talk(Shopper(market[0], "Mumbai")).say("chicken or paneer under 500")
     names = " ".join(card["dish"]["name"] for card in out.cards)
     assert "Chicken" in names and "Paneer" in names
+
+
+def limits(talk):
+    return talk.memory.get("limits", {})
+
+
+@pytest.mark.parametrize(("text", "about"), [
+    ("suggest something, egg is off limits", "allergen"),
+    ("something for dinner, egg would finish me", "allergen"),
+    ("dinner please, i swell up from peanuts", "allergen"),  # Repair made "swell" into "sell".
+    ("sesame gives me hives, show rice", "allergen"),  # Not on any menu.
+    ("nto egg, rice", "allergen"),
+    ("pescatarian here, show noodles", "diet"), ("not vegetarian, rice", "diet"),
+    ("veg or non veg anything, rice", "diet"), ("jain and nonveg rice", "diet"),
+    ("i am on a diet, rice", "diet"),
+    ("rice, 90 is all i got", "budget"), ("rice, wallet says 300", "budget"),
+    ("rice with a limit", "budget"), ("rice not under 300", "budget"),
+    ("rice between 500 and 300", "budget"), ("rice under 200 but above 400", "budget"),
+])
+def test_a_possible_limit_nobody_can_resolve_is_asked_about_until_answered(
+    market, monkeypatch, text, about
+):
+    monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    talk = Talk(Shopper(market[0], "Mumbai"))
+    for said in (text, "show chicken"):  # Changing the subject does not settle it.
+        out = talk.say(said)
+        assert (out.ask, out.cards, out.error) == (about, [], None)
+    kept = talk.memory.get("doubt", {})  # Labels and food words only, never what was typed.
+    assert not {"sesame", "pescatarian", "swell"} & set(str(kept).split("'"))
+
+
+@pytest.mark.parametrize(("turns", "expected"), [
+    (("rice, egg is off limits", "yes"), {"allergens": ["egg"]}),
+    (("rice, egg is off limits", "haan"), {"allergens": ["egg"]}),
+    (("rice, egg is off limits", "no egg"), {"allergens": ["egg"]}),
+    (("rice, egg is off limits", "no"), {"allergens": []}),
+    (("sesame gives me hives, rice", "peanut"), {"allergens": ["peanut"]}),
+    (("sesame gives me hives, rice", "none"), {"allergens": []}),
+    (("pescatarian here, rice", "veg"), {"diet": "veg"}),
+    (("pescatarian here, rice", "non veg"), {"diet": "nonveg"}),
+    (("rice, 90 is all i got", "300"), {"max_total_paise": 30000}),
+])
+def test_one_answer_settles_it_and_the_search_goes_on(market, monkeypatch, turns, expected):
+    monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    talk = Talk(Shopper(market[0], "Mumbai"))
+    for said in turns:
+        out = talk.say(said)
+    assert (out.calls or "300" in turns) and not out.error and "doubt" not in talk.memory
+    assert expected.items() <= limits(talk).items()
+    avoided = set(limits(talk)["allergens"])
+    assert not any(avoided & set(card["dish"]["allergens"]) for card in out.cards)
+
+
+def test_an_answer_never_lifts_a_saved_limit(market, monkeypatch):
+    monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    talk = Talk(Shopper(market[0], "Mumbai", diet="veg", allergens=["egg"], budget=300))
+    rows = {dish["id"]: dish for dish in market[1].dishes}
+    for said in ("not vegetarian, rice", "non veg", "rice with a limit", "no limit", "rice"):
+        out = talk.say(said)
+        for card in out.cards:
+            dish = card["dish"]
+            assert suits("veg", rows[dish["id"]])
+            assert "egg" not in dish["allergens"] and dish["price"] <= 300
+
+
+@pytest.mark.parametrize("text", [
+    "egg", "show egg dishes please", "something related to egg", "something with egg under 300",
+])
+def test_plainly_asking_for_a_food_is_no_reason_to_ask_back(market, monkeypatch, text):
+    monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    out = Talk(Shopper(market[0], "Mumbai")).say(text)
+    assert out.ask is None and out.calls
+
+
+def test_the_menus_decide_whether_an_unfamiliar_pair_is_a_dish(market, monkeypatch):
+    monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    shown = Talk(Shopper(market[0], "Mumbai"))
+    named = next(d["name"] for d in market[1].dishes if "egg" in d["name"].casefold().split())
+    assert shown.say(f"egg {named.split()[-1]}").ask is None
+    out = Talk(Shopper(market[0], "Mumbai")).say("egg demolishes")
+    assert out.ask == "allergen" and not out.cards
+
+
+@pytest.mark.parametrize("text", ["semi vegetarian, rice", "zorbly rice"])
+def test_a_skipped_word_is_admitted(market, monkeypatch, text):
+    monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    out = Talk(Shopper(market[0], "Mumbai")).say(text)
+    assert out.cards and "skipped a word" in out.reply and "zorbly" not in out.reply
+
+
+def slips(word):
+    """Every single slip of the finger: a letter lost, added, changed or swapped."""
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    cut = [(word[:i], word[i:]) for i in range(len(word) + 1)]
+    return (
+        {a + b[1:] for a, b in cut if b} | {a + b[1] + b[0] + b[2:] for a, b in cut if len(b) > 1}
+        | {a + c + b[1:] for a, b in cut if b for c in letters}
+        | {a + c + b for a, b in cut for c in letters}
+    ) - {word}
+
+
+def test_repair_never_turns_a_misspelled_limit_into_another_word():
+    """It may recover the word or leave it unknown, which leads to a question."""
+    allergens = {"egg", "dairy", "milk", "gluten", "peanut", "peanuts", "soy", "shellfish"}
+    for word in REFUSALS | allergens | {"under", "below", "budget", "jain", "vegan", "halal"}:
+        for typed in slips(word):
+            fixed = repair(typed)
+            assert fixed in {typed, word} or word in REFUSALS and fixed in REFUSALS, (typed, fixed)
+
+
+@pytest.mark.parametrize("typed", ["vegeterian", "vegitarian", "vegetrian"])
+def test_a_misspelled_vegetarian_is_vegetarian(market, monkeypatch, typed):
+    monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    talk = Talk(Shopper(market[0], "Mumbai"))
+    talk.say(f"{typed} rice")
+    assert limits(talk)["diet"] == "veg"
+
+
+@pytest.mark.parametrize("typed", ["not", "most", "nost", "moat", "nto"])
+def test_repair_never_invents_or_reverses_a_refusal(typed):
+    assert repair(typed) == typed
+
+
+@pytest.mark.parametrize("text", [
+    "kuch veg suggest karo", "surprise me", "chicken or rice", "veg dinner under 300",
+])
+def test_a_suggestion_makes_few_searches_and_each_one_asks_something_new(
+    market, monkeypatch, text
+):
+    """The browser tests see only names and outcomes. What each search asked is checked here."""
+    monkeypatch.setenv("GENIE_UNDERSTANDING", "true")
+    talk = Talk(Shopper(market[0], "Mumbai", allergens=["egg"]))
+    out = talk.say(text)
+    asked = [tuple(sorted((k, str(v)) for k, v in args.items())) for _, args in out.calls]
+    assert out.cards and len(asked) == len(set(asked)) <= 3
+    assert {name for name, _ in out.calls} == {"search_restaurants"}
+    for _, args in out.calls:  # Every search carries the limits. None is dropped to find more.
+        assert args.items() >= limits(talk).items()
+    rows = {dish["id"]: dish for dish in market[1].dishes}
+    for card in out.cards:
+        dish = rows[card["dish"]["id"]]
+        assert suits(limits(talk)["diet"], dish) and "egg" not in dish["allergens"]

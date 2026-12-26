@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { button, register } from './journey'
+import { button, register, toolsRan } from './journey'
 
 /** What the customer can see: page overflow, the frame around the chat, and the reading position. */
 const view = (page: Page) => page.evaluate(() => {
@@ -24,6 +24,8 @@ async function say(page: Page, text: string) {
   await expect(page.locator('.bubble-user').last()).toHaveText(text)
   await expect(page.locator('.chat-turn').last().locator('.tool-chip').first()).toBeVisible()
   await expect(input).toBeEnabled()
+  const cart = text === 'show my cart'
+  await toolsRan(page.locator('.chat-turn').last(), cart ? 'view_cart' : 'search_restaurants', cart ? 1 : 3)
 }
 
 async function framed(page: Page) {
