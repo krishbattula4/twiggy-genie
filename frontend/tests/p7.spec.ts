@@ -129,7 +129,7 @@ test('P7 desktop: chat-first collapsed workspace, independent cart/trace panels,
   await expect(sheet.getByText('P7 Demo Pin')).toHaveCount(0)
   await sheet.getByRole('button', { name: 'Close delivery address' }).click()
   // There is always somewhere to deliver to.
-  await expect(places.locator('.place-pill')).toHaveText('Pune centre (sample)')
+  await expect(places.locator('.place-pill')).toHaveText('Simulated address · Pune')
   await page.getByRole('button', { name: 'Genie chat', exact: true }).click()
   await expect(page.getByRole('button', { name: 'Place simulated order · ₹100', exact: true })).toHaveCount(0)
   await cartToggle.click()

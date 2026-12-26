@@ -42,7 +42,7 @@ test('retained chat text, effective budget, location and catalog availability', 
   await expect(page.getByText('You asked Genie for under ₹250. Your profile budget is ₹500.')).toBeVisible()
   await expect(page.locator('.cart-line-top').first()).toHaveCSS('display', 'flex')
   const pill = page.locator('.cart-panel .place-pill')
-  await expect(pill).toHaveText('Pune centre (sample)')
+  await expect(pill).toHaveText('Simulated address · Pune')
   // A spot nobody delivers to is refused here, not at checkout, and nothing is saved.
   await pill.click()
   const sheet = page.getByRole('dialog', { name: 'Where should we deliver?' })
@@ -63,8 +63,8 @@ test('retained chat text, effective budget, location and catalog availability', 
   await expect(page.getByText('Review your order · ₹100', { exact: true })).toBeVisible()
   // Another address needs a fresh review.
   await pill.click()
-  await sheet.getByRole('button', { name: /^Pune centre/ }).click()
-  await expect(pill).toHaveText('Pune centre (sample)')
+  await sheet.getByRole('button', { name: /^Simulated address/ }).click()
+  await expect(pill).toHaveText('Simulated address · Pune')
   await expect(page.getByText('Review your order · ₹100', { exact: true })).toHaveCount(0)
   await expect(preview).toBeEnabled()
   await page.getByRole('button', { name: 'Catalog', exact: true }).click()

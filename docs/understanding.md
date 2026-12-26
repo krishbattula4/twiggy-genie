@@ -156,13 +156,15 @@ Run it from `backend` with `python -m evaluation.discovery`, or with `--sealed h
 - **Help:** delivery time, delivery area, cancelling, clearing the cart and changing the address get an answer instead of a food search.
 - **Refusals** say what was wrong: a rule that cannot be lifted, or a personal detail.
 
-**Effect on the live check.** These changes touch the reader, the assistant, the words that may be sent and the messages that reach the model. Drink, help and budget messages no longer do. The live check below tests commit `7ccf5cf`. Its result does not automatically apply to this version.
+**Effect on the live check.** These changes touch the reader, the assistant, the words that may be sent and the messages that reach the model. Drink, help and budget messages no longer do. The live check below therefore runs against this version, not the older `7ccf5cf`. For the twelve prompts nothing changed: local code gets the same 4 right, and the same words would be sent.
+
+**One sealed request changed.** "Mild Jain snacks under 250 within an hour" used to get desserts and a rice dish called snack ideas. The only Jain snack that cheap in that city lists peanut, which the test profile avoids. Genie now says that no such snack fits and asks for another dish. The set counts this as a miss, so the score is 105 instead of 106. We kept the honest answer.
 
 ## Live check
 
 [Twelve fixed prompts](../backend/evaluation/conversation/live_gate.json) decide whether `GENIE_RECOVERY` can be proposed for production. They were chosen because local code is unsure about them, so they are not a random sample. Two were reworded on 2026-12-26, before any live request, because the stricter privacy rule kept the first wording local. Their wanted results did not change.
 
-**Recovery stays off in production during the check.** The check starts the exact deployed commit as a private server on one computer, with recovery on in that process only. It uses the production database with the same restricted role, so the shared usage ledger, quota, consent and privacy rules all apply. Reply times from it include that computer's connection and are not hosted times.
+**Recovery stays off in production during the check.** The check starts the exact release candidate as a private server on one computer, with recovery on in that process only. It uses the production database with the same restricted role, so the shared usage ledger, quota, consent and privacy rules all apply. Reply times from it include that computer's connection and are not hosted times.
 
 | Rule | Value |
 | --- | --- |

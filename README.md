@@ -11,7 +11,7 @@ Twiggy Genie is a food ordering app with a chat assistant. Ask for food in Engli
 ## Evaluator quick start
 
 1. Open the [live app](https://twiggy-genie-seven.vercel.app/). The server sleeps when idle, so the first request can take about a minute.
-2. Choose **Create account**. Any invented address at `example.com` works, because no email is sent. The password needs at least 15 characters. Pick any city. You are signed in at once, with a sample delivery address in that city. For the demo below choose a vegetarian diet and a peanut allergy, and leave the budget empty.
+2. Choose **Create account**. Any invented address at `example.com` works, because no email is sent. The password needs at least 15 characters. Pick any city. You are signed in at once, with a simulated delivery address in that city. For the demo below choose a vegetarian diet and a peanut allergy, and leave the budget empty.
 3. Open **Genie chat**. To use the model, open the status button beside the Genie name (**Local · AI off**), read the notice and choose **Enable AI assistance**. Without it, Genie runs on local code.
 4. Send the [demo prompts](#demo-prompts) in order. The address button at the top changes where the simulated order goes.
 5. Choose **Steps** at the top of the chat to see each MCP call, its result and its time.

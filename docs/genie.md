@@ -2,7 +2,7 @@
 
 This guide describes the current app. The hosted app uses Cloudflare Workers AI for customers who allow it. A local copy keeps AI off. Text about Google Gemini is under [Earlier Gemini setup](#earlier-gemini-setup) and is historical. See [Architecture](../ARCHITECTURE.md) for the overview.
 
-A signed-in customer can search, select an option, change a quantity, substitute a dish and review a simulated purchase. Open the chat above the catalog. Start with “Suggest mild vegetarian food under ₹650”, select an option, then try “set quantity to three”. A new account starts with a sample address in its city. The address button at the top of the chat, catalog and cart changes it. Ask for a preview, inspect the lines and approve each displayed stage separately. Track or cancel the owned order using its receipt. Cancellation closes 15 seconds after placement. This short window is practical for the immediate UI action and difficult after reading a long receipt.
+A signed-in customer can search, select an option, change a quantity, substitute a dish and review a simulated purchase. Open the chat above the catalog. Start with “Suggest mild vegetarian food under ₹650”, select an option, then try “set quantity to three”. A new account starts with a simulated address in its city, labelled **Simulated address**. The address button at the top of the chat, catalog and cart changes it. Ask for a preview, inspect the lines and approve each displayed stage separately. Track or cancel the owned order using its receipt. Cancellation closes 15 seconds after placement. This short window is practical for the immediate UI action and difficult after reading a long receipt.
 
 ## Interpretation and execution
 
@@ -85,7 +85,7 @@ Limitations:
 
 ## P7 workspace and privacy
 
-The cart and the MCP steps open independently from their summary buttons; Catalog, Orders, Memory and Account have dedicated views. Cart previews lead to Review with Genie for explicit simulated checkout approval. **Where should we deliver?** opens from the address button in the chat, catalog, cart, group page and Account. It checks a spot before saving it and offers the sample address when location is blocked. Changing the address requires a fresh review.
+The cart and the MCP steps open independently from their summary buttons; Catalog, Orders, Memory and Account have dedicated views. Cart previews lead to Review with Genie for explicit simulated checkout approval. **Where should we deliver?** opens from the address button in the chat, catalog, cart, group page and Account. It checks a spot before saving it and offers the simulated address when location is blocked. Changing the address requires a fresh review.
 
 Memory is off by default. Enabling it computes suggestions from owned order history, revalidates current filters and keeps consent only for this signed-in component lifetime. Clear excludes older history; Disable removes suggestions. Nothing is stored in browser storage except theme. Refresh/sign-out resets memory consent. The same consent covers [past orders in chat](#order-status-and-past-orders-in-chat). Only the latest 20 orders and first 50 eligible menu items are considered; unavailable candidates stay blocked.
 

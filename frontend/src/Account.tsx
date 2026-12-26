@@ -42,7 +42,7 @@ function Preferences({ profile }: { profile?: Profile }) {
           <option disabled value="">Choose your city</option>
           {cities.map(city => <option key={city}>{city}</option>)}
         </select>
-        {!profile && <small className="field-hint">You’ll start with a sample delivery address in the middle of your city. Change it any time.</small>}
+        {!profile && <small className="field-hint">You’ll start with a simulated delivery address in the city centre, not your own. Change it any time.</small>}
       </label>
       <label>
         Diet

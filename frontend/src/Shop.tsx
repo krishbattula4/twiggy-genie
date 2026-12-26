@@ -813,7 +813,7 @@ export function Shop({
 
               <div className="cart-place">
                 {renderPlaceButton()}
-                {place?.source === 'user' && <span className="muted-copy">Estimated from the spot you saved</span>}
+                {place && <span className="muted-copy">{place.source === 'user' ? 'Estimated from the spot you saved' : 'Not your real address. Tap it to change.'}</span>}
               </div>
               {previewBlockers.length > 0 && <div className="inline-warn" id={inDrawer ? 'drawer-preview-blockers' : 'rail-preview-blockers'} role="status">
                 <strong>Before you can order</strong>

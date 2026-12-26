@@ -3,11 +3,12 @@ import { createPortal } from 'react-dom'
 import { Check, LocateFixed, MapPin, Trash2, X } from 'lucide-react'
 import { account, AccountError, type Address, type CustomerSession } from '../api'
 
-/** The sample address is the middle of the city's restaurants. The server owns that point. */
+/** The simulated address is the middle of the city's restaurants, never where the customer is.
+ * The word comes first, so a narrow button that cuts the label still shows it. */
 export const placeName = (place: { source?: string; address_text?: string | null; city?: string }) =>
-  place.address_text ?? `${place.city ?? 'City'} centre (sample)`
+  place.address_text ?? `Simulated address${place.city ? ` · ${place.city}` : ''}`
 
-/** Everyone gets a working address: the one they used last in this city, or the sample one. */
+/** Everyone gets a working address: the one they used last in this city, or the simulated one. */
 export async function ensurePlace(token: CustomerSession, city: string, known?: Address[]): Promise<Address[]> {
   const list = known ?? await account<Address[]>('/addresses', 'GET', token)
   const here = list.filter(place => place.city === city)
@@ -23,7 +24,7 @@ type Spot = { lat: number; lng: number; accuracy?: number }
 
 function failure(error: unknown, city: string) {
   if (error instanceof AccountError) {
-    if (error.code === 'outside_delivery_area') return `Restaurants in ${city} don’t deliver to that spot, so it wasn’t saved. Try another one, or use the sample address.`
+    if (error.code === 'outside_delivery_area') return `Restaurants in ${city} don’t deliver to that spot, so it wasn’t saved. Try another one, or use the simulated address.`
     if (error.status === 401) return 'Your session ended. Sign in again to change your address.'
     if (error.status === 429) return 'Too many changes at once. Wait a moment, then try again.'
   }
@@ -79,8 +80,8 @@ export function DeliverySheet({ token, city, places, onChanged, onClose }: {
       if (request.current !== generation) return
       if (!answer.deliverable) {
         setNote({ bad: true, text: answer.city
-          ? `That spot is in ${answer.city}, and your profile city is ${city}. Change your city in Account to order there, or use the sample address.`
-          : `Restaurants in ${city} don’t deliver to that spot. Use the sample address, or change your city in Account.` })
+          ? `That spot is in ${answer.city}, and your profile city is ${city}. Change your city in Account to order there, or use the simulated address.`
+          : `Restaurants in ${city} don’t deliver to that spot. Use the simulated address, or change your city in Account.` })
         return
       }
       setSpot(next)
@@ -90,7 +91,7 @@ export function DeliverySheet({ token, city, places, onChanged, onClose }: {
   }
 
   function locate() {
-    if (!navigator.geolocation) { setNote({ text: 'This browser can’t share a location. Use the sample address instead.', bad: true }); return }
+    if (!navigator.geolocation) { setNote({ text: 'This browser can’t share a location. Use the simulated address instead.', bad: true }); return }
     const generation = ++request.current
     setLocating(true); setSpot(undefined)
     setNote({ text: 'Your browser may ask for permission…' })
@@ -102,8 +103,8 @@ export function DeliverySheet({ token, city, places, onChanged, onClose }: {
       if (request.current !== generation) return
       setLocating(false)
       setNote({ bad: true, text: error?.code === 1
-        ? 'Location access is blocked. Allow it in your browser’s site settings and try again, or use the sample address.'
-        : 'We couldn’t find your location. Try again, or use the sample address.' })
+        ? 'Location access is blocked. Allow it in your browser’s site settings and try again, or use the simulated address.'
+        : 'We couldn’t find your location. Try again, or use the simulated address.' })
     }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 0 })
   }
 
@@ -155,7 +156,7 @@ export function DeliverySheet({ token, city, places, onChanged, onClose }: {
                 </button>
               </li>
             ))}
-            <li>{choice(Boolean(sample?.is_default), `${city} centre (sample)`, sample?.is_default ? 'Delivering here' : 'Always works. Good for trying things out.',
+            <li>{choice(Boolean(sample?.is_default), placeName({ city }), `${sample?.is_default ? 'Selected. ' : ''}A made-up spot in the city centre, not your real address.`,
               () => void change(() => account('/addresses/simulated', 'POST', token)))}</li>
           </ul>
 

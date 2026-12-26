@@ -44,7 +44,7 @@ export async function register(page: Page, budget: string): Promise<Login> {
   await page.getByLabel('Diet').selectOption('veg')
   await page.getByLabel('Default budget').fill(budget)
   await button(page, 'Create account').click()
-  // Creating an account signs the customer in, with a sample delivery address.
+  // Creating an account signs the customer in, with a simulated delivery address.
   await expect(page.getByLabel('Message Genie')).toBeEnabled()
   return login
 }

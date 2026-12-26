@@ -79,7 +79,7 @@ test('two customers go from invitation to delivered order', async ({ page, brows
     await expect(panel(guest).getByRole('button', { name: 'Review and check out' })).toHaveCount(0)
     // Only the host sees and chooses where the food goes.
     await expect(basket(guest).locator('.place-pill')).toHaveCount(0)
-    await expect(basket(page).locator('.place-pill')).toHaveText('Pune centre (sample)')
+    await expect(basket(page).locator('.place-pill')).toHaveText('Simulated address · Pune')
     await button(basket(page), 'Review and check out').click()
     await expect(basket(guest).getByText('The host is reviewing the order.', { exact: false })).toBeVisible()
     await expect(panel(guest).getByRole('button', { name: /Increase|Add / })).toHaveCount(0)
@@ -100,7 +100,7 @@ test('two customers go from invitation to delivered order', async ({ page, brows
       await expect(progress(who)).toContainText('Real-world estimate')
       await expect(progress(who)).toContainText('Simulated time left')
     }
-    await expect(panel(guest)).not.toContainText(/Pune centre|Open in Orders/)
+    await expect(panel(guest)).not.toContainText(/Simulated address|Open in Orders/)
     reach(placed, 32)
     for (const viewer of [page, guest]) {
       await expect(progress(viewer).locator('.scene-preparing')).toBeVisible({ timeout: 8000 })

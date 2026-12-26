@@ -38,8 +38,9 @@ The owner approved local work only. No model request, migration or production ch
 | Contrast, target size and sideways scrolling | 68 checks over six pages, five screen sizes and both themes, no fault. Planted faults were found |
 | Interrupted and invalid input | Dropped sign-up, chat reply and address check, double press, bad email and bad coordinates each gave a clear next step |
 | Official intents, offline | 32 of 40 with better reading on and off, 0 violations |
-| Everyday requests without a model | 105 of 115 sealed (106 before), 169 of 179 development, 0 violations |
+| Everyday requests without a model | 105 of 115 sealed (106 before), 169 of 179 development, 0 violations. [The one change](understanding.md#kinds-of-food-and-help-with-the-order) replaced unsuitable suggestions with an honest answer |
 | README demo prompts | The 19 messages ran in all six cities with a vegetarian profile and a peanut allergy |
+| Mixed versions during a release | The earlier page with the new server and the new page with the earlier server each completed sign-up, a chat order, tracking and a group. The new page cannot check a new address until the server is updated |
 | Speed, production builds with 250 ms added to each request | Sign-up to first chat 2.3 s to 1.4 s, sign-in 1.4 s to 0.9 s, chat reply unchanged at 0.9 s |
 
 ### P13-E.5 privacy, allergy and budget corrections, 2026-12-26 (local branch, not deployed)
