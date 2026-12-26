@@ -53,6 +53,9 @@ _PERSONAL = re.compile(
     r"|\b(?:take|taking|took|on)\b.*\b(?:every|daily)\b"
     r"|\b(?:on|keep|keeping|observ\w*) (?:a |my |the )?fast\b"
 )
+# The page's own Track and Cancel buttons send an order's number. The service still checks whose
+# order it is.
+_ORDER = re.compile(r"(?<![\w-])[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![\w-])")
 _DIET = re.compile(r"\b(halal|kosher|jain|vegan|veg|vegetarian|non-?veg|eggetarian)\b")
 MAX_SENT_WORDS = 16
 
@@ -66,6 +69,16 @@ def private(raw):
         return False
     # "How do I change my address?" names a subject without giving anything away.
     return bool(re.search(r"\d", text)) or not _ASKING.match(text.strip())
+
+
+def besides_order(raw):
+    """The message without a complete order number."""
+    return _ORDER.sub(" ", raw.casefold())
+
+
+def private_besides_order(raw):
+    """Used to answer and to show a message. Saving and sending refuse the number itself."""
+    return private(besides_order(raw))
 
 
 def personal(raw):

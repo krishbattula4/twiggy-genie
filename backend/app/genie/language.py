@@ -9,7 +9,7 @@ from ..allergens import normalize as allergen_key
 from ..commerce.cart import request_limits
 from ..commerce.contracts import Limits
 from ..models import CITIES
-from .privacy import personal, private
+from .privacy import personal, private_besides_order
 from .words import FOOD, HINDI, KNOWN, MODIFIERS, OFF_TOPIC, ROMAN, TOPICS
 
 YES = {"yes", "confirm", "yes confirm", "haan", "haan confirm karo", "हाँ", "हां", "हाँ पक्का"}
@@ -183,7 +183,7 @@ _ORDINARY = (KNOWN | HINDI | FOOD | MODIFIERS | OFF_TOPIC).union(
 
 def withheld(raw):
     """Why a message has no saved text. Contact details are hidden, the rest is only not saved."""
-    return "sensitive" if private(raw) else "unsaved"
+    return "sensitive" if private_besides_order(raw) else "unsaved"
 
 
 def history_text(raw):

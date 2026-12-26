@@ -22,7 +22,7 @@ from ..p9.time_aware import (
 from . import advisor, consent, orders, store
 from .controller import Controller, pick
 from .language import BLOCK, CUISINE_TERMS, EXCLUSION, Ask, OrderRequest, Plan, parse
-from .privacy import private
+from .privacy import besides_order, private_besides_order
 from .reader import OPEN, WORD, Reading, Scene, Wish, message, read, requested, topic
 from .reader import wish as preferences
 from .words import AVOIDANCE, FOOD, KNOWN, MODIFIERS
@@ -161,12 +161,14 @@ class Assistant(Controller):
     async def dispatch(self, previous):
         raw = self.turn.text.strip()
         m = message(raw)
-        if private(raw) or BLOCK.search(m.text):
+        hidden = private_besides_order(raw)
+        # The words as typed count too: a repaired spelling may never hide a blocked one.
+        if hidden or BLOCK.search(besides_order(m.text)) or BLOCK.search(besides_order(raw)):
             # An open review or question is dropped exactly as the baseline does.
             self.memory.pop("reorder", None)
             self.memory["hindi"] = m.hindi
             # "How do I change my address?" gives nothing away, so it deserves an answer.
-            if not private(raw) and len(BLOCK.findall(m.text)) == 1 and (
+            if not hidden and len(BLOCK.findall(m.text)) == 1 and (
                 about := topic(m)
             ) in {"address", "account"}:
                 return await self.do_talk(Reading("talk", True, about), m, None, None)
@@ -655,12 +657,11 @@ class Assistant(Controller):
                 -_score_match(x, period, parse_open_hours(x.restaurant.open_hours))[0], x.dish.id
             ),
         }
-        chosen, names = [], set()
-        ranked = sorted(found, key=keys[wish.order])
-        for match in ranked:  # Five different dishes, when there are five.
-            if match.dish.name not in names or query:
-                names.add(match.dish.name)
-                chosen.append(match)
+        chosen, repeats, names = [], [], set()
+        for match in sorted(found, key=keys[wish.order]):  # Different dishes come first.
+            (repeats if match.dish.name in names and not query else chosen).append(match)
+            names.add(match.dish.name)
+        chosen += repeats
         self.memory["cards"] = [x.model_dump(mode="json") for x in chosen[:5]]
         self.memory["cards_turn"] = str(self.turn.request_id)
         self.memory["units"] = units
