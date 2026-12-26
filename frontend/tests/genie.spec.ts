@@ -25,7 +25,7 @@ test('Genie uses MCP for a regular account and waits twice above ₹2,000', asyn
     await expect(input).toBeEnabled()
   }
   await send('kuch veg suggest karo')
-  await expect(chat.getByText(/search_restaurants · ok/)).toBeVisible()
+  await expect(chat.getByText(/search_restaurants · ok/).first()).toBeVisible()
   await click('Choose option 1')
   await expect(page.getByText('Total ₹100', { exact: true })).toBeVisible()
   await send('make it 21')

@@ -19,6 +19,8 @@ This is a summary. Raw records stay private.
 - **P13-C:** with the owner's approval Claude Code ran the production evaluation in two parts. The first part stopped when one reply did not arrive, and nothing was retried. It also found and fixed a double count of tool calls in its own runner before the live run. The [README](../README.md#evaluation) lists every failed and incomplete case.
 - **P13-D:** Claude Code audited the project against the scoring rubric without changing it. The owner then approved these document corrections and the new wording of four test phrases. While testing the demo prompts it found that a price typed in chat limits the whole cart, so the prompts were reordered and the rule was explained. No model request was made.
 
+- **P13-E:** the owner approved the plan and Claude Code built the [understanding layer](understanding.md), the shorter consent notice and clearer chat history on a local branch. It wrote and sealed a holdout set before building. Tests exposed faults in its own work, all fixed before review: a question that added a dish, a remark that changed a quantity, refused Track and Cancel buttons, a blocked word hidden by spelling repair, and live-check rules that a careless model could pass. No live model request, deployment or push was made.
+
 The owner checked the Cloudflare dashboard after the live runs. It matched our estimates.
 
 ## P12-G security review and source publication

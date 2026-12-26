@@ -14,11 +14,11 @@ Generate a random 48-byte signing key and configure its hex encoding in the priv
 
 ## P12-G customer session continuity
 
-A regular password login can request continuity for up to two hours. Regular access tokens still expire after at most 15 minutes. A separate opaque credential carries 384 bits of randomness. The renewal endpoint accepts it only under the Session scheme. Neither a bearer token nor an evaluation login can renew. A stolen, unused credential can win the first exchange. A customer who suspects compromise should sign in again and log out to revoke all sessions.
+A regular password login can request continuity for up to two hours. Regular access tokens still expire after at most 15 minutes. A separate credential holds a random login identifier followed by 256 random bits that change at every renewal. The renewal endpoint accepts it only under the Session scheme. Neither a bearer token nor an evaluation login can renew. A stolen, unused credential can win the first exchange. A customer who suspects compromise should sign in again and log out to revoke all sessions.
 
 PostgreSQL stores a SHA-256 digest, owner, authorization version and fixed expiry for each opted-in login. Renewal locks the owner, checks the account and conditionally replaces the digest in the same transaction. Only one concurrent request can consume a given value. A spent credential returns 401. The winner gets a replacement with the original deadline and an access token clipped to that deadline. Losing a successful response can require password login. Logout increments the account version and deletes the customer's grants. Later password logins remove expired grants for that customer.
 
-Each access token gets a fresh identifier. Cloudflare consent is bound to the previous token identifier and never transfers automatically. The session endpoint makes no provider calls.
+Each access token gets a fresh identifier and also names its login (`sid`), signed by the server. The name grants nothing by itself, and it is read from a renewal credential only after the whole credential matched its stored digest. Cloudflare consent is stored under the login, so renewal keeps it for at most one hour from acceptance. It never reaches another login, and withdrawal covers every token of the login. Evaluation tokens carry no `sid`. The session endpoint makes no provider calls.
 
 React keeps both credentials in private fields of a single in-memory login. Reads, server event streams and writes share a pending renewal when less than two minutes of access remain. There is no background keepalive. Reads and logout can retry once after a 401. The client never replays business writes automatically. A rejected grant clears the session and prompts for password login.
 

@@ -1,6 +1,6 @@
-# Genie integration contract for P6
+# How a host should use the MCP tools
 
-P5 provides the commerce protocol. P6 implements the host in backend/app/genie. See [implemented behavior and limitations](genie.md).
+This contract was written for P6, and Genie in `backend/app/genie` follows it today. Genie is one client of the same [eight tools](mcp-client-guide.md) that outside clients use. The model never connects to MCP: it only proposes a step, and the host validates it and makes the call. This is also true for the [understanding layer](understanding.md). See [implemented behavior and limitations](genie.md).
 
 ## Connect and discover
 

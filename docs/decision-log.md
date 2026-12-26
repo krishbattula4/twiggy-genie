@@ -181,3 +181,16 @@ provider traffic and deployment remain separate decisions.
 - `parallel_tool_calls: false` is sent because Cloudflare's published types for this model include it and the contract is one call. Enforcement is not documented, so the host still counts the calls.
 - `tool_choice` is not sent. Cloudflare's SDK notes describe `required` as advisory on reasoning models, and naming one tool would remove the model's choice.
 - `strict` is not sent. Cloudflare's types accept it, but its enforcement for this model is not documented.
+
+## P13-E understanding everyday requests, 2026-12-26
+
+- The first parser treated ordinary sentences as dish names. 58 of 115 sealed test requests ended in a failed search.
+- The new reader sits beside the old controller behind its own flag, instead of replacing it. Off runs the earlier code path, so a failed live check costs nothing.
+- The model is asked only when local code is unsure. Asking on every turn would use up 45 shared requests a day without improving clear requests.
+- Model answers are fixed values, never free text. A dish, price or limit from a model could not be trusted, so there is no field for one.
+- The model may propose a cart change, but the customer's words must ask for one. In testing "we are only one now" changed a quantity, so remarks now lead to a question.
+- Messages are judged as a whole for privacy. Harmless words can say something private together.
+- Order numbers looked private to the new filter, which blocked the Track and Cancel buttons while the layer was on. The existing tests were run with the layer on to find this. The number is still never saved or sent.
+- Spelling repair changed a blocked word into a harmless one. Blocked words are now checked as typed and as repaired.
+- The first live-check rules accepted any question. A fake model that always answered "add to cart" passed them, so each prompt now also needs the right choice.
+- The notice identifier stays `workers-ai-v1` because the database accepts no other. The order of deployment makes sure that the new text is live before the new version. A page left open from before could still show the old text.

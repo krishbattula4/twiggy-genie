@@ -12,7 +12,7 @@ Twiggy Genie is a food ordering app with a chat assistant. Ask for food in Engli
 
 1. Open the [live app](https://twiggy-genie-seven.vercel.app/). The server sleeps when idle, so the first request can take about a minute.
 2. Choose **Create account**. Any invented address at `example.com` works, because no email is sent. The password needs at least 15 characters. Pick any city. For the demo below choose a vegetarian diet and a peanut allergy, and leave the budget empty.
-3. Open **Genie chat**. To use the model, choose **Allow Cloudflare AI for this login**. Without it, Genie runs on local code.
+3. Open **Genie chat**. To use the model, choose **Enable AI assistance** above the chat. Without it, Genie runs on local code.
 4. Send the [demo prompts](#demo-prompts) in order. If Genie asks for a destination, choose **Use simulated … destination** in the cart.
 5. Open **Trace** to see each MCP call, its result and its time.
 
@@ -20,12 +20,12 @@ Use the exact address above. Similar Vercel addresses are not this app.
 
 ## Turn on AI assistance
 
-AI is on for the hosted app, but each customer must allow it. The header shows **AI-assisted** or **Local**.
+AI is available in the hosted app, but each customer must enable it. The header shows **AI ready**, **AI paused** or **Local**, and each reply says whether AI helped with it.
 
 - With permission, the server sends a few allowlisted ordering words and fixed labels to Cloudflare Workers AI (`@cf/openai/gpt-oss-20b`). Names, prices, budgets, allergies, addresses and the cart are not sent.
 - The model proposes one tool. Our code checks the proposal and decides everything else. See [How Genie decides](#how-genie-decides).
 - Each account gets two model requests a minute. Send prompts slowly to see the model take part each time.
-- Permission belongs to the current access token, which lasts up to 15 minutes. If the header returns to **Local**, allow it again.
+- Permission lasts for this sign-in, for up to one hour. **Turn off AI** ends it at once. It is off again at the next sign-in.
 - Messages with no allowlisted ordering word, plus approvals, order status and past orders, always use local code.
 - If the model is unavailable, over its limit or gives an invalid reply, Genie answers with local code and says so.
 
@@ -97,7 +97,7 @@ Discover search_restaurants, get_menu, add_to_cart, view_cart, preview_order, pl
 
 ## Evaluation
 
-All figures are our own measurements, not organizer scores. The three results measure different things. Do not add them together or read any of them as an AI accuracy score.
+All figures are our own measurements, not organizer scores. The three results measure different things. Do not add them together or read any of them as an AI accuracy score. They were measured on the version deployed on 2026-12-25 (`158c212`).
 
 | Result | Score | Uses a model |
 | --- | --- | --- |
@@ -106,6 +106,8 @@ All figures are our own measurements, not organizer scores. The three results me
 | Live model-assisted scenarios | **9 of 12 (75%)** | Yes |
 
 We observed zero constraint violations in all three.
+
+A newer layer for everyday requests, such as "I had a long day, surprise me", is built and is off by default. Without a model it raised a sealed set of 115 requests from 34 to 104 correct and kept the official result at 32 of 40. The same author wrote that set. No live model result exists for it yet. See [Understanding everyday requests](docs/understanding.md).
 
 ### How Genie decides
 

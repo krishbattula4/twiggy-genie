@@ -26,6 +26,23 @@ Open points:
 - Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
 - The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
 
+### P13-E understanding everyday requests, 2026-12-26 (local branch, not deployed)
+
+The owner approved building and local testing. Merging, deployment, the new setting and live requests each need separate approval.
+
+| Check | Result |
+| --- | --- |
+| Backend tests | 587 passed with the new layer off, as production runs it |
+| Existing chat tests with the layer on | 78 of 83 passed. Four drive the earlier model request directly and one expects its older wording for "something light" |
+| Browser tests | 69 passed with the layer off. The 31 chat, group, tracking, checkout and AI tests also passed with it on |
+| Official intents, offline | 32 of 40 with the layer off and on, same result for every ID |
+| Everyday requests without a model | 34 to 104 of 115 sealed requests, 40 to 172 of 179 development requests, 0 violations. [Method and limits](understanding.md#results-without-a-model) |
+| Consent | Survives renewal for one login, ends within an hour, at withdrawal and at sign-out. Replayed and altered credentials are refused |
+| Version change | A session opened on either version renewed on the other |
+| Live model | Not run. [Twelve prompts and pass rules](understanding.md#live-check) are fixed |
+
+The old consent card was 208 pixels high on a laptop (1366 × 768), 40% of the visible chat, and 332 on a phone (390 × 844), 63%. The new line is 53 and 110 pixels high, and 28 once AI is on.
+
 ### P13 production evaluation, 2026-12-25
 
 - Workers AI was first tried with single requests in pilot mode. A streamed reply was refused because its usage counts disagreed, so the adapter now asks for one complete reply.
