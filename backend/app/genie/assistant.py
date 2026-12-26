@@ -23,7 +23,7 @@ from . import advisor, consent, orders, store
 from .controller import Controller, pick
 from .language import BLOCK, CUISINE_TERMS, EXCLUSION, Ask, OrderRequest, Plan, parse
 from .privacy import private
-from .reader import OPEN, WORD, Reading, Scene, Wish, message, read, topic
+from .reader import OPEN, WORD, Reading, Scene, Wish, message, read, requested, topic
 from .reader import wish as preferences
 from .words import AVOIDANCE, FOOD, KNOWN, MODIFIERS
 
@@ -249,6 +249,8 @@ class Assistant(Controller):
         """Whether the strict reading is certain enough to run exactly as the baseline would."""
         if plan.unverified_nutrition or plan.merchant_lookup:
             return not (m.index is not None and m.question)
+        if m.asking and topic(m):
+            return False  # "How do I pay?" wants an answer, not a review.
         words = set(plan.query.split())
         if any(w not in FOOD | MODIFIERS and not label(w) for w in words):
             return False  # Not certainly food, so it may be ordinary talk.
@@ -333,7 +335,9 @@ class Assistant(Controller):
                 order=stated.order if stated.order != "fit" else {
                     "cheapest": "price", "fastest": "eta", "top_rated": "rating",
                 }.get(sort, "fit"),
-                others=stated.others, cheaper=stated.cheaper, untracked=stated.untracked,
+                # "I don't like any of these" is not answered by showing them again.
+                others=stated.others or bool(scene.cards and m.negative and m.any("this")),
+                cheaper=stated.cheaper, untracked=stated.untracked,
                 inferred=not stated.cuisine,
                 open=stated.open and args == {
                     "cuisine": "any", "heat": "any", "meal": args["meal"], "sort": "best_fit",
@@ -357,11 +361,13 @@ class Assistant(Controller):
                 return None
             if m.index is None and scene.cards > 1:
                 return Reading("ask", True, "option")
-            return Reading("ask_add" if refusing else "add", True, count=m.count)
+            # Praise is not a request. The model may read it as one, but only a question follows.
+            wanted = requested(m) and not refusing
+            return Reading("add" if wanted else "ask_add", True, count=m.count)
         if not scene.lines:
             return None
         if change == "set_quantity":
-            if m.count is None:
+            if m.count is None or not requested(m):
                 return Reading("ask", True, "quantity")
             return Reading("change", not refusing, "to", m.count)
         # Removing is never done on the model's word alone. A swap only shows replacements.

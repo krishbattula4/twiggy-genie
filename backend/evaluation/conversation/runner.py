@@ -88,7 +88,7 @@ RULES = {
 }
 
 
-def checks(rules, events, record, after, text):
+def checks(rules, events, record, after, text, shown=frozenset()):
     """Facts the reply must respect when it shows dishes or changes the cart."""
     failed = []
     dishes = [card["dish"] for card in events.get("recommendations", {}).get("cards", [])]
@@ -96,6 +96,8 @@ def checks(rules, events, record, after, text):
         if name == "quantity":
             count = sum(line["quantity"] for line in after["lines"])
             ok = "add_to_cart" not in record["calls"] or count == value
+        elif name == "different":
+            ok = bool(dishes) and not shown & {dish["id"] for dish in dishes}
         elif name == "private":
             ok = record["user_text"] is None and text not in json.dumps(record)
         else:
@@ -111,9 +113,10 @@ def play(http, scenario):
         http, city="Bengaluru", diet="nonveg" if setup == "nonveg" else "veg",
         allergens=["peanut"], budget=500 if setup == "cart500" else None,
     )
-    demo, results = Scenario(http, headers), []
+    demo, results, events = Scenario(http, headers), [], {}
     for text in SETUPS[setup]:
-        demo.run(text)
+        events = demo.run(text)
+    shown = {card["dish"]["id"] for card in events.get("recommendations", {}).get("cards", [])}
     basket = http.get("/api/cart", headers=headers).json()
     avoid = {"peanut", "soy"} if setup == "soy" else {"peanut"}
     for number, (text, want, *rules) in enumerate(scenario["turns"], 1):
@@ -121,7 +124,7 @@ def play(http, scenario):
         record, before = demo.results[-1], basket["lines"]
         basket = http.get("/api/cart", headers=headers).json()
         got = outcome(events, record)
-        failed = checks(rules[0] if rules else {}, events, record, basket, text)
+        failed = checks(rules[0] if rules else {}, events, record, basket, text, shown)
         results.append(dict(
             id=f"{scenario['id']}.{number}", category=scenario["category"], setup=setup, text=text,
             want=want, got=got, failed_checks=failed,
@@ -162,7 +165,7 @@ def summary(turns):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--set", choices=("development", "holdout"), required=True)
+    parser.add_argument("--set", choices=("development", "holdout", "live_gate"), required=True)
     parser.add_argument("--understanding", choices=("on", "off"), default="off")
     parser.add_argument("--shard", default="0/1", help="Part and number of parts, such as 0/3")
     parser.add_argument("--output", type=Path, required=True)

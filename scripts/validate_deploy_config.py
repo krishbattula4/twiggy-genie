@@ -153,6 +153,8 @@ def _check_env_template(errors: list[str]) -> None:
             errors.append(f".env.deploy.example:{lineno}: {key} must be blank in template")
         if key == "AI_ENABLED" and val.lower() != "false":
             errors.append(f".env.deploy.example:{lineno}: AI_ENABLED must default to false")
+        if key == "GENIE_UNDERSTANDING" and val.lower() != "false":
+            errors.append(f".env.deploy.example:{lineno}: GENIE_UNDERSTANDING must default to false")
         if key == "CF_FREE_ACCOUNT_REVIEWED" and val.lower() != "false":
             errors.append(f".env.deploy.example:{lineno}: account review must default to false")
 

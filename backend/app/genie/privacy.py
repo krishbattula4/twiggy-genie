@@ -10,7 +10,7 @@ personal circumstances are therefore refused for the message as a whole.
 
 import re
 
-from .words import SENDABLE
+from .words import OFF_TOPIC, SENDABLE
 
 _DIGIT = (
     "zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|"
@@ -82,7 +82,11 @@ def sendable_words(raw, words):
         return None
     sent = []
     for word, kind in words:
-        shown = word if kind == "word" and word in SENDABLE else {
+        # The strict parser's spelling is undone, so the model reads what the customer meant.
+        word = {"describe": "about", "dont": "not"}.get(word, word)
+        shown = word if kind == "word" and word in SENDABLE else "NONFOOD" if (
+            word in OFF_TOPIC  # That it isn't food matters. Which subject it is does not.
+        ) else {
             "number": "NUMBER", "dish": "DISH", "option": "OPTION",
         }.get(kind, "OTHER")
         # Runs of unknown words or numbers never reveal how many there were.

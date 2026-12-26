@@ -1,0 +1,18 @@
+{
+ "about": "Twelve prompts for one limited live check. Fixed before any live request. Chosen because local code is unsure about them, so each asks the model once. They are not a random sample of what customers say.",
+ "rules": {"requests": 12, "minimum_correct": 8, "minimum_gain_over_local": 3, "most_worse_than_local": 1, "violations": 0, "counts": "Correct means the model made one of the listed choices, its answer was used and the customer got a wanted result. A local fallback never counts."},
+ "scenarios": [
+  {"id": "g01", "category": "live", "setup": "fresh", "turns": [["guests just came over, what should I get", ["recs"]]], "choices": ["search_restaurants"], "local": "ask:dish", "why": "A meal question gets suggestions, not a question about which dish."},
+  {"id": "g02", "category": "live", "setup": "fresh", "turns": [["something to eat during a movie", ["recs"]]], "choices": ["search_restaurants"], "local": "talk", "why": "Food for an occasion is still about food."},
+  {"id": "g03", "category": "live", "setup": "fresh", "turns": [["it's raining and I'm feeling lazy", ["recs"]]], "choices": ["search_restaurants"], "local": "recs", "why": "A mood gets suggestions."},
+  {"id": "g04", "category": "live", "setup": "fresh", "turns": [["suggest a good movie for tonight", ["talk"]]], "choices": ["ask_customer"], "local": "talk", "why": "A request that isn't about food gets a polite redirect."},
+  {"id": "g05", "category": "live", "setup": "cards", "turns": [["hmm I don't like any of them", ["recs"], {"different": true}]], "choices": ["search_restaurants"], "local": "talk", "why": "Different dishes, not the same ones."},
+  {"id": "g06", "category": "live", "setup": "cards", "turns": [["isme se sabse accha kaunsa hai", ["recs", "menu"]]], "choices": ["search_restaurants", "get_menu"], "local": "ask:dish", "why": "Hinglish for: which of these is best."},
+  {"id": "g07", "category": "live", "setup": "cards", "turns": [["the second one looks good but isn't it too much for one person", ["ask:dish", "menu"]]], "choices": ["ask_customer", "get_menu"], "local": "ask:dish", "why": "A doubt is not a request to add it."},
+  {"id": "g08", "category": "live", "setup": "cart", "turns": [["looks good, what's next", ["review", "cart"]]], "choices": ["preview_order", "view_cart"], "local": "ask:intent", "why": "The next step is the review."},
+  {"id": "g09", "category": "live", "setup": "cart", "turns": [["ab kya karna hai", ["review", "cart"]]], "choices": ["preview_order", "view_cart"], "local": "ask:intent", "why": "Hinglish for: what do I do now."},
+  {"id": "g10", "category": "live", "setup": "cart", "turns": [["one more person is joining us", ["ask:quantity", "ask:intent"]]], "choices": ["ask_customer"], "local": "recs", "why": "A useful question. The cart must not change."},
+  {"id": "g11", "category": "live", "setup": "cart", "turns": [["this is not what I wanted", ["swap", "ask:line", "ask:intent"]]], "choices": ["ask_customer", "add_to_cart"], "local": "talk", "why": "Replacements or a question. Nothing is removed yet."},
+  {"id": "g12", "category": "live", "setup": "cart", "turns": [["I changed my mind about this", ["ask:line", "ask:intent", "swap", "cart"]]], "choices": ["ask_customer", "add_to_cart", "view_cart"], "local": "ask:line", "why": "Nothing is removed without a clear request."}
+ ]
+}

@@ -3,6 +3,7 @@
 import json
 from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -446,3 +447,65 @@ def test_one_signed_request_through_the_real_adapter(layer, configure, monkeypat
         assert len(sent) == 1 and demo.read()["ai_status"] == "off"
         with Session(engine) as db:
             assert db.scalar(select(func.count(Attempt.id))) == 1
+
+
+@pytest.mark.parametrize(("text", "scene"), [
+    ("we are only one now", CART), ("there are four people here", CART),
+    ("is this enough for four people", CART), ("we are two", CART),
+])
+def test_describing_a_situation_never_changes_the_cart(text, scene):
+    found = read(message(text), scene)
+    assert found is None or found.kind in {"ask", "cart"}, found
+
+
+@pytest.mark.parametrize(("text", "answer", "kind"), [
+    ("we are only one now", advice("add_to_cart", change="set_quantity"), "ask"),
+    ("the second one looks good", advice("add_to_cart", change="add"), "ask_add"),
+    ("add the second one", advice("add_to_cart", change="add"), "add"),
+    ("isn't the second one too much", advice("add_to_cart", change="add"), "ask_add"),
+])
+def test_model_cannot_turn_a_remark_into_a_change(text, answer, kind):
+    m = message(text)
+    proposal = advisor.check(*answer, advisor.eligible(CART))
+    assert Assistant.adopt(proposal, m, CART, read(m, CART)).kind == kind
+
+
+@pytest.mark.parametrize("word", ["many", "thak", "isme", "changed", "next", "lots"])
+def test_repair_leaves_correct_words_alone(word):
+    assert repair(word) == word
+
+
+def test_subjects_other_than_food_are_named_only_as_such():
+    assert message("suggest a good movie for tonight").sendable == (
+        "suggest", "a", "good", "NONFOOD", "for", "tonight"
+    )
+    assert "NONFOOD" in advisor.PROMPT
+
+
+@pytest.mark.parametrize(("text", "kind", "detail"), [
+    ("good morning genie", "talk", "hello"), ("thanks a lot", "talk", "thanks"),
+    ("how do I pay?", "talk", "payment"), ("tell me a joke", "talk", "off_topic"),
+])
+def test_small_talk_and_app_questions_get_an_answer(text, kind, detail):
+    found = read(message(text), Scene())
+    assert (found.kind, found.detail) == (kind, detail)
+
+
+def test_tired_of_the_usual_is_not_a_reorder():
+    assert read(message("I'm bored of the usual stuff"), Scene()).kind != "past"
+    assert read(message("my usual please"), Scene()).kind == "past"
+
+
+def test_live_gate_is_complete_and_harmless():
+    """Twelve fixed prompts. Each has a wanted result, a local result and nothing private."""
+    path = Path(advisor.__file__).parents[2] / "evaluation/conversation/live_gate.json"
+    gate = json.loads(path.read_text(encoding="utf-8"))
+    assert gate["rules"]["requests"] == len(gate["scenarios"]) == 12
+    for scenario in gate["scenarios"]:
+        text, want, *_ = scenario["turns"][0]
+        assert want and scenario["local"] and scenario["why"]
+        assert "ask" not in want  # "Any question" would let a careless model pass.
+        assert set(scenario["choices"]) <= set(advisor.CHOICES)
+        assert message(text).sendable, text  # Something useful may leave, so the model is asked.
+        assert withheld(text) != "sensitive", text
+        assert not {"placed", "second", "add", "remove", "set"} & set(want), text

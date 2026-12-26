@@ -43,10 +43,22 @@ _RECOGNISED = (
     | {"middle", "number", "option", "hundred", "sau", "limit", "message", "track", "status",
        "usual", "regular", "place", "review", "preview", "nutrition", "healthy", "healthiest"}
 )
-# Spelling repair may never produce an allergen, a diet or a way to approve something.
+# Spelling repair may never produce an allergen, a diet or a way to approve something. Filler words
+# are no target either: they add nothing, and a correct word would be changed for no gain.
 _REPAIRABLE = sorted(
-    w for w in KNOWN | FOOD | set(INDEX) | {"suggest", "restaurant", "options"}
+    w for w in KNOWN - GLUE - MEANINGS["thanks"] | FOOD | set(INDEX)
+    | {"suggest", "restaurant", "options"}
     if len(w) > 2 and w not in YES and not label(w)
+)
+# A customer's own words that ask for a cart change. Describing a situation is not one of them.
+_REQUESTS = (
+    MEANINGS["pick"] | MEANINGS["swap"] | MEANINGS["remove"] | MEANINGS["more"]
+    | MEANINGS["less"] | MEANINGS["double"] | MEANINGS["half"] | MEANINGS["suggest"]
+    | {"make", "go", "order", "bring", "send", "need", "do", "karo", "kar", "kardo", "bhejo",
+       "please", "pls", "plz", "increase", "bump", "raise", "update", "set"}
+)
+_PEOPLE = frozenset(
+    "we us hum they there people person persons log guests friends family everyone".split()
 )
 _STRICT = re.compile(r"\b(allerg\w*|intoleran\w*|without|avoid\w*|exclud\w*|free|bina)\b")
 _VERBS = frozenset(
@@ -80,6 +92,7 @@ def tidy(raw):
     text = re.sub(r"\bcan'?t\b|\bcan ?not\b", "cannot", text)
     text = re.sub(r"\bwon'?t\b", "not", text)
     text = re.sub(r"\bsecond thoughts?\b", "mind", text)
+    text = re.sub(r"\b(?:good|shubh) (?:morning|afternoon|evening|day)\b", "hello", text)
     text = re.sub(r"\b(?:do|does|did|is|are|was|has|have|would|should|could)n'?t\b", "dont", text)
     text = re.sub(r"\b(\w+)'(?:s|m|d|ll|ve|re)\b", r"\1", text)
     text = re.sub(r"\bhalf an? hour\b|\baadh[ae] ghant[ae]\b", "30 minutes", text)
@@ -317,6 +330,8 @@ def topic(m):
     for name, group in TOPICS.items():
         if words & group and not words & FOOD:
             return name
+    if m.said("pay", "paying") and m.said("how", "kaise"):
+        return "payment"
     if m.said("cancel") and not m.any("cart", "remove") and m.said("how", "can", "kaise"):
         return "cancel"
     known = MEANINGS["question"] | GLUE | {"you", "help", "work", "works", "app", "this", "use"}
@@ -346,7 +361,8 @@ def read(m, scene):
     if name := topic(m):
         return Reading("talk", True, name)
     if set(m.words) & OFF_TOPIC and not set(m.words) & FOOD:
-        return Reading("talk", True, "off_topic")
+        # "Something for the movie" may be about food. "Tell me the score" is not.
+        return Reading("talk", not m.any("hunger", "eat", "suggest"), "off_topic")
     if m.any("weather") and m.asking and not m.any("eat", "hunger", "suggest", "pick"):
         return Reading("talk", True, "off_topic")
     if re.search(r"\d+\s*(?:times|plus|minus|divided|x|\*|\+|/)\s*\d+", m.text):
@@ -370,7 +386,8 @@ def read(m, scene):
             return Reading("status", True)
         if scene.lines:
             return Reading("cart", True, "arrival")
-    if m.said("usual", "regular") and plain or (
+    fed_up = m.negative or m.any("swap") or m.said("bored", "bore", "tired", "enough", "besides")
+    if m.said("usual", "regular") and plain and not fed_up or (
         m.said("last", "before", "previous") and m.said("time", "had", "ordered", "same", "before")
         and plain and m.index is None
     ):
@@ -405,7 +422,7 @@ def read(m, scene):
     elif scene.lines and m.any("cart", "total") and m.any("question", "suggest"):
         return Reading("cart", False, "total")
     if plain and scene.lines and not m.negative and (
-        m.any("done", "place") and not asks_food_only(m)
+        settling(m) and not asks_food_only(m)
         or m.any("praise") and m.said("go", "ahead")
     ):
         return Reading("review", True)
@@ -460,6 +477,18 @@ def complaint(found):
     ))
 
 
+def requested(m):
+    """Whether the customer asked for something. "We are only one now" merely says something."""
+    return bool(set(m.words) & _REQUESTS)
+
+
+def settling(m):
+    """Ready to check out. "Is this enough?" is a question, not a decision."""
+    return m.any("done", "place") and not (m.asking and not m.said(
+        "checkout", "pay", "place", "proceed", "order", "complete", "finalise", "finalize",
+    ))
+
+
 def read_change(m, scene, plain):
     """Cart changes. Only counts and references written by the customer are used."""
     if not scene.lines or m.asking or m.dish and not m.unknown and not m.any("remove", "swap"):
@@ -485,6 +514,8 @@ def read_change(m, scene, plain):
     clear = plain or m.exact_count and m.any("this") and len(m.unknown) == 1
     if not clear or m.index is not None or m.any("cheap", "costly", "fast"):
         return None
+    if number and set(m.words) & _PEOPLE and not requested(m):
+        return Reading("ask", False, "quantity")
     if number:
         detail = "double" if m.any("double") else "half" if m.any("half") else "to"
         if detail == "to" and not m.exact_count:

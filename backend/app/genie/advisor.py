@@ -39,7 +39,8 @@ ABOUT = {
 }
 PROMPT = """You choose the next step for a food-ordering assistant in India.
 You get the customer's words in order, in English, Hindi or Hinglish. Hidden words appear as
-markers: DISH, NUMBER, OPTION (a shown option was named) and OTHER (any other word).
+markers: DISH, NUMBER, OPTION (a shown option was named), NONFOOD (a subject that is not food) and
+OTHER (any other word).
 Call exactly one tool and write no text. Decide what the customer wants, not what single words
 match. A mood, craving, weather or tiredness is a request for suggestions: search with fitting
 values. Choose a cart change only if the customer asks for one. A refusal, a doubt or a

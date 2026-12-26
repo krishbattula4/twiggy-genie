@@ -111,7 +111,7 @@ GLUE = _set(
     "feel feeling looking look genie bahut bohot zyada jyada yaar bhai sir let lets go going thing "
     "things stuff one ones make made makes said milega milegi loon lo sabse hua gaya hogaya meant "
     "actually maybe sure able could people everyone having had remind been off hm hmm umm uh ugh "
-    "oh ah haha"
+    "oh ah haha many isme usme thak thaka thaki next wanted still changed during ab lot lots"
 )
 YES = _set("yes yeah yep yup sure haan ha haanji ji confirm confirmed approve approved")
 KNOWN = frozenset().union(*MEANINGS.values()) | GLUE | YES
