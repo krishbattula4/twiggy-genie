@@ -1,6 +1,5 @@
-import { StrictMode, useEffect, useState, useSyncExternalStore } from 'react'
+import { type MouseEvent, type ReactNode, StrictMode, useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { BrowserRouter, Link, Route, Routes } from 'react-router'
 import { ShieldCheck, Sparkles, Truck, Workflow } from 'lucide-react'
 import { awake, checkHealth, serverWaking } from './api'
 import { Account, type Session } from './Account'
@@ -194,13 +193,32 @@ function Home() {
   )
 }
 
+const moved = 'twiggy:moved'
+function watchPath(changed: () => void) {
+  window.addEventListener('popstate', changed)
+  window.addEventListener(moved, changed)
+  return () => { window.removeEventListener('popstate', changed); window.removeEventListener(moved, changed) }
+}
+
+/** Goes home without loading the page again, which would sign the customer out. */
+function HomeLink({ className, children }: { className: string; children: ReactNode }) {
+  function go(event: MouseEvent) {
+    if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    event.preventDefault()
+    window.history.pushState(null, '', '/')
+    window.dispatchEvent(new Event(moved))
+  }
+  return <a href="/" className={className} onClick={go}>{children}</a>
+}
+
 function App() {
+  const path = useSyncExternalStore(watchPath, () => window.location.pathname)
   return (
     <div className="app-shell">
       <a className="skip" href="#main">Skip to content</a>
       <WakeNotice />
       <header className="site-header">
-        <Link to="/" className="brand-link">
+        <HomeLink className="brand-link">
           <span className="brand-mark" aria-hidden="true">
             <GenieMascot size={28} />
           </span>
@@ -210,25 +228,19 @@ function App() {
             </span>
             <span className="brand-tagline">You crave. Genie takes care.</span>
           </span>
-        </Link>
+        </HomeLink>
         <div className="header-right">
           <span className="header-sim-pill">Simulation</span>
           <Theme />
         </div>
       </header>
       <main tabIndex={-1} id="main">
-        <Routes>
-          <Route path="/" element={<Home />} />
-          <Route
-            path="*"
-            element={
-              <section className="panel welcome-fallback">
-                <h1>Page unavailable</h1>
-                <Link to="/" className="btn-primary">Home</Link>
-              </section>
-            }
-          />
-        </Routes>
+        {path === '/' ? <Home /> : (
+          <section className="panel welcome-fallback">
+            <h1>Page unavailable</h1>
+            <HomeLink className="btn-primary">Home</HomeLink>
+          </section>
+        )}
       </main>
       <footer className="site-footer">
         <Health />
@@ -239,5 +251,5 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(
-  <StrictMode><BrowserRouter><App /></BrowserRouter></StrictMode>,
+  <StrictMode><App /></StrictMode>,
 )

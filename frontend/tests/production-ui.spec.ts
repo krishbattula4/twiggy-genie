@@ -397,3 +397,17 @@ test('a photo keeps its space while it loads and survives one lost request', asy
   expect(await page.evaluate(() => (window as unknown as { shift: number }).shift)).toBe(0)
   expect(asked).toBeGreaterThanOrEqual(2)
 })
+
+test('an unknown address leads home, and the home link keeps the customer signed in', async ({ page }) => {
+  await mockApi(page, { login: [200], profiles: [200], catalog: matches })
+  await page.goto('/no-such-page')
+  await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible()
+  await page.getByRole('link', { name: 'Home', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Meet Genie' })).toBeVisible()
+  await page.goBack()
+  await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible()
+  await signIn(page)
+  await expectSignedIn(page)
+  await page.locator('.brand-link').click()
+  await expectSignedIn(page)
+})
