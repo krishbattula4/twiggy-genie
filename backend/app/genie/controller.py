@@ -142,40 +142,50 @@ class Controller:
 
     async def dispatch(self, previous):
         raw = self.turn.text.strip()
+        if not await self.prelude(raw, previous):
+            await self.carry_out(parse(raw, self.memory))
+
+    async def prelude(self, raw, previous):
+        """Approvals and order questions, always decided here first. True when answered."""
         if not previous and self.memory.get("reorder") and await orders.handle(self, raw):
-            return
+            return True
         if affirmative(raw):
             self.intent = "approval"
-            return await consent.approve(self, previous)
+            await consent.approve(self, previous)
+            return True
         if previous:
             self.state("CANCELLED")
             if raw.lower() in {"no", "nahi", "cancel", "नहीं"}:
-                return await self.say("Review dismissed. No order submitted.")
+                await self.say("Review dismissed. No order submitted.")
+                return True
         match = re.fullmatch(
             r"(track|cancel|status of|where is|order status)(?: my)?"
             r"(?: order)?(?: ([a-f0-9-]{36}))?[?!.]?",
             raw.lower(),
         )
         if match and match[1] != "cancel" and match[2]:
-            return await orders.status(self, str(UUID(match[2])))
+            await orders.status(self, str(UUID(match[2])))
+            return True
         if match and match[1] == "cancel":
             order = match[2] or self.memory.get("order")
             self.intent = "cancel"
             if not order or not (match[2] or "order" in raw.lower()):
                 raise Ask("order")
             if not match[2] and sum(ref.state == "active" for ref in await self.orders()) > 1:
-                return await self.say(
+                await self.say(
                     "You have more than one order in progress. Choose Cancel order on the one you "
                     "mean, here or in Orders.",
                     "Aapke ek se zyada order chal rahe hain. Sahi order par Cancel order chunein.",
                 )
+                return True
             receipt = await self.call("cancel_order", order_id=str(UUID(order)))
             if str(receipt.order_id) != order or receipt.status != "CANCELLED":
                 raise ValueError
             await self.emit("order_status", receipt=receipt.model_dump(mode="json"))
-            return await self.say(f"Simulated order {receipt.order_id} · {receipt.status}")
+            await self.say(f"Simulated order {receipt.order_id} · {receipt.status}")
+            return True
         if await orders.handle(self, raw):
-            return
+            return True
         if re.search(r"\b(cancel|track)\b", raw.lower()):
             raise Ask("order")
         if self.memory.get("unsupported_diet") and raw.casefold() in {
@@ -187,8 +197,10 @@ class Controller:
         }:
             self.intent = "view"
             await self.cart()
-            return
-        plan = parse(raw, self.memory)
+            return True
+        return False
+
+    async def carry_out(self, plan):
         pending = self.memory.pop("pending", None)
         op = plan.operation
         self.intent = op

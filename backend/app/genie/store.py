@@ -6,12 +6,14 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from ..commerce.context import transaction
 from ..commerce.orders import references
 from ..models import Attempt, Conversation, GenieRequest, ProviderLedger
 from .eligibility import (
+    CF_ADVICE_TOKEN_BOUND,
     CF_INPUT_TOKEN_BOUND,
     CF_MODEL,
     CF_OUTPUT_TOKEN_BOUND,
@@ -32,8 +34,11 @@ def neurons(input_tokens, output_tokens):
     return (input_tokens * CF_INPUT_RATE + output_tokens * CF_OUTPUT_RATE + 999999) // 1000000
 
 
-# Retain the original pilot's 200-neuron floor, including after mode switches.
-CF_RESERVATION = max(200, neurons(CF_INPUT_TOKEN_BOUND, CF_OUTPUT_TOKEN_BOUND))
+# Retain the original pilot's 200-neuron floor, including after mode switches. It covers the
+# worst case of either request: 163 neurons at 512 output tokens and 177 at 1,024.
+CF_RESERVATION = max(
+    200, neurons(CF_INPUT_TOKEN_BOUND, max(CF_OUTPUT_TOKEN_BOUND, CF_ADVICE_TOKEN_BOUND))
+)
 
 
 def cf_neurons(row):
@@ -96,6 +101,16 @@ def cf_budget(db, scope, owner, now):
     ):
         raise CloudflareExhausted
     return buckets[0]
+
+
+def cf_open(engine, owner):
+    """Read-only: whether a request would be admitted now. Shared counts are never exposed."""
+    try:
+        with Session(engine) as db:
+            cf_budget(db, cf_scope(), owner, db.scalar(select(func.clock_timestamp())))
+            return True
+    except (CloudflareExhausted, SQLAlchemyError):
+        return False
 
 
 class LocalOnly(Exception):

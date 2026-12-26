@@ -58,8 +58,9 @@ def test_phrases(kind):
         request = order_request(phrase)
         assert (request and request.kind) == kind, phrase
         if request:
-            # Extra words may be private or a restriction, so they are neither kept nor ignored.
-            assert (history_text(phrase) == phrase) == request.exact, phrase
+            # Extra words are never ignored. They are kept only when all are public food words.
+            assert not request.exact or history_text(phrase) == phrase, phrase
+    assert history_text("where is my order for Priya") is None
     assert order_request("track my order me@example.org") is None
     replies = {"first": 1, "Dusra wala": 2, "option 2": 2, "3": 3, "do": 2, "biryani": None}
     assert {key: order_choice(key) for key in replies} == replies

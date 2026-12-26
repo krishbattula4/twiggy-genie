@@ -14,8 +14,9 @@ import httpx
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from . import store
+from . import advisor, store
 from .eligibility import (
+    CF_ADVICE_TOKEN_BOUND,
     CF_INPUT_BYTES_LIMIT,
     CF_INPUT_TOKEN_BOUND,
     CF_MODEL,
@@ -33,11 +34,11 @@ METERS = ("status", "ms", "bytes", "input", "output", "total", "cached", "reason
 FINISHES = frozenset({"stop", "length", "content_filter", "function_call"})
 
 
-def cooldown(stats, provider_deadline, now):
+def cooldown(stats, provider_deadline, now, output_bound=CF_OUTPUT_TOKEN_BOUND):
     """Choose a deadline only for the new attempt. Existing fences remain independent."""
     deadline = provider_deadline
     reason = "provider_retry_after"
-    if exceeds_bound(stats):
+    if exceeds_bound(stats, output_bound):
         reason, deadline = "token_bound", now + timedelta(days=1)
     elif stats.get("usage_invalid"):
         reason, deadline = "invalid_metering", now + timedelta(hours=1)
@@ -124,7 +125,7 @@ def record_usage(usage, stats):
         invalid_usage(stats, failure)
 
 
-def read_call(body, names, stats=None):
+def read_call(body, names, stats=None, advice=False):
     """Read one complete Chat Completions object. Never forward provider text or reasoning."""
     stats = stats if stats is not None else {}
     try:
@@ -136,12 +137,12 @@ def read_call(body, names, stats=None):
             invalid_usage(stats, "response_json")
         # Settle the accounting first, so a bad proposal still records what it cost.
         record_usage(reply.get("usage"), stats)
-        return read_proposal(reply, names, stats)
+        return read_proposal(reply, names, stats, advice)
     except (ValueError, AttributeError, TypeError, IndexError, KeyError, RecursionError):
         raise ValueError("invalid_proposal") from None
 
 
-def read_proposal(reply, names, stats):
+def read_proposal(reply, names, stats, advice=False):
     stats["failure_reason"] = "response_shape"
     if reply.get("error") is not None or len(reply["choices"]) != 1:
         raise ValueError
@@ -187,11 +188,17 @@ def read_proposal(reply, names, stats):
     if type(args) is not dict:
         raise ValueError
     stats["failure_reason"] = "tool_args_property"
-    if not set(args) <= set(declarations([name])[0]["parameters_json_schema"]["properties"]):
+    known = (
+        advisor.CHOICES[name] if advice
+        else declarations([name])[0]["parameters_json_schema"]["properties"]
+    )
+    if not set(args) <= set(known):
         raise ValueError
-    # The shared validator still decides. Only the search focus value is left to refuse here.
+    # The shared validator still decides. Only missing or unlisted values are left to refuse here.
     stats["failure_reason"] = "tool_args_value"
-    proposal = validate(Proposal(name, args), names)
+    proposal = (
+        advisor.check(name, args, names) if advice else validate(Proposal(name, args), names)
+    )
     del stats["failure_reason"]
     return proposal
 
@@ -229,24 +236,44 @@ class WorkersAI:
                     },
                 }
             )
+        if len(names) > 3:
+            raise store.LocalOnly
+        return await self.request(
+            PROMPT, grammar, functions, names, CF_OUTPUT_TOKEN_BOUND, request_id, metrics
+        )
+
+    async def advise(self, situation, names, request_id, metrics):
+        """One opinion for the understanding layer, under the same consent, ledger and limits."""
+        if not situation.isascii() or not set(names) <= set(advisor.CHOICES):
+            raise store.LocalOnly
+        if not await asyncio.to_thread(self.available):
+            raise store.LocalOnly
+        return await self.request(
+            advisor.PROMPT, situation, advisor.tools(names), names, CF_ADVICE_TOKEN_BOUND,
+            request_id, metrics, advice=True,
+        )
+
+    async def request(
+        self, prompt, content, functions, names, output_bound, request_id, metrics, *, advice=False
+    ):
         payload = {
             "model": CF_MODEL,
             "messages": [
-                {"role": "system", "content": PROMPT},
-                {"role": "user", "content": grammar},
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": content},
             ],
             "tools": functions,
             # Asks for one call. The model still chooses the tool, and the host still checks.
             "parallel_tool_calls": False,
             # The published contract gives one final usage object only without streaming.
             "stream": False,
-            "max_tokens": CF_OUTPUT_TOKEN_BOUND,
+            "max_tokens": output_bound,
             "options": {"rejectIfBusy": True},
         }
         # The projection and declared tools are finite ASCII strings. With a byte-level
         # BPE tokenizer, this leaves at least 4 KiB for provider chat-template overhead.
         encoded = json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode("ascii")
-        if len(names) > 3 or len(encoded) > CF_INPUT_BYTES_LIMIT:
+        if len(encoded) > CF_INPUT_BYTES_LIMIT:
             raise store.LocalOnly
         account = os.getenv("CF_ACCOUNT_ID", "")
         url = f"https://api.cloudflare.com/client/v4/accounts/{account}/ai/v1/chat/completions"
@@ -301,8 +328,8 @@ class WorkersAI:
                     or response.headers.get("content-encoding", "identity").lower() != "identity"
                 ):
                     invalid_usage(stats, "response_media")
-                proposal = read_call(body, names, stats)
-                if exceeds_bound(stats):
+                proposal = read_call(body, names, stats, advice)
+                if exceeds_bound(stats, output_bound):
                     stats["failure_reason"] = "token_bound"
                     stats["outcome"] = "usage_limit"
                     raise store.CloudflareExhausted
@@ -322,7 +349,7 @@ class WorkersAI:
             raise store.CloudflareFailed from None
         finally:
             stats["ms"] = round((monotonic() - started) * 1000)
-            retry = cooldown(stats, retry, datetime.now(UTC))
+            retry = cooldown(stats, retry, datetime.now(UTC), output_bound)
             with anyio.CancelScope(shield=True):
                 await asyncio.to_thread(store.settle, self.engine, ticket, stats, retry)
             # Numbers and fixed labels only. Neurons are our estimate from published prices.
@@ -343,8 +370,7 @@ class WorkersAI:
                 )
 
 
-def exceeds_bound(stats):
+def exceeds_bound(stats, output_bound=CF_OUTPUT_TOKEN_BOUND):
     return (
-        stats.get("input", 0) > CF_INPUT_TOKEN_BOUND
-        or stats.get("output", 0) > CF_OUTPUT_TOKEN_BOUND
+        stats.get("input", 0) > CF_INPUT_TOKEN_BOUND or stats.get("output", 0) > output_bound
     )

@@ -80,3 +80,29 @@ def authorize(monkeypatch):
         return partial(store.reserve, engine, owner=owner, token_id=token_id, ledger_id=pin)
 
     return bind
+
+
+@pytest.fixture
+def configure(monkeypatch):
+    now = datetime.now(UTC)
+    account = "b" * 32
+
+    def setup(engine):
+        with Session(engine) as db:
+            pin = db.get(ProviderLedger, 1).instance_id
+        for k, v in {
+            "AI_ENABLED": "true",
+            "AI_PROVIDER": "cloudflare",
+            "CF_QUOTA_MODE": "pilot",
+            "CF_FREE_ACCOUNT_REVIEWED": "true",
+            "CF_ACCOUNT_ID": account,
+            "CF_REVIEW_ACCOUNT_ID": account,
+            "CF_API_TOKEN": "synthetic",
+            "CF_REVIEW_FROM": now.isoformat(),
+            "CF_REVIEW_UNTIL": (now + timedelta(days=1)).isoformat(),
+            "PROVIDER_LEDGER_ID": str(pin),
+        }.items():
+            monkeypatch.setenv(k, v)
+        return pin
+
+    return setup

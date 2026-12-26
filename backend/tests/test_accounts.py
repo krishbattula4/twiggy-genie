@@ -1,6 +1,7 @@
 import logging
 import secrets
 import time
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -541,3 +542,90 @@ def test_concurrent_registration_with_different_case_creates_one_account(client,
         for b in bodies
     ]
     assert [r.status_code for r in logins] == [200 if c == 201 else 401 for c in codes]
+
+
+def test_ai_consent_follows_one_login_and_nothing_else(client, engine, configure):
+    """Consent survives renewal. It ends at withdrawal, expiry and logout, and never spreads."""
+    from app.genie.cloudflare import WorkersAI
+
+    configure(engine)
+    client.app.state.provider = WorkersAI(engine)
+    creds, path = credentials(), "/api/genie/cloudflare-consent"
+    assert client.post("/api/auth/register", json=creds | PREFS).status_code == 201
+
+    def login():
+        return client.post(
+            "/api/auth/login", json=creds, headers={"X-Session-Continuity": "1"}
+        ).json()
+
+    def renew(session):
+        return client.post(
+            "/api/auth/renew", headers={"Authorization": "Session " + session["renewal"]}
+        )
+
+    def state(session):
+        return client.get("/api/genie", headers=bearer(session["token"])).json()
+
+    def claims(session):
+        return jwt.decode(
+            session["token"], app.state.secret, algorithms=["HS256"], audience=security.AUDIENCE
+        )
+
+    def accept(session):
+        body = {"notice": CF_NOTICE, "accepted": True}
+        return client.put(path, headers=bearer(session["token"]), json=body).status_code
+
+    laptop, phone = login(), login()
+    # The login is named by the server. The secret part is new at every renewal.
+    assert claims(laptop)["sid"] != claims(phone)["sid"]
+    assert not state(laptop)["ai"] and not state(phone)["ai"]  # Never on by default.
+    assert accept(laptop) == 200
+    assert state(laptop)["ai"] and not state(phone)["ai"]
+    renewed = renew(laptop).json()
+    assert claims(renewed)["sid"] == claims(laptop)["sid"]
+    assert claims(renewed)["jti"] != claims(laptop)["jti"]
+    first, second = (urlsafe_b64decode(s["renewal"]) for s in (laptop, renewed))
+    assert first[:16] == second[:16] and first[16:] != second[16:] and len(second) == 48
+    assert state(renewed)["ai"] and state(renewed)["ai_status"] == "ready"
+    # A replayed or altered credential is refused, so nobody can adopt another login's name.
+    assert renew(laptop).status_code == 401
+    forged = urlsafe_b64encode(second[:16] + bytes(32)).decode()
+    assert renew({"renewal": forged}).status_code == 401
+    forged = urlsafe_b64encode(first[:16] + urlsafe_b64decode(phone["renewal"])[16:]).decode()
+    assert renew({"renewal": forged}).status_code == 401
+    # At most one hour, whatever the login does. The database enforces the same limit.
+    with Session(engine) as db:
+        row = db.scalar(select(CloudflareConsent).where(
+            CloudflareConsent.token_id == UUID(claims(laptop)["sid"])
+        ))
+        assert row.expires_at - row.accepted_at == timedelta(hours=1)
+        late = row.expires_at + timedelta(seconds=1)
+        assert not cf_consented(db, row.user_id, row.token_id, late)
+        db.execute(update(CloudflareConsent).values(
+            accepted_at=row.accepted_at - timedelta(hours=1),
+            expires_at=row.expires_at - timedelta(hours=1),
+        ))
+        db.commit()
+    assert not state(renewed)["ai"] and not state(renew(renewed).json())["ai"]
+    # Withdrawal covers the whole login, including a token issued before a renewal.
+    tablet = login()
+    assert accept(tablet) == 200
+    later = renew(tablet).json()
+    assert state(tablet)["ai"] and state(later)["ai"]
+    assert client.delete(path, headers=bearer(later["token"])).status_code == 200
+    assert not state(tablet)["ai"] and not state(later)["ai"]
+    # Logout ends every login. A new one starts without consent.
+    assert accept(later) == 200
+    assert client.post("/api/auth/logout", headers=bearer(later["token"])).status_code == 204
+    assert renew(later).status_code == 401
+    assert not state(login())["ai"]
+
+
+def test_evaluation_tokens_are_unchanged(client):
+    issued = client.post("/api/eval/token", json=PREFS)
+    assert list(issued.json()) == ["token"]
+    claims = jwt.decode(
+        issued.json()["token"], app.state.secret, algorithms=["HS256"], audience=security.AUDIENCE
+    )
+    assert set(claims) == {"sub", "iss", "aud", "iat", "exp", "jti", "type", "scope", "ver"}
+    assert claims["exp"] - claims["iat"] == 3600 and claims["scope"] == "evaluation"

@@ -66,8 +66,10 @@ def verify_password(digest: str | None, password: str) -> bool:
 
 
 def token(
-    user: User, secret: bytes, issued_at: datetime, *, session_end: int | None = None
+    user: User, secret: bytes, issued_at: datetime, *, session_end: int | None = None,
+    login: UUID | None = None,
 ) -> str:
+    """`login` names the password login this token belongs to. It grants nothing by itself."""
     now = int(issued_at.timestamp())
     end = now + LIFETIME[user.kind]
     if session_end is not None:
@@ -85,6 +87,7 @@ def token(
             "type": "access",
             "scope": user.kind,
             "ver": user.auth_version,
+            **({"sid": str(login)} if login else {}),
         },
         secret,
         algorithm="HS256",
@@ -116,6 +119,8 @@ def principal(request: Request, db: DB) -> User:
             raise unauthorized()
         uid = UUID(claims["sub"])
         token_id = UUID(claims["jti"])
+        # Signed by us, so a customer cannot claim another login's identity.
+        login_id = UUID(claims["sid"]) if "sid" in claims else token_id
     except (jwt.InvalidTokenError, TypeError, ValueError, AttributeError, OverflowError):
         raise unauthorized() from None
     user = db.get(User, uid)
@@ -129,6 +134,7 @@ def principal(request: Request, db: DB) -> User:
     ):
         raise unauthorized()
     request.state.token_id = token_id
+    request.state.login_id = login_id
     request.state.token_expiry = datetime.fromtimestamp(claims["exp"], UTC)
     return user
 

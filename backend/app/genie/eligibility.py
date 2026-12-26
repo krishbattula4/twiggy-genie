@@ -56,6 +56,10 @@ CF_NOTICE = "workers-ai-v1"
 CF_INPUT_BYTES_LIMIT = 4096
 CF_INPUT_TOKEN_BOUND = 8192
 CF_OUTPUT_TOKEN_BOUND = 512
+# The understanding layer needs room for reasoning. Its worst case still fits one reservation.
+CF_ADVICE_TOKEN_BOUND = 1024
+# Also enforced by the database trigger, whatever this value says.
+CF_CONSENT_LIFETIME = timedelta(hours=1)
 
 
 def cf_scope():
@@ -155,6 +159,14 @@ def cf_configured(db):
 def cf_consent_schema(db):
     # Existing installations can still use deterministic Genie before the approved upgrade.
     return db.scalar(select(func.to_regclass("public.cloudflare_session_consents"))) is not None
+
+
+def cf_consent_until(db, owner, token_id):
+    """When the current consent ends by itself. Validity is always decided by `cf_consented`."""
+    return db.scalar(select(CloudflareConsent.expires_at).where(
+        CloudflareConsent.user_id == owner, CloudflareConsent.token_id == token_id,
+        CloudflareConsent.expires_at > func.now(),
+    ))
 
 
 def cf_consented(db, owner, token_id, now=None):

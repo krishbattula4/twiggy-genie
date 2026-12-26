@@ -1,0 +1,197 @@
+"""Public words grouped by what they mean in a food order.
+
+Two uses, kept apart on purpose. The local reader looks up meanings here. `SENDABLE` is the only
+list from which a word may ever leave for Cloudflare. It has no diet, allergen, health, faith,
+person, place, contact or amount words, and nothing from the private catalog.
+"""
+
+# Devanagari spellings the older translation table does not have. Meanings below use one spelling.
+ROMAN = {
+    "भूख": "bhook", "भूखा": "bhook", "खाने": "khane", "खा": "kha", "मन": "mann", "कोई": "koi",
+    "क्या": "kya", "अभी": "abhi", "समय": "samay", "नाश्ता": "nashta", "नाश्ते": "nashta",
+    "सुबह": "subah", "दोपहर": "dopahar", "लंच": "lunch", "शाम": "shaam", "चाय": "chai",
+    "स्नैक": "snack", "रात": "raat", "डिनर": "dinner", "सस्ता": "sasta", "सस्ते": "sasta",
+    "महंगा": "mehnga", "जल्दी": "jaldi", "मीठा": "meetha", "मीठी": "meetha", "मिठाई": "mithai",
+    "तीखी": "teekha", "तीखा": "teekha", "मिर्च": "mirchi", "फीका": "phika", "हल्का": "halka",
+    "चटपटा": "chatpata", "गरम": "garam", "ठंडा": "thanda", "बारिश": "barish", "आज": "aaj",
+    "और": "aur", "आधा": "aadha", "सिर्फ": "sirf", "बस": "bas", "निकालो": "nikalo", "खाली": "khali",
+    "रहने": "rehne", "दे": "de", "ठीक": "theek", "अच्छा": "accha", "पूरा": "poora",
+    "खत्म": "khatam", "हिसाब": "hisaab", "कितनी": "kitni", "इसे": "ise", "वो": "woh", "इसकी": "iski",
+    "नमस्ते": "namaste", "धन्यवाद": "dhanyavaad", "शुक्रिया": "shukriya", "कौन": "kaun", "सा": "sa",
+    "कब": "kab", "कहां": "kahan", "कहाँ": "kahan", "कैसे": "kaise", "देर": "der", "बाकी": "baki",
+    "बचा": "bacha", "है": "hai", "हैं": "hain", "हूं": "hoon", "का": "ka", "की": "ki", "को": "ko",
+    "से": "se", "मुझे": "mujhe", "बहुत": "bahut", "भी": "bhi", "ही": "hi", "रही": "rahi",
+    "रहा": "raha", "लगी": "lagi", "सबसे": "sabse", "मिलेगा": "milega", "हो": "ho", "गया": "gaya",
+}
+
+
+def _set(text):
+    return frozenset(text.split())
+
+
+# A word may carry several meanings. The rest of the message decides.
+MEANINGS = {name: _set(text) for name, text in {
+    "hunger": "hungry hunger starving starved famished appetite bhook bhookh bhukh bhooka bhookha",
+    "eat": "eat eating food foods meal meals dish dishes khana khaana khane khaane kha khau khaun "
+           "khaye khaao khilao bite dine order cook cooking feast",
+    "suggest": "suggest recommend idea ideas surprise pick choose decide help whatever anything "
+               "something kuch batao suggestion suggestions options option koi show dikhao browse "
+               "find want need craving mood mann",
+    "now": "now abhi currently moment waqt hour samay",
+    "breakfast": "breakfast nashta naashta nashte naashte morning subah",
+    "brunch": "brunch",
+    "lunch": "lunch lunchtime dopahar afternoon noon",
+    "evening_snack": "snack snacks snacking shaam sham evening chai tea teatime munch munchies "
+                     "nibble nibbles",
+    "dinner": "dinner dinnertime supper tonight night raat",
+    "late_night": "midnight",
+    "cheap": "cheap cheaper cheapest sasta saste sasti affordable economical inexpensive lowest",
+    "costly": "expensive costly pricey mehnga mehenga mehngi",
+    "fast": "fast faster fastest quick quicker quickest quickly jaldi hurry hurried urgent soonest",
+    "rated": "best top popular famous favourite favorite usually",
+    "sweet": "sweet sweets meetha meethi mitha mithai dessert desserts sugary",
+    "spicy": "spicy spiciest teekha teekhi tikha tikhi mirchi mirch chilli chili chillies "
+             "masaledar fiery",
+    "hot": "hot",
+    "mild": "mild milder mildest bland phika feeka soothing",
+    "light": "light lighter halka halke heavy heavier filling bhaari",
+    "texture": "tangy chatpata chatpate khatta sour zesty crunchy crispy crisp fried cheesy creamy "
+               "juicy chewy",
+    "comfort": "comfort comforting cosy cozy warm warming garam simple homely wholesome",
+    "cool": "cold cool cooling chilled thanda thandi refreshing fresh icy",
+    "weather": "rain rainy raining monsoon barish baarish weather sunny winter summer outside",
+    "feeling": "lazy tired bored bore sleepy celebrate celebrating treat indulge adventurous busy "
+               "long day today aaj",
+    "more": "more another aur extra again",
+    "less": "less fewer kam reduce lower lesser",
+    "double": "double twice dugna",
+    "half": "half halve halved aadha aadhe",
+    "pair": "pair couple",
+    "only": "only just single sirf bas",
+    "remove": "remove delete drop rid discard scrap scratch empty clear skip hatao hata hatado "
+              "nikal nikalo nikaal khali",
+    "leave": "leave rehne chhodo chodo chhod rakho",
+    "swap": "swap replace exchange trade substitute switch badlo badal jagah instead different "
+            "else replacement other others rather",
+    "pick": "add have take taking try trying grab get give put want select choose pick pack daalo "
+            "daal jod lunga loonga lungi loongi chahiye de dedo lao",
+    "praise": "good nice great looks sounds perfect fine lovely tasty yummy theek thik accha acha "
+              "achha badhiya mast sahi chalega awesome delicious love like",
+    "done": "done finish finished finalise finalize complete completed wrap checkout pay paying "
+            "proceed ready khatam everything all enough itna poora ahead aage badho",
+    "place": "place submit",
+    "total": "total bill owe owed cost costs damage amount sum hisaab hisab paying",
+    "howmuch": "much kitna kitne kitni",
+    "cart": "cart basket tokri picked chosen",
+    "this": "it this that these those them isko ise iska iski isse yeh ye woh usko",
+    "negative": "not no don dont never nahi nahin nai nope mat na none nothing neither nor cannot "
+                "without anymore stop",
+    "hesitate": "wait hold ruko pause later yet mind forget think",
+    "greet": "hi hello hey hiya namaste namaskar",
+    "thanks": "thanks thank thankyou thx shukriya dhanyavaad dhanyawad cheers helpful bye goodbye "
+              "ok okay okey",
+    "question": "what which who whose when where why how is are does can could kya kaun kaunsa "
+                "kaunsi kab kahan kahaan kaise kyun tell explain",
+    "when": "when long arrive arrives arriving arrival reach reaches coming deliver delivery "
+            "delivered time minutes der kab aaya aayega pahuncha update way late lagega lagegi "
+            "lagenge",
+    "left": "left remaining remains bacha bachi bache baki baaki",
+    "about": "about describe details detail inside contain contains containing ingredients tell",
+    "seller": "serve serves serving sell sells restaurant restaurants kitchen outlet shop makes "
+              "menu open rest place",
+}.items()}
+# Words that only hold a sentence together.
+GLUE = _set(
+    "a an the i am im me my mine we us our you your he she they their of to for from with on in at "
+    "by up down over so too very really quite bit little kinda sort kind and or but if then than "
+    "as be been being was were will would should shall may might must please pls plz kindly some "
+    "any there here hai hain ho tha thi ka ki ke ko se mein main mujhe mera meri mere hum humein "
+    "aap aapke apna kar karo karna kardo do dena dijiye wala wali wale bhi hi to toh sa si sakta "
+    "sakti sakte hoon hu raha rahi rahe lagi laga lagta par per out has had gets got getting gives "
+    "feel feeling looking look genie bahut bohot zyada jyada yaar bhai sir let lets go going thing "
+    "things stuff one ones make made makes said milega milegi loon lo sabse hua gaya hogaya meant "
+    "actually maybe sure able could people everyone having had remind been off hm hmm umm uh ugh "
+    "oh ah haha"
+)
+YES = _set("yes yeah yep yup sure haan ha haanji ji confirm confirmed approve approved")
+KNOWN = frozenset().union(*MEANINGS.values()) | GLUE | YES
+
+# Never sent, even though the local reader understands them. Amounts, people, accounts and places
+# are replaced by a neutral marker or left out.
+_LOCAL_ONLY = YES | _set(
+    "namaskar bhai sir yaar genie he she they their people everyone minutes cook cooking hour"
+)
+SENDABLE = KNOWN - _LOCAL_ONLY
+HINDI = _set(
+    "bhook bhookh bhukh bhooka bhookha khana khaana khane khaane kha khau khaun khaye khaao "
+    "khilao kuch batao koi dikhao mann abhi waqt samay nashta naashta nashte naashte subah "
+    "dopahar shaam sham raat sasta saste sasti mehnga mehenga mehngi jaldi meetha meethi mitha "
+    "mithai teekha teekhi tikha tikhi mirchi mirch phika feeka halka halke bhaari khatta garam "
+    "thanda thandi barish baarish aaj aur kam dugna aadha aadhe sirf bas hatao hata hatado nikal "
+    "nikalo nikaal khali rehne chhodo chodo chhod rakho badlo badal jagah daalo daal jod lunga "
+    "loonga lungi loongi chahiye de dedo lao theek thik accha acha achha badhiya mast sahi "
+    "chalega khatam itna poora hisaab hisab kitna kitne kitni tokri isko ise iska iski isse yeh "
+    "ye woh usko nahi nahin nai mat ruko kya kaun kaunsa kaunsi kab kahan kahaan kaise kyun der "
+    "aaya aayega pahuncha bacha bachi bache baki baaki hai hain ho tha thi ka ki ke ko mein mujhe "
+    "mera meri mere hum humein aap aapke apna karo karna kardo dijiye wala wali wale bhi hoon "
+    "raha rahi rahe lagi laga bahut bohot zyada jyada yaar bhai milega milegi loon sabse hua gaya "
+    "hogaya haan haanji ji dikha pehla pehli dusra doosra dusri teesra ek teen chaar"
+)
+
+# Ordinary public names of dishes, ingredients and cuisines. Not taken from the private catalog:
+# a word listed here only means "this is food, so search for it".
+FOOD = _set(
+    "biryani dosa idli sambar paneer rice noodles dal roti paratha naan kulcha thali chicken "
+    "mutton fish egg eggs prawn prawns crab lamb curry gravy salad soup masala tikka kebab kebabs "
+    "korma kofta samosa pakora chaat vada pav bhaji bhel puri poha upma khichdi pulao manchurian "
+    "momo momos pizza burger burgers pasta sandwich sandwiches roll rolls fries sushi ramen taco "
+    "tacos burrito lasagna steak hummus falafel shawarma kathi chole bhature rajma aloo gobi "
+    "palak methi kheer halwa jalebi gulab jamun rasmalai kulfi icecream cream cake cakes brownie "
+    "brownies chocolate custard lassi coffee juice milkshake smoothie tandoori butter makhani "
+    "kadai hakka schezwan chettinad hyderabadi dum rava mysore medu lemon jeera dabeli chikki "
+    "quinoa millet sprouts oats fruit pancake pancakes waffle waffles omelette toast bread cheese "
+    "tofu mushroom corn potato onion tomato spinach veggies chips nachos raita chutney papad "
+    "uttapam appam puttu vindaloo bhuna keema haleem seekh malai dhokla thepla misal sabudana "
+    "ladoo barfi rasgulla josh rogan coastal grilled combo bowl bowls chinese indian north south "
+    "seafood italian mexican thai japanese korean continental lebanese arabic american vietnamese "
+    "punjabi gujarati bengali rajasthani maharashtrian mughlai kerala goan andhra kashmiri"
+)
+# Joined to a neighbouring dish these are part of its name ("fried rice"). Alone they are not.
+MODIFIERS = _set(
+
+    "fried hot chilli chili cold sweet sour crispy creamy cheesy mirchi street healthy"
+)
+# Requests no food service answers. Unknown words elsewhere still get an honest search or question.
+OFF_TOPIC = _set(
+    "news cricket football score scores movie movies film films song songs music joke jokes poem "
+    "story stories essay homework code coding program python javascript math maths equation "
+    "calculate translate translation president minister capital country countries stock stocks "
+    "bitcoin crypto flight flights train trains ticket tickets taxi cab game games video videos "
+    "politics election horoscope lottery car laptop history geography science"
+)
+# Help topics, most specific first. The answers live beside the assistant.
+TOPICS = {name: _set(text) for name, text in {
+    "group": "group together teammates colleagues split sharing",
+    "payment": "payment payments card cards cash cod refund refunds wallet credit debit upi real "
+               "fake simulated demo charge charged",
+    "address": "address addresses location destination",
+    "account": "password account login logout signout profile email phone",
+    "privacy": "data privacy private store stored storing save saved secure safe",
+    "memory": "remember memory",
+    "closed": "closed shut",
+    "voice": "voice speak mic microphone hindi hinglish english language languages",
+}.items()}
+# Said with an allergen, these always mean "keep it away from me". Tightening is always safe.
+AVOIDANCE = _set(
+    "allergic allergy allergies intolerant intolerance react reacts reaction ill sick upset avoid "
+    "without exclude skip hate cannot not no dont never nahi nahin mat bina na mana trouble problem"
+)
+ALLOWANCE = _set("ok okay fine allowed safe alright again back theek")
+ORDINALS = {
+    "1st": 1, "pehle": 1, "2nd": 2, "dusre": 2, "doosre": 2, "doosri": 2, "3rd": 3, "teesri": 3,
+    "teesre": 3, "tisra": 3, "4th": 4, "chautha": 4, "chauthi": 4, "5th": 5, "paanchva": 5,
+}
+NUMBERS = {
+    "char": 4, "paanch": 5, "panch": 5, "chhe": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10,
+    "pair": 2, "couple": 2, "single": 1, "dozen": 12,
+}

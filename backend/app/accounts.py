@@ -1,8 +1,9 @@
 import hashlib
 import re
 import secrets
+from base64 import urlsafe_b64decode, urlsafe_b64encode
 from datetime import UTC, datetime, timedelta
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from sqlalchemy import delete, select, update
@@ -130,13 +131,14 @@ def login(payload: Credentials, request: Request, db: DB):
     db.execute(delete(SessionGrant).where(
         SessionGrant.user_id == user.id, SessionGrant.expires_at <= now,
     ))
-    renewal = secrets.token_urlsafe(48)
+    login_id = uuid4()
+    renewal = _renewal(login_id)
     db.add(SessionGrant(
         user_id=user.id, auth_version=version, digest=_digest(renewal),
         expires_at=now + timedelta(seconds=SESSION_SECONDS),
     ))
     result = {
-        "token": token(user, secret, now),
+        "token": token(user, secret, now, login=login_id),
         "renewal": renewal,
         "expires_in": LIFETIME[user.kind],
     }
@@ -146,6 +148,16 @@ def login(payload: Credentials, request: Request, db: DB):
 
 def _digest(grant: str) -> bytes:
     return hashlib.sha256(grant.encode("ascii")).digest()
+
+
+def _renewal(login: UUID) -> str:
+    """16 bytes naming the login, then 256 random bits that change at every renewal."""
+    return urlsafe_b64encode(login.bytes + secrets.token_bytes(32)).decode("ascii")
+
+
+def _login(grant: str) -> UUID:
+    """Read only after the whole credential matched its stored digest."""
+    return UUID(bytes=urlsafe_b64decode(grant)[:16])
 
 
 @router.post("/auth/renew")
@@ -165,7 +177,8 @@ def renew(request: Request, db: DB):
     now = datetime.now(UTC)
     if user.expires_at and user.expires_at <= now:
         raise unauthorized()
-    replacement = secrets.token_urlsafe(48)
+    login_id = _login(headers[0][8:])
+    replacement = _renewal(login_id)
     deadline = db.scalar(
         update(SessionGrant)
         .where(
@@ -179,9 +192,9 @@ def renew(request: Request, db: DB):
     )
     if deadline is None:
         raise unauthorized()
-    # A new access identifier has no Cloudflare consent. Keep the original hard stop.
+    # Still the same login, so its own unexpired consent applies. Keep the original hard stop.
     end = int(deadline.timestamp())
-    access = token(user, request.app.state.secret, now, session_end=end)
+    access = token(user, request.app.state.secret, now, session_end=end, login=login_id)
     seconds = min(LIFETIME[user.kind], end - int(now.timestamp()))
     db.commit()
     return {"token": access, "renewal": replacement, "expires_in": seconds}

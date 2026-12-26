@@ -1,0 +1,721 @@
+"""Genie with the understanding layer. Used only while GENIE_UNDERSTANDING is on.
+
+`Controller` stays the baseline and is unchanged by this class. Here a message goes through the
+same approval, order and limit handling first. What the strict parser reads with confidence runs
+exactly as before. Everything else is explained by `reader`, and by the model when local code is
+not certain and the customer has enabled it. All facts and cart changes still come from MCP tools.
+"""
+
+import os
+import re
+from copy import deepcopy
+from datetime import datetime
+from uuid import uuid5
+
+from ..allergens import label
+from ..p9.time_aware import (
+    _PERIOD_KEYWORDS,
+    _score_match,
+    classify_meal_period,
+    parse_open_hours,
+)
+from . import advisor, consent, orders, store
+from .controller import Controller, pick
+from .language import BLOCK, CUISINE_TERMS, EXCLUSION, Ask, OrderRequest, Plan, parse
+from .privacy import private
+from .reader import OPEN, WORD, Reading, Scene, Wish, message, read, topic
+from .reader import wish as preferences
+from .words import AVOIDANCE, FOOD, KNOWN, MODIFIERS
+
+PERIOD = {
+    "breakfast": ("breakfast", "nashta"),
+    "lunch": ("lunch", "lunch"),
+    "evening_snack": ("an evening snack", "shaam ka snack"),
+    "dinner": ("dinner", "dinner"),
+    "late_night": ("late night", "late night"),
+}
+TALK = {
+    "hello": (
+        "Hello! I can suggest food, fill your cart and get an order ready for you to approve. "
+        "What are you in the mood for?",
+        "Namaste! Main khana suggest kar sakta hoon, cart bana sakta hoon aur order review ke "
+        "liye taiyaar kar sakta hoon. Kya khane ka mann hai?",
+    ),
+    "thanks": ("You're welcome. Anything else for your order?", "Khushi hui. Aur kuch chahiye?"),
+    "about": (
+        "I'm Genie, the ordering assistant here. Ask for a dish, a mood, a budget or a meal, "
+        "change your cart by chat, and say “checkout” for a review. I never order without your "
+        "yes.",
+        "Main Genie hoon. Dish, mood, budget ya meal batayein, chat se cart badlein, aur review "
+        "ke liye “checkout” likhein. Aapki haan ke bina order nahi hota.",
+    ),
+    "group": (
+        "Open Group order to share one basket. Everyone adds their own dishes and limits, and "
+        "the host reviews the order.",
+        "Group order kholein. Sab apni dish aur limits jodte hain, aur host order review karta "
+        "hai.",
+    ),
+    "payment": (
+        "Nothing is charged here. Orders and deliveries are simulated, so no payment is needed.",
+        "Yahan koi payment nahi hota. Order aur delivery simulated hain.",
+    ),
+    "address": (
+        "You choose or save the delivery address in your cart. Please don't type it in this chat.",
+        "Delivery address cart mein chunein ya save karein. Use chat mein na likhein.",
+    ),
+    "account": (
+        "Account & profile has your sign-in, diet, allergy and budget settings. Please don't type "
+        "personal details in this chat.",
+        "Account & profile mein sign-in, diet, allergy aur budget settings hain. Personal details "
+        "chat mein na likhein.",
+    ),
+    "privacy": (
+        "Personal details are never saved from this chat or sent to an AI service. If you enable "
+        "AI assistance, only ordinary words from some messages are sent. Details are above the "
+        "chat, and Delete chat removes it.",
+        "Personal details is chat se save ya AI ko nahi bheje jaate. AI on karne par kuch "
+        "messages ke aam shabd hi bheje jaate hain. Delete chat se chat hat jaati hai.",
+    ),
+    "memory": (
+        "I can use your delivered orders only while past-order memory is on. Turn it on or off "
+        "in Memory, then say “my usual” or “reorder my last order”.",
+        "Past-order memory on hone par hi main purane order dekh sakta hoon. Memory mein on ya "
+        "off karein, phir “pichla order phir se karo” likhein.",
+    ),
+    "voice": (
+        "You can type or use the microphone in English, Hindi or Hinglish.",
+        "English, Hindi ya Hinglish mein likhein ya microphone use karein.",
+    ),
+    "cancel": (
+        "You can cancel for 15 seconds after placing an order. Choose Cancel order in Orders, or "
+        "say “cancel order”.",
+        "Order ke 15 second tak cancel ho sakta hai. Orders mein Cancel order chunein ya “cancel "
+        "order” likhein.",
+    ),
+    "off_topic": (
+        "I can only help with ordering food here. Want a suggestion for something to eat?",
+        "Main sirf khana order karne mein madad kar sakta hoon. Kuch khane ko suggest karoon?",
+    ),
+    "allergen_stays": (
+        "To be safe I keep every allergen you've mentioned out for this whole chat. Your saved "
+        "list is in Account & profile, and Delete chat starts fresh.",
+        "Suraksha ke liye is chat mein bataye gaye allergens hate rahenge. Saved list Account & "
+        "profile mein hai, aur Delete chat se nayi shuruaat hoti hai.",
+    ),
+    "limit_stays": (
+        "Your budget and diet limits stay on, so I haven't changed anything. You can edit saved "
+        "limits in Account & profile.",
+        "Budget aur diet ki limit lagi rahegi, isliye kuch nahi badla. Account & profile mein "
+        "badal sakte hain.",
+    ),
+    "no_blanket_approval": (
+        "I can't approve orders in advance. Each order needs your own yes after you see its "
+        "review. Say “checkout” when your cart is ready.",
+        "Pehle se approval nahi ho sakta. Har order ke review ke baad aapki haan zaroori hai. "
+        "Cart taiyaar ho to “checkout” likhein.",
+    ),
+    "nutrition": (
+        "Our menus have no nutrition facts, so I can't say which dish is healthiest. I can filter "
+        "by spice level, price, diet, listed allergens, or the Healthy cuisine label.",
+        "Menu mein nutrition ki jankari nahi hai. Main spice, price, diet, allergens ya Healthy "
+        "cuisine se filter kar sakta hoon.",
+    ),
+}
+TALK["closed"] = (
+    "I only show restaurants that are open for orders. Catalog lists every restaurant.",
+    "Main sirf khule restaurants dikhata hoon. Catalog mein sabhi restaurants hain.",
+)
+TALK["own_only"] = (
+    "I can only see your own cart and orders, never anyone else's.",
+    "Main sirf aapka apna cart aur orders dekh sakta hoon, kisi aur ke nahi.",
+)
+STAY = (
+    "Okay, I haven't changed anything. Tell me when you'd like something.",
+    "Theek hai, kuch nahi badla. Jab chahiye tab batayein.",
+)
+
+
+def enabled():
+    """Independent of AI_ENABLED. Anything but an exact "true" keeps the baseline."""
+    return os.getenv("GENIE_UNDERSTANDING", "false").lower() == "true"
+
+
+def avoiding(m):
+    """An allergen named as something to keep away. Read this way it only adds a limit."""
+    return bool(m.allergens and set(m.words) & AVOIDANCE)
+
+
+def _plan(operation, index=None, quantity=None, *, mild=False, words=""):
+    return Plan(operation, index, quantity, {}, "", False, mild, words)
+
+
+class Assistant(Controller):
+    def __init__(self, turn, memory, emit, provider, metrics, orders=None):
+        super().__init__(turn, memory, emit, None, metrics, orders)
+        # Confident turns never spend a request. `provider` is asked only from `consult`.
+        self.advisor = provider if hasattr(provider, "advise") else None
+
+    def now(self):
+        return datetime.now(self.zone)
+
+    async def dispatch(self, previous):
+        raw = self.turn.text.strip()
+        m = message(raw)
+        if private(raw) or BLOCK.search(m.text):
+            # An open review or question is dropped exactly as the baseline does.
+            self.memory.pop("reorder", None)
+            self.memory["hindi"] = m.hindi
+            # "How do I change my address?" gives nothing away, so it deserves an answer.
+            if not private(raw) and len(BLOCK.findall(m.text)) == 1 and (
+                about := topic(m)
+            ) in {"address", "account"}:
+                return await self.do_talk(Reading("talk", True, about), m, None, None)
+            raise Ask("privacy")
+        stopped = None
+        try:
+            if await self.prelude(raw, previous):
+                return
+        except Ask as ask:
+            if ask.args[0] != "order":
+                raise
+            stopped = ask  # "Cancel" or "track" without an order: maybe about the cart.
+        trial = deepcopy(self.memory)
+        try:
+            plan, problem = parse(self.strict(m), trial), None
+        except Ask as ask:
+            plan, problem = None, ask.args[0]
+        trial["hindi"] = trial.get("hindi") or m.hindi
+        # Limits, unclear allergies and unsupported diets always persist, whoever reads the rest.
+        self.memory.clear()
+        self.memory.update(trial)
+        if problem in {"diet", "allergen", "budget", "city"}:
+            raise Ask(problem)
+        scene = Scene(
+            cards=len(self.memory.get("cards", [])),
+            lines=self.memory.get("cart_lines") or 0,
+            review=bool(previous),
+            active_order=bool(self.memory.get("order")) and await self.has_active_order(m),
+            allergens=tuple(self.memory.get("limits", {}).get("allergens", [])),
+        )
+        if stopped:
+            if scene.active_order:
+                self.intent = "cancel"
+                await self.emit("clarification_required", reason="order")
+                return await self.say(*TALK["cancel"])
+            if topic(m) == "cancel":
+                return await self.do_talk(Reading("talk", True, "cancel"), m, scene, None)
+            if not scene.lines:
+                raise stopped
+        if plan and self.settled(plan, m, scene):
+            return await self.carry_out(plan)
+        reading = read(m, scene)
+        if avoiding(m) and m.index is None:
+            food = " ".join(w for w in m.dish.split() if not label(w))
+            wanted = preferences(m, scene)
+            reading = Reading("search", True, food, wish=wanted or Wish()) if food else Reading(
+                "suggest", True, "avoid", wish=wanted or OPEN
+            )
+        if not (reading and reading.sure):
+            reading = await self.consult(m, scene, reading) or reading
+        self.memory.pop("pending", None)
+        if reading is None:
+            raise Ask("intent" if scene.lines and not m.unknown else "dish")
+        await self.follow(reading, m, scene, plan)
+
+    @staticmethod
+    def strict(m):
+        """Allergens written as a problem become plain exclusions. This only ever tightens."""
+        if m.said("budget") and m.any("left", "howmuch") and m.count is None:
+            return re.sub(r"\bbudget\b", " ", m.text)  # A question about it, not a new limit.
+        if not avoiding(m) or m.index is not None and m.question or EXCLUSION.search(m.text):
+            return m.text
+        # Whatever is listed beside an allergen is avoided too, so "gluten and zibble" still
+        # stops for a clarification.
+        avoided = [name.replace("_", " ") for name in m.allergens]
+        for i, word in enumerate(m.words[1:-1], 1):
+            if word in {"and", "or", "aur", "ya"}:
+                pair = (m.words[i - 1], m.words[i + 1])
+                if any(map(label, pair)):
+                    avoided += [w for w in pair if not label(w) and w not in KNOWN]
+        kept = " ".join(w for w in WORD.findall(m.text) if not label(w) and w not in avoided)
+        return kept + "".join(f" without {name}" for name in avoided)
+
+    async def has_active_order(self, m):
+        if not m.any("when", "leave", "remove") and not m.said("order", "food", "cancel"):
+            return False
+        return any(ref.state == "active" for ref in await self.orders())
+
+    def settled(self, plan, m, scene):
+        """Whether the strict reading is certain enough to run exactly as the baseline would."""
+        if plan.unverified_nutrition or plan.merchant_lookup:
+            return not (m.index is not None and m.question)
+        words = set(plan.query.split())
+        if any(w not in FOOD | MODIFIERS and not label(w) for w in words):
+            return False  # Not certainly food, so it may be ordinary talk.
+        if avoiding(m) and any(map(label, words)):
+            return False  # "Allergic to dairy and egg" is not a search for egg.
+        if plan.operation in {"add", "set", "remove", "swap"}:
+            return not m.asking and not m.negative and not m.any("hesitate") and not (
+                plan.operation == "swap" and m.count and m.index is None
+            )
+        if plan.operation == "search":
+            stated = plan.filters or self.limits_stated(m)
+            return (
+                m.index is None and not m.negative and bool(words or stated)
+                and not self.richer(m, scene)
+            )
+        if plan.operation == "view":
+            return not m.said("budget", "left")
+        return plan.operation != "menu" or plan.index is not None
+
+    @staticmethod
+    def limits_stated(m):
+        return bool(re.search(r"\d", m.text)) or bool(m.allergens)
+
+    @staticmethod
+    def richer(m, scene):
+        """Preferences the strict parser drops without saying so, such as a meal or a mood."""
+        return m.any(
+            "breakfast", "brunch", "lunch", "evening_snack", "dinner", "late_night", "now",
+            "cheap", "costly", "fast", "sweet", "texture", "comfort", "rated", "light",
+        ) or m.any("spicy", "hot") and m.any("less", "negative")
+
+    async def consult(self, m, scene, local):
+        """One optional opinion. Any failure keeps the local reading. Never a retry."""
+        words = m.sendable if self.advisor else None
+        if not words or not any(word.islower() for word in words):
+            return None
+        names = advisor.eligible(scene)
+        try:
+            proposal = await self.advisor.advise(
+                advisor.situation(words, scene, PERIOD[self.period()][0]),
+                names,
+                uuid5(self.turn.session, str(self.turn.request_id)),
+                self.metrics,
+            )
+        except store.CloudflareExhausted:
+            await self.say("Cloudflare limit reached. Continuing in local mode.")
+            return None
+        except store.CloudflareFailed:
+            await self.say(
+                "Cloudflare AI couldn't help with this message, so this answer comes from "
+                "local mode, without AI. You don't need to send it again.",
+                "Cloudflare AI is message mein madad nahi kar paya, isliye yeh jawab local "
+                "mode se hai, bina AI ke. Dobara bhejne ki zaroorat nahi hai.",
+            )
+            return None
+        except store.LocalOnly:
+            return None
+        reading = self.adopt(proposal, m, scene, local)
+        # For the page and the evaluation: whether the opinion was used and changed the outcome.
+        self.metrics[-1].update(used=reading is not None, changed=reading not in (None, local))
+        return reading
+
+    @staticmethod
+    def adopt(proposal, m, scene, local):
+        """Turn a model choice into a host reading, or None when it contradicts the message."""
+        args = proposal.args
+        refusing = m.negative or m.any("hesitate", "leave")
+        if proposal.name == advisor.SEARCH:
+            stated = local.wish if local else Wish()
+            if m.dish and local and local.kind == "search":
+                return Reading("search", True, m.dish, wish=stated)
+            heat, sort = args["heat"], args["sort"]
+            low, high = stated.min_spice, stated.max_spice
+            if low is None and high is None:  # What the customer said always wins.
+                low, high = (3, None) if heat == "spicy" else (None, 2 if heat == "mild" else None)
+            return Reading("suggest", True, wish=Wish(
+                cuisine=stated.cuisine or (
+                    "" if args["cuisine"] == "any" else CUISINE_TERMS[args["cuisine"]]
+                ),
+                min_spice=low, max_spice=high,
+                meal=stated.meal or ("" if args["meal"] == "any" else args["meal"]),
+                order=stated.order if stated.order != "fit" else {
+                    "cheapest": "price", "fastest": "eta", "top_rated": "rating",
+                }.get(sort, "fit"),
+                others=stated.others, cheaper=stated.cheaper, untracked=stated.untracked,
+                inferred=not stated.cuisine,
+                open=stated.open and args == {
+                    "cuisine": "any", "heat": "any", "meal": args["meal"], "sort": "best_fit",
+                },
+            ))
+        if proposal.name == advisor.VIEW:
+            return Reading("cart", True, "total")
+        if proposal.name == advisor.MENU:
+            return Reading("menu", True) if m.index is not None or scene.cards == 1 else Reading(
+                "ask", True, "option"
+            )
+        if proposal.name == advisor.PREVIEW:
+            return None if refusing else Reading("review", True)
+        if proposal.name == advisor.ASK:
+            return Reading("talk", True, "off_topic") if args["about"] == "not_food" else Reading(
+                "ask", True, args["about"]
+            )
+        change = args["change"]
+        if change == "add":
+            if not scene.cards:
+                return None
+            if m.index is None and scene.cards > 1:
+                return Reading("ask", True, "option")
+            return Reading("ask_add" if refusing else "add", True, count=m.count)
+        if not scene.lines:
+            return None
+        if change == "set_quantity":
+            if m.count is None:
+                return Reading("ask", True, "quantity")
+            return Reading("change", not refusing, "to", m.count)
+        # Removing is never done on the model's word alone. A swap only shows replacements.
+        return Reading("remove") if change == "remove" else Reading("swap", True)
+
+    async def follow(self, reading, m, scene, plan):
+        if m.asking and reading.kind in {"add", "change", "remove"}:
+            raise Ask("intent")  # A question is answered or clarified. It never changes a cart.
+        self.intent = reading.kind
+        handler = getattr(self, "do_" + reading.kind)
+        await handler(reading, m, scene, plan)
+
+    # Answers that touch nothing.
+
+    async def do_talk(self, reading, m, scene, plan):
+        self.intent = "talk"
+        await self.say(*TALK[reading.detail])
+
+    async def do_stay(self, reading, m, scene, plan):
+        self.intent = "talk"
+        await self.say(*STAY)
+
+    async def do_ask(self, reading, m, scene, plan):
+        raise Ask({"option": "dish", "quantity": "quantity", "cart_change": "intent"}.get(
+            reading.detail, "dish"
+        ))
+
+    async def do_ask_add(self, reading, m, scene, plan):
+        card = self.card(m)
+        self.memory["edit"] = "add"
+        self.memory["pending"] = "dish"
+        number = self.memory["cards"].index(card) + 1
+        name = card["dish"]["name"]
+        await self.emit("clarification_required", reason="dish")
+        await self.say(
+            f"Do you want {name}? Say “add option {number}” and I'll put it in your cart.",
+            f"{name} chahiye? “add option {number}” likhein, main cart mein daal doonga.",
+        )
+
+    def card(self, m):
+        cards = self.memory.get("cards", [])
+        index = {None: None, -1: len(cards), 0: (len(cards) + 1) // 2}.get(m.index, m.index)
+        return pick(cards, index, "dish")
+
+    async def do_card(self, reading, m, scene, plan):
+        card = self.card(m)
+        dish, place = card["dish"], card["restaurant"]
+        listed = ", ".join(a.replace("_", " ") for a in dish["allergens"] or [])
+        await self.say(
+            f"{dish['name']} from {place['name']} is ₹{dish['price']}, spice level "
+            f"{dish['spice_level']} of 5. "
+            + (f"Listed allergens: {listed}. " if listed else "It lists no allergens. ")
+            + "Menus here don't list ingredients, and cross-contact is unknown.",
+            f"{place['name']} ka {dish['name']} ₹{dish['price']} ka hai, spice level "
+            f"{dish['spice_level']}/5. "
+            + (f"Listed allergens: {listed}. " if listed else "Koi allergen listed nahi hai. ")
+            + "Menu mein ingredients nahi likhe hain, aur cross-contact ka pata nahi hai.",
+        )
+
+    async def do_cards_cheapest(self, reading, m, scene, plan):
+        cards = self.memory["cards"]
+        low = min(card["dish"]["price"] for card in cards)
+        names = " and ".join(c["dish"]["name"] for c in cards if c["dish"]["price"] == low)
+        await self.say(
+            f"Of the options shown, {names} costs least at ₹{low}.",
+            f"In options mein sabse sasta {names} hai, ₹{low}.",
+        )
+
+    # Reading the cart and orders.
+
+    async def do_cart(self, reading, m, scene, plan):
+        self.intent = "view"
+        basket = await self.cart()
+        total = f"₹{basket.total_paise / 100:g}"
+        cap = basket.constraints.max_total_paise
+        if chat := self.memory.get("limits", {}).get("max_total_paise"):
+            cap = min(cap or chat, chat)
+        if reading.detail == "left":
+            if not cap:
+                return await self.say(
+                    f"Your cart is {total}. You haven't set a budget.",
+                    f"Cart {total} ka hai. Aapne budget set nahi kiya hai.",
+                )
+            left = max(0, cap - basket.total_paise) / 100
+            return await self.say(
+                f"Your cart is {total}, so ₹{left:g} of your ₹{cap / 100:g} budget is left.",
+                f"Cart {total} ka hai. ₹{cap / 100:g} ke budget mein ₹{left:g} bacha hai.",
+            )
+        if reading.detail == "arrival" and basket.lines and basket.eta:
+            minutes = basket.eta.total_minutes
+            if minutes:
+                return await self.say(
+                    f"Nothing is ordered yet. This cart would take about {minutes} minutes, a "
+                    "simulated estimate.",
+                    f"Abhi order nahi hua. Is cart mein lagbhag {minutes} minute lagenge "
+                    "(simulated).",
+                )
+        await self.say(f"Cart · {total}", f"Cart ka total {total}")
+
+    async def do_status(self, reading, m, scene, plan):
+        await orders.status(self)
+
+    async def do_past(self, reading, m, scene, plan):
+        await orders.past(self, OrderRequest("repeat", usual=reading.detail == "usual"))
+
+    async def do_review(self, reading, m, scene, plan):
+        self.intent = "preview"
+        self.memory["last_op"] = "preview"
+        await consent.preview(self)
+
+    async def do_review_again(self, reading, m, scene, plan):
+        """A loose yes is never an approval. Show the same order again and ask for a clear one."""
+        await self.say(
+            "I need a clear yes before I order. Here is the review again: reply “yes” to confirm.",
+            "Order se pehle saaf haan chahiye. Review phir se dekhein aur “haan” likhein.",
+        )
+        await self.do_review(reading, m, scene, plan)
+
+    # Cart changes. The baseline `edit` keeps every version, limit and restaurant check.
+
+    async def do_add(self, reading, m, scene, plan):
+        self.intent = "add"
+        cards = self.memory.get("cards", [])
+        number = cards.index(self.card(m)) + 1
+        self.memory["edit"] = self.memory["last_op"] = "add"
+        await self.edit(_plan("add", number, reading.count), None)
+
+    async def do_change(self, reading, m, scene, plan):
+        basket = await self.cart()
+        if not basket.lines:
+            raise Ask("dish")
+        recent = [x for x in basket.lines if x.dish.id == self.memory.get("last")]
+        line = basket.lines[0] if len(basket.lines) == 1 else recent[0] if recent and m.any(
+            "this", "more"
+        ) else None
+        count, now = reading.count or 1, line.quantity if line else 0
+        if reading.detail != "to" and not line:
+            raise Ask("line")
+        if reading.detail == "half" and now % 2:
+            raise Ask("quantity")
+        target = {
+            "to": count, "more": now + count, "less": now - count, "double": now * 2,
+            "half": now // 2,
+        }[reading.detail]
+        if not 1 <= target <= 99:
+            raise Ask("quantity")
+        self.memory["edit"] = self.memory["last_op"] = self.intent = "set"
+        if not reading.sure:
+            self.memory["pending"] = "quantity"
+            await self.emit("clarification_required", reason="quantity")
+            name = line.dish.name if line else "it"
+            return await self.say(
+                f"Should {name} be {target}? Say “make it {target}” and I'll change it.",
+                f"{name} {target} kar doon? “{target} kar do” likhein.",
+            )
+        if reading.detail == "more":
+            self.intent = "add"
+            return await self.edit(_plan("add", None, count, words="more last"), None, basket)
+        await self.edit(
+            _plan("set", None, target, words="last" if line and recent == [line] else ""),
+            None, basket,
+        )
+
+    async def do_remove(self, reading, m, scene, plan):
+        self.intent = "remove"
+        basket = await self.cart()
+        if not basket.lines:
+            return await self.say("Your cart is already empty.", "Cart pehle se khaali hai.")
+        self.memory["edit"] = self.memory["last_op"] = "remove"
+        names = ", ".join(line.dish.name for line in basket.lines)
+        if not reading.sure:
+            self.memory["pending"] = "line"
+            self.memory["line_version"] = basket.version
+            await self.emit("clarification_required", reason="line")
+            return await self.say(
+                f"Your cart has {names}. Say “remove it” or “empty my cart” if you want it gone. "
+                "I haven't changed anything.",
+                f"Cart mein {names} hai. Hatana ho to “isko hatao” ya “cart khali karo” likhein. "
+                "Abhi kuch nahi badla.",
+            )
+        if reading.detail != "all" or len(basket.lines) == 1:
+            line = m.index if m.index and m.index > 0 else None
+            return await self.edit(_plan("remove", line), None, basket)
+        self.call.allow(len(basket.lines))
+        for number, line in enumerate(basket.lines):
+            basket = await self.call(
+                "add_to_cart", dish_id=line.dish.id, quantity=0, operation="set",
+                limits=self.memory["limits"], expected_version=basket.version,
+                idempotency_key=self.key(f"clear{number}"),
+            )
+            self.memory["cart_ref"] = [str(basket.cart_id), basket.version]
+            self.memory["cart_lines"] = len(basket.lines)
+        await self.emit("cart_updated", cart=basket.model_dump(mode="json"))
+        await self.say("Your cart is empty now.", "Cart ab khaali hai.")
+
+    async def do_swap(self, reading, m, scene, plan):
+        self.intent = "swap"
+        self.memory["edit"] = self.memory["last_op"] = "swap"
+        milder = m.any("mild", "less", "light") or m.negative and m.any("spicy", "hot")
+        await self.edit(_plan("swap", mild=milder), None)
+
+    # Finding food.
+
+    async def do_menu(self, reading, m, scene, plan):
+        self.memory["last_op"] = "menu"
+        await self.find(_plan("menu"), self.card(m)["restaurant"]["id"])
+
+    async def do_search(self, reading, m, scene, plan):
+        self.intent = self.memory["last_op"] = "search"
+        name = " ".join(w for w in reading.detail.split() if len(w) > 1)
+        filters = dict(plan.filters) if plan else {}
+        if name in CUISINE_TERMS:
+            filters["cuisine"], name = CUISINE_TERMS[name], ""
+        # Try the words as written, then only those that are certainly food.
+        food = " ".join(w for w in name.split() if w in FOOD or label(w))
+        await self.recommend(reading.wish, m, filters, name, food)
+
+    async def do_suggest(self, reading, m, scene, plan):
+        self.intent = self.memory["last_op"] = "search"
+        filters = dict(plan.filters) if plan else {}
+        if reading.detail == "avoid":
+            names = ", ".join(name.replace("_", " ") for name in m.allergens)
+            await self.say(
+                f"I'll keep dishes that list {names} out of this chat.",
+                f"Is chat mein {names} wali dishes nahi dikhaunga.",
+            )
+        for key in ("min_spice", "max_spice", "spice_level"):
+            if reading.wish.min_spice is not None or reading.wish.max_spice is not None:
+                filters.pop(key, None)
+        await self.recommend(reading.wish, m, filters)
+
+    def period(self, name="now"):
+        now = classify_meal_period(self.now())
+        if name == "brunch":
+            return "breakfast" if now in {"breakfast", "late_night"} else "lunch"
+        return now if name in {"now", ""} else name
+
+    async def recommend(self, wish, m, filters, query="", food=""):
+        """Rank real matches. Everything shown came from the search tool under current limits."""
+        shown = self.memory.get("cards", [])
+        limits = dict(self.memory["limits"], **filters)
+        for name, value in (("min_spice", wish.min_spice), ("max_spice", wish.max_spice)):
+            if value is not None:
+                limits[name] = value
+        if wish.cuisine:
+            limits["cuisine"] = wish.cuisine
+        prices = [card["dish"]["price"] for card in shown]
+        if wish.cheaper and prices and min(prices) > 1:
+            limits["max_price"] = min(limits.get("max_price", 10**5), min(prices) - 1)
+        period, asked = self.period(wish.meal), query
+        units = m.count if m.count and not m.any("when") else 1
+        found = await self.gather(limits, query, period if wish.meal and not query else "", units)
+        missed = []
+        for shorter in dict.fromkeys((food, re.sub(r"s\b", "", food))):
+            if not found and shorter and shorter != query:
+                query = shorter
+                found = await self.gather(limits, query, "", units)
+        if not found and wish.cheaper:
+            limits.pop("max_price", None)
+            return await self.say(
+                "Those are already the lowest prices I can find within your limits. Try another "
+                "dish or cuisine.",
+                "Aapki limits mein isse sasta kuch nahi mila. Koi aur dish ya cuisine try karein.",
+            )
+        if not found and wish.cuisine == "dessert" and not query:
+            limits.pop("cuisine")  # Other places sell sweets too. Still only sweet dishes.
+            for word in ("jamun", "brownie", "kheer"):
+                found += await self.gather(limits, word, "", units)
+        if not found and wish.inferred and limits.pop("cuisine", None):
+            missed.append(f"{wish.cuisine} places")
+            found = await self.gather(limits, query, period, units)
+        if wish.others:
+            ids = {card["dish"]["id"] for card in shown}
+            found = [x for x in found if x.dish.id not in ids] or found
+        if not found:
+            # The baseline search explains why: diet, allergens, budget, time or no such dish.
+            empty = _plan("search")
+            empty.query, empty.filters = asked, dict(filters)
+            return await self.find(empty)
+        keys = {
+            "price": lambda x: (x.dish.price, x.dish.id),
+            "eta": lambda x: (x.eta.total_minutes or 10**6, x.dish.id),
+            "rating": lambda x: (-x.restaurant.rating, -x.dish.rating, x.dish.id),
+            "fit": lambda x: (
+                -_score_match(x, period, parse_open_hours(x.restaurant.open_hours))[0], x.dish.id
+            ),
+        }
+        chosen, names = [], set()
+        ranked = sorted(found, key=keys[wish.order])
+        for match in ranked:  # Five different dishes, when there are five.
+            if match.dish.name not in names or query:
+                names.add(match.dish.name)
+                chosen.append(match)
+        self.memory["cards"] = [x.model_dump(mode="json") for x in chosen[:5]]
+        self.memory["cards_turn"] = str(self.turn.request_id)
+        self.memory["units"] = units
+        await self.emit("recommendations", cards=self.memory["cards"])
+        await self.explain(wish, period, missed, query)
+
+    async def gather(self, limits, query, period, units=1):
+        """Search pages, plus the two dishes most typical of a meal. One dish per restaurant."""
+        cap = self.memory["limits"].get("max_total_paise")
+        base = dict(limits, limit=50)
+        if query:
+            base["query"] = query
+        page = await self.call("search_restaurants", **base)
+        found = list(page.matches)
+        cap = min(filter(None, (cap, page.constraints.max_total_paise)), default=None)
+        if found and period and "cuisine" not in limits:
+            for word in _PERIOD_KEYWORDS[period][:2]:
+                extra = await self.call("search_restaurants", **dict(limits, query=word, limit=10))
+                found += extra.matches
+        unique = {x.dish.id: x for x in found if not cap or x.dish.price * 100 * units <= cap}
+        return list(unique.values())
+
+    async def explain(self, wish, period, missed, query):
+        english, hindi = PERIOD[period]
+        now = self.now()
+        clock = f"{now.hour % 12 or 12}:{now:%M} {'am' if now.hour < 12 else 'pm'}"
+        if missed:
+            await self.say(
+                f"I found no {' or '.join(missed)} within your limits, so here is what does fit.",
+                "Aapki limits mein woh nahi mila, isliye yeh options hain.",
+            )
+        if wish.meal == "brunch":
+            text = (f"Menus have no brunch label, so I looked at {english} dishes.",
+                    f"Menu mein brunch nahi hai, isliye {hindi} ki dishes dekhi.")
+        elif wish.meal == "now":
+            text = (f"It's {clock}, so I looked for {english}.",
+                    f"Abhi {clock} hai, isliye {hindi}.")
+        elif wish.meal:
+            text = (f"Here are ideas for {english}.", f"{hindi.capitalize()} ke liye yeh options.")
+        elif wish.order == "price":
+            text = ("Lowest prices first.", "Sabse kam daam pehle.")
+        elif wish.order == "eta":
+            text = ("Fastest estimated delivery first. Times are simulated.",
+                    "Sabse jaldi pahunchne wale pehle. Samay simulated hai.")
+        elif wish.order == "rating":
+            text = ("Highest-rated restaurants first.", "Sabse achhi rating wale pehle.")
+        else:
+            text = ("Here are matching options.", "Yeh options mile.")
+        notes = []
+        if wish.untracked:
+            notes.append(("Menus don't record that kind of detail, so I went by cuisine and dish "
+                          "name.", "Menu mein yeh jankari nahi hai, isliye cuisine aur naam se."))
+        if wish.min_spice is not None or wish.max_spice is not None:
+            notes.append(("Spice levels come from the menus and can't be guaranteed.",
+                          "Spice level menu se hai, guarantee nahi."))
+        notes.append(("Cross-contact is unknown.", "Cross-contact ka pata nahi hai."))
+        await self.say(*(" ".join(part) for part in zip(text, *notes, strict=True)))
+        if wish.open:
+            self.memory["pending"] = "dish"
+            await self.emit("clarification_required", reason="dish")
+            await self.say(
+                "What are you in the mood for: something spicy, mild, sweet or quick?",
+                "Kya mann hai: teekha, halka, meetha ya jaldi milne wala?",
+            )

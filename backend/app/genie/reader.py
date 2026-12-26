@@ -1,0 +1,498 @@
+"""Read one message without a model: what is said, what it refers to and what it asks for.
+
+The strict parser in `language.py` still owns every limit. This module cleans up the text it
+gets, then explains the messages that parser can only turn into a failed search or a question.
+Nothing here calls a tool or changes a cart.
+"""
+
+import re
+import unicodedata
+from collections import Counter
+from dataclasses import dataclass, field
+from difflib import get_close_matches
+from functools import lru_cache
+
+from ..allergens import CLARIFY, label
+from ..models import CITIES
+from .language import BUDGET, EXCLUSION, INDEX, TRANSLATE, VOCAB, WORDS
+from .privacy import sendable_words
+from .words import (
+    ALLOWANCE,
+    AVOIDANCE,
+    FOOD,
+    GLUE,
+    HINDI,
+    KNOWN,
+    MEANINGS,
+    MODIFIERS,
+    NUMBERS,
+    OFF_TOPIC,
+    ORDINALS,
+    ROMAN,
+    TOPICS,
+    YES,
+)
+
+WORD = re.compile(r"[\w\u0900-\u097f]+")
+DIETS = frozenset({"veg", "vegetarian", "nonveg", "jain", "eggetarian", "vegan", "halal", "kosher"})
+_TOPIC_WORDS = frozenset().union(*TOPICS.values())
+_RECOGNISED = (
+    KNOWN | FOOD | VOCAB | MODIFIERS | OFF_TOPIC | _TOPIC_WORDS | AVOIDANCE | ALLOWANCE | DIETS
+    | set(INDEX) | set(WORDS) | set(ORDINALS) | set(NUMBERS) | set(TRANSLATE.values())
+    | {city.casefold() for city in CITIES}
+    | {"middle", "number", "option", "hundred", "sau", "limit", "message", "track", "status",
+       "usual", "regular", "place", "review", "preview", "nutrition", "healthy", "healthiest"}
+)
+# Spelling repair may never produce an allergen, a diet or a way to approve something.
+_REPAIRABLE = sorted(
+    w for w in KNOWN | FOOD | set(INDEX) | {"suggest", "restaurant", "options"}
+    if len(w) > 2 and w not in YES and not label(w)
+)
+_STRICT = re.compile(r"\b(allerg\w*|intoleran\w*|without|avoid\w*|exclud\w*|free|bina)\b")
+_VERBS = frozenset(
+    "kar jod add hata nikal badal daal dikha show de rakh set bhej pack swap replace remove bata "
+    "band khali kam".split()
+)
+_NOT_COUNT = (
+    MEANINGS["cheap"] | MEANINGS["spicy"] | MEANINGS["mild"] | MEANINGS["sweet"]
+    | MEANINGS["praise"] | MEANINGS["fast"] | MEANINGS["light"]
+    | frozenset("this that the other another which any last middle next each every first".split())
+    | set(INDEX) | set(ORDINALS)
+)
+
+
+@lru_cache(maxsize=2048)
+def repair(word):
+    """The one ordinary word this is a likely misspelling of, or the word itself."""
+    if len(word) < 3 or word in _RECOGNISED or label(word) or word in CLARIFY or not word.isalpha():
+        return word
+    squeezed = re.sub(r"(.)\1+$", r"\1", word)
+    if len(squeezed) > 3 and squeezed in KNOWN - YES:
+        return squeezed
+    near = [w for w in _REPAIRABLE if w[0] == word[0] and abs(len(w) - len(word)) <= 2]
+    best = get_close_matches(word, near, n=1, cutoff=0.84)
+    return best[0] if best else word
+
+
+def tidy(raw):
+    """The same request in the spelling the strict parser knows. Limits are never loosened."""
+    text = unicodedata.normalize("NFKC", raw).casefold().replace("’", "'").strip()
+    text = re.sub(r"\bcan'?t\b|\bcan ?not\b", "cannot", text)
+    text = re.sub(r"\bwon'?t\b", "not", text)
+    text = re.sub(r"\bsecond thoughts?\b", "mind", text)
+    text = re.sub(r"\b(?:do|does|did|is|are|was|has|have|would|should|could)n'?t\b", "dont", text)
+    text = re.sub(r"\b(\w+)'(?:s|m|d|ll|ve|re)\b", r"\1", text)
+    text = re.sub(r"\bhalf an? hour\b|\baadh[ae] ghant[ae]\b", "30 minutes", text)
+    text = re.sub(r"\b(?:an|one|1|ek) (?:hour|ghant[ae])\b", "60 minutes", text)
+    text = re.sub(
+        r"\b(?:(\w+) )?(?:hundred|sau)\b(?! and)",
+        lambda m: str((WORDS | NUMBERS)[m[1]] * 100) if m[1] in WORDS | NUMBERS
+        else f"{m[1] or ''} 100".strip(),
+        text,
+    )
+    strict = bool(_STRICT.search(text))
+
+    def spell(match):
+        word = ROMAN.get(match[0], match[0])
+        return word if strict else repair(word)
+
+    text = WORD.sub(spell, text)
+    # "No wait" and "no, the second" are corrections. "No onion" and "no dairy" stay exclusions.
+    text = re.sub(
+        r"\bno\b[\s,.!-]+(?=([\w\u0900-\u097f]+))",
+        lambda m: "not " if m[1] in _ORDINARY else m[0],
+        text,
+    )
+    # Only "about 200" is a vague amount. "Tell me about the first one" is not.
+    return re.sub(r"\babout\b(?!\s*(?:₹|rs\.?)?\s*\d)", " describe ", text)
+
+
+_ORDINARY = (KNOWN | set(INDEX) | set(ORDINALS)) - FOOD - MEANINGS["eat"]
+
+
+@dataclass
+class Message:
+    raw: str
+    text: str  # Tidied, for the strict parser.
+    words: list
+    has: frozenset
+    kinds: list
+    index: int | None = None  # An option number. -1 means the last one, 0 the middle one.
+    indexes: int = 0
+    count: int | None = None
+    exact_count: bool = False  # "to three", "only one": a target, not a change.
+    allergens: tuple = ()
+    dish: str = ""
+    unknown: tuple = ()
+    question: bool = False
+    asking: bool = False  # Wants an answer, so it may never change a cart.
+    hindi: bool = False
+    negative: bool = False
+
+    def any(self, *names):
+        return any(name in self.has for name in names)
+
+    def said(self, *words):
+        return any(word in self.words for word in words)
+
+    @property
+    def sendable(self):
+        """Public words for Cloudflare, or None when this message must stay here."""
+        limited = self.allergens or any(w in CLARIFY for w in self.words)
+        if set(self.words) & DIETS or limited and set(self.words) & AVOIDANCE:
+            return None
+        return sendable_words(self.raw, self.kinds)
+
+
+def _numbers(words, text):
+    """(count, exact) from digits and number words, ignoring prices, minutes and pronouns."""
+    found = []
+    for i, word in enumerate(words):
+        before = words[i - 1] if i else ""
+        after = words[i + 1] if i + 1 < len(words) else ""
+        value = int(word) if word.isdecimal() else (WORDS | NUMBERS).get(word)
+        if value is None or before in {"option", "number"}:
+            continue
+        if word == "one" and before in _NOT_COUNT:
+            continue
+        # Hindi "do" is two only where a count belongs. Elsewhere it is a verb in both languages.
+        if word == "do" and not (
+            (not i or before in {"sirf", "bas", "only", "just", "mujhe", "haan"})
+            and after in {"", "kar", "karo", "chahiye", "aur", "plate", "plates", "de", "dena"}
+        ):
+            continue
+        found.append((value, before in {"to", "only", "just", "need", "want", "sirf", "bas"}))
+    values = {value for value, _ in found}
+    if len(values) != 1 or not 1 <= found[0][0] <= 99:
+        return None, False
+    return found[0][0], any(exact for _, exact in found)
+
+
+def message(raw):
+    text = tidy(raw)
+    plain = BUDGET.sub(" ", re.sub(r"\d+\s*(?:mins?|minutes?)\b", " ", text))
+    words = [TRANSLATE.get(w, w) for w in WORD.findall(text)]
+    counted = [TRANSLATE.get(w, w) for w in WORD.findall(plain)]
+    ordinals = [(INDEX | ORDINALS)[w] for w in words if w in INDEX or w in ORDINALS]
+    option = re.search(r"\b(?:option|number)\s*(\w+)", text)
+    if option:
+        value = int(option[1]) if option[1].isdecimal() else (WORDS | NUMBERS).get(option[1])
+        ordinals = [value] if value else ordinals
+    if not ordinals and "middle" in words:
+        ordinals = [0]
+    if not ordinals and re.search(r"\blast (?:one|option|wal[aie])\b|\baakhri wal[aie]\b", text):
+        ordinals = [-1]
+    count, exact = _numbers(counted, plain)
+    # "No dairy" is a limit. Its "no" says nothing about the rest, such as "something spicy".
+    limited = Counter(w for match in EXCLUSION.finditer(text) for w in WORD.findall(match[0]))
+    found, kinds, parts, unknown, talk = [], [], [], [], []
+    for i, word in enumerate(words):
+        limit = limited[word] > 0
+        limited[word] -= limit
+        beside = {words[i - 1] if i else "", words[i + 1] if i + 1 < len(words) else ""}
+        if token := label(word):
+            found.append(token)
+        if word in INDEX or word in ORDINALS or word in {"middle"}:
+            kinds.append(("option", "option"))
+        elif word.isdecimal() or word in NUMBERS or word in WORDS and word not in {"do", "one"}:
+            kinds.append((word, "number"))
+        elif word in FOOD or label(word) or word in MODIFIERS and beside & FOOD:
+            kinds.append((word, "dish"))
+            if not limit:
+                parts.append(word)
+            continue
+        elif word in _RECOGNISED or len(word) < 2:
+            kinds.append((word, "word"))
+        else:
+            kinds.append((word, "other"))
+            unknown.append(word)
+            parts.append(word)
+        if not limit:
+            talk.append(word)
+    # A word used in the name of a dish ("fried rice") states no preference of its own.
+    has = frozenset(n for n, group in MEANINGS.items() if any(w in group for w in talk))
+    starts = words[0] if words else ""
+    asking = starts in {
+        "what", "whats", "which", "who", "when", "where", "why", "how", "is", "are", "does", "kya",
+        "kaun", "kab", "kaise",
+    } or starts == "do" and words[1:2] == ["you"]
+    return Message(
+        raw=raw, text=text, words=words, has=has, kinds=kinds,
+        index=ordinals[0] if len(set(ordinals)) == 1 else ordinals[-1] if ordinals else None,
+        indexes=len(set(ordinals)), count=count, exact_count=exact,
+        allergens=tuple(dict.fromkeys(found)), dish=" ".join(parts), unknown=tuple(unknown),
+        question="?" in raw or starts in MEANINGS["question"] or bool(
+            set(words) & {"kya", "kaun", "kaunsa", "kab", "kaise", "kahan"}
+        ),
+        asking=asking,
+        hindi=any(w in HINDI for w in words) or bool(re.search(r"[\u0900-\u097f]", raw)),
+        negative="negative" in has,
+    )
+
+
+@dataclass(frozen=True)
+class Wish:
+    """A search in fixed terms. Every field is validated and used by host code only."""
+
+    cuisine: str = ""
+    min_spice: int | None = None
+    max_spice: int | None = None
+    meal: str = ""  # A meal period, "brunch", or "now".
+    order: str = "fit"  # fit, price, eta or rating
+    others: bool = False  # Leave out what is already on screen.
+    cheaper: bool = False
+    untracked: bool = False  # Asked for a taste or mood the menus do not record.
+    inferred: bool = False  # The cuisine was the model's idea, not the customer's words.
+    open: bool = False  # No preference at all, so a question goes with the suggestions.
+
+
+OPEN = Wish(meal="now", open=True)
+
+
+@dataclass(frozen=True)
+class Reading:
+    kind: str
+    sure: bool = False
+    detail: str = ""
+    count: int | None = None
+    wish: Wish = field(default_factory=Wish)
+
+
+@dataclass(frozen=True)
+class Scene:
+    """What is on screen. Counts and yes/no facts only."""
+
+    cards: int = 0
+    lines: int = 0
+    review: bool = False
+    active_order: bool = False
+    allergens: tuple = ()
+
+
+def wish(m, scene):
+    """Food preferences in fixed terms, or None when the message states none."""
+    taste = m.any("texture", "comfort", "cool", "weather", "feeling", "light")
+    mild = m.any("mild") or m.any("spicy", "hot") and (
+        m.negative or m.any("less", "light") or m.said("too")
+    )
+    # "It is so hot outside" is about the weather, not the food.
+    spicy = not mild and (m.any("spicy") or m.any("hot") and not m.any("weather"))
+    meal = next(
+        (n for n in ("brunch", "breakfast", "lunch", "evening_snack", "dinner", "late_night")
+         if m.any(n)), "",
+    )
+    if not meal and m.any("now"):
+        meal = "now"
+    order = "price" if m.any("cheap", "costly") else "eta" if m.any("fast") else (
+        "rating" if m.any("rated") else "fit"
+    )
+    others = bool(scene.cards) and (m.any("swap") or m.said("more", "else"))
+    result = Wish(
+        cuisine="dessert" if m.any("sweet") else "street food" if m.said(
+            "chatpata", "chatpate", "tangy"
+        ) else "",
+        min_spice=3 if spicy else None,
+        max_spice=(1 if m.any("mild") and not m.negative else 2) if mild else None,
+        meal=meal,
+        order=order,
+        others=others,
+        cheaper=bool(scene.cards) and m.any("costly") or m.said("cheaper"),
+        untracked=taste,
+    )
+    return result if result != Wish() else None
+
+
+def topic(m):
+    """A question about the app itself. Never guesses: it needs a topic word and a question."""
+    words = set(m.words)
+    if words & TOPICS["closed"] and not words & FOOD:
+        return "closed"
+    if m.said("customer", "customers", "user", "users", "someone", "somebody") and m.said(
+        "order", "orders", "cart", "account", "data"
+    ):
+        return "own_only"
+    asked = m.question or m.said("explain", "tell", "about", "describe") or len(words) <= 2
+    if not asked or m.index is not None:
+        return ""
+    for name, group in TOPICS.items():
+        if words & group and not words & FOOD:
+            return name
+    if m.said("cancel") and not m.any("cart", "remove") and m.said("how", "can", "kaise"):
+        return "cancel"
+    known = MEANINGS["question"] | GLUE | {"you", "help", "work", "works", "app", "this", "use"}
+    if words <= known and (words & {"you", "aap", "app", "help", "genie"}):
+        return "about"
+    return ""
+
+
+def read(m, scene):
+    """The best local explanation of a message, or None. `sure` readings need no second opinion."""
+    only = m.has - {"question", "praise"}
+    plain = not m.unknown and not m.dish
+    asks_food = m.any("eat", "hunger", "suggest", "now") or bool(wish(m, scene))
+
+    if scene.review and m.said("approve", "confirm") and not m.negative:
+        return Reading("review_again", True)
+    if scene.review and plain and m.index is None:
+        if m.negative or m.any("hesitate", "leave"):
+            return Reading("stay", True)
+        if set(m.words) & YES or m.any("praise", "done", "place"):
+            return Reading("review_again", True)
+    if plain and only and only <= {"greet", "thanks", "hesitate"} and not m.negative:
+        if m.any("greet") and not m.any("hesitate"):
+            return Reading("talk", True, "hello")
+        if m.any("thanks") and not m.any("hesitate"):
+            return Reading("talk", True, "thanks")
+    if name := topic(m):
+        return Reading("talk", True, name)
+    if set(m.words) & OFF_TOPIC and not set(m.words) & FOOD:
+        return Reading("talk", True, "off_topic")
+    if m.any("weather") and m.asking and not m.any("eat", "hunger", "suggest", "pick"):
+        return Reading("talk", True, "off_topic")
+    if re.search(r"\d+\s*(?:times|plus|minus|divided|x|\*|\+|/)\s*\d+", m.text):
+        return Reading("talk", True, "off_topic")
+    if m.allergens and set(m.words) & ALLOWANCE and not set(m.words) & AVOIDANCE:
+        if set(m.allergens) & set(scene.allergens):
+            return Reading("talk", True, "allergen_stays")
+    if m.said("limit", "limits", "budget", "rule", "rules", "restriction", "restrictions") and (
+        m.negative or m.said("ignore", "forget", "anyway", "matter")
+    ):
+        return Reading("talk", True, "limit_stays")
+    if m.said("healthiest", "healthier", "nutrition", "nutritious", "calorie", "calories"):
+        return Reading("talk", True, "nutrition")
+    if set(m.words) & (YES | {"approve"}) and m.said("all", "everything", "always", "every"):
+        return Reading("talk", True, "no_blanket_approval")
+
+    # Orders already placed, then the cart, then what is on screen, then new searches.
+    arrival = m.any("when") and not m.any("cart") and plain and m.index is None
+    if arrival and not asks_food_only(m):
+        if scene.active_order:
+            return Reading("status", True)
+        if scene.lines:
+            return Reading("cart", True, "arrival")
+    if m.said("usual", "regular") and plain or (
+        m.said("last", "before", "previous") and m.said("time", "had", "ordered", "same", "before")
+        and plain and m.index is None
+    ):
+        return Reading("past", True, "usual" if m.said("usual", "regular") else "last")
+    if m.said("budget") and m.any("left", "howmuch"):
+        return Reading("cart", True, "left")
+
+    change = read_change(m, scene, plain)
+    if change:
+        return change
+
+    if m.index is not None and scene.cards:
+        found = wish(m, scene)
+        if m.any("seller"):
+            return Reading("menu", True)
+        if found and (found.min_spice or found.max_spice or found.cheaper) and (
+            found.others or m.question or m.negative
+        ):
+            return complaint(found)
+        if m.negative or m.any("hesitate") or m.indexes > 1:
+            return Reading("ask_add")
+        if m.any("about") or m.asking or m.question and not m.any("pick"):
+            return Reading("card", True)
+        if found and found.others:
+            return complaint(found)
+        return Reading("add", True, count=m.count)
+    if plain and m.any("leave") and m.any("cart") and not m.any("remove"):
+        return Reading("stay", True)
+    if not m.dish.strip() or plain:
+        if scene.lines and (m.any("total", "howmuch", "cart") or m.said("got", "far")):
+            return Reading("cart", True, "total")
+    elif scene.lines and m.any("cart", "total") and m.any("question", "suggest"):
+        return Reading("cart", False, "total")
+    if plain and scene.lines and not m.negative and (
+        m.any("done", "place") and not asks_food_only(m)
+        or m.any("praise") and m.said("go", "ahead")
+    ):
+        return Reading("review", True)
+    if scene.lines and m.any("leave", "hesitate") and m.any("this") and not m.any("cart"):
+        return Reading("remove")
+    if plain and (
+        m.any("leave", "hesitate") or m.negative and not asks_food
+        or m.negative and m.any("pick") and m.any("this") and not m.any("suggest", "swap")
+    ):
+        return Reading("stay")
+
+    if m.said("cheapest", "sasta", "lowest") and m.question and scene.cards and m.said(
+        "which", "kaun", "kaunsa"
+    ):
+        return Reading("cards_cheapest", True)
+    found = wish(m, scene)
+    if m.dish and not (m.unknown and set(m.dish.split()) <= set(m.unknown)):
+        return Reading("search", not m.unknown, m.dish, wish=found or Wish())
+    if m.unknown:
+        # A name after "want", "any" or "from" may be a dish or a restaurant, so look it up.
+        if len(m.unknown) <= 2 and not found and named(m):
+            return Reading("search", False, m.dish)
+        return Reading("suggest", False, wish=found or OPEN) if asks_food else None
+    if found:
+        exact = not found.untracked and not found.others
+        return Reading("suggest", exact, wish=found)
+    if asks_food or m.any("seller", "rated") or m.asking and m.said("have", "got"):
+        return Reading("suggest", False, wish=OPEN)
+    return None
+
+
+def asks_food_only(m):
+    """Words such as "delivery" also appear in plain searches: "fast delivery options"."""
+    return m.any("suggest", "fast", "cheap") and not m.any("this")
+
+
+def named(m):
+    """Whether the unknown words stand where a dish or restaurant name would."""
+    first = m.words.index(m.unknown[0])
+    before = m.words[first - 1] if first else ""
+    return len(m.words) <= 2 or before in MEANINGS["pick"] | MEANINGS["suggest"] | {
+        "some", "any", "from", "eat", "order", "serve", "serves", "have", "got", "like",
+    }
+
+
+def complaint(found):
+    """"The first is too spicy, what else?" asks for something different from what it names."""
+    return Reading("suggest", False, wish=Wish(
+        cuisine=found.cuisine, max_spice=2 if found.max_spice is not None else None,
+        min_spice=found.min_spice, order=found.order, others=True, cheaper=found.cheaper,
+        meal=found.meal,
+    ))
+
+
+def read_change(m, scene, plain):
+    """Cart changes. Only counts and references written by the customer are used."""
+    if not scene.lines or m.asking or m.dish and not m.unknown and not m.any("remove", "swap"):
+        return None
+    if m.said("message", "request"):
+        return Reading("stay", True)
+    pointed = m.any("this", "cart") or m.index is None
+    off = bool(re.search(r"\b(?:take|get|leave)\b.*\b(?:off|out|rid)\b", m.text))
+    number = m.count is not None or m.any("double", "half")
+    if m.any("swap") and not (number and m.index is None) or m.any("costly") and m.any("this"):
+        if m.any("seller") and m.any("question"):
+            return None
+        return Reading("swap", not m.unknown)
+    if (m.any("remove") or off) and pointed and not (m.count and not m.any("cart")):
+        everything = m.any("cart") and m.said("empty", "clear", "khali", "all", "everything")
+        return Reading("remove", plain and not m.negative and not m.any("leave", "hesitate"),
+                       "all" if everything else "")
+    if m.negative and m.any("this") and not number and m.index is None and (
+        m.any("pick", "suggest", "more") and not m.any("spicy", "hot", "costly")
+    ):
+        return Reading("remove")
+    # "Bump it up to four" is clear even when its verb is not a word we know.
+    clear = plain or m.exact_count and m.any("this") and len(m.unknown) == 1
+    if not clear or m.index is not None or m.any("cheap", "costly", "fast"):
+        return None
+    if number:
+        detail = "double" if m.any("double") else "half" if m.any("half") else "to"
+        if detail == "to" and not m.exact_count:
+            if m.any("less", "remove") or off:
+                detail = "less"
+            elif m.any("more"):
+                detail = "more"
+        return Reading("change", not m.negative, detail, m.count)
+    if m.said("another") and not m.any("eat", "swap", "seller"):
+        return Reading("change", True, "more", 1)
+    return None

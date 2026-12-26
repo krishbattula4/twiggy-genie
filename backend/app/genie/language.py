@@ -9,6 +9,8 @@ from ..allergens import normalize as allergen_key
 from ..commerce.cart import request_limits
 from ..commerce.contracts import Limits
 from ..models import CITIES
+from .privacy import personal, private
+from .words import FOOD, HINDI, KNOWN, MODIFIERS, OFF_TOPIC, ROMAN, TOPICS
 
 YES = {"yes", "confirm", "yes confirm", "haan", "haan confirm karo", "हाँ", "हां", "हाँ पक्का"}
 WORDS = {
@@ -173,10 +175,21 @@ def minimize(message):
     return " ".join(parts[:70])
 
 
+# Everyday words for hunger, mood, meals and replies, and public names of food.
+_ORDINARY = (KNOWN | HINDI | FOOD | MODIFIERS | OFF_TOPIC).union(
+    *TOPICS.values(), "don doesn didn isn aren wasn won couldn wouldn shouldn haven hasn".split()
+)
+
+
+def withheld(raw):
+    """Why a message has no saved text. Contact details are hidden, the rest is only not saved."""
+    return "sensitive" if private(raw) else "unsaved"
+
+
 def history_text(raw):
     """Retain exact, recognized ordering language only; never store unknown/private text."""
     text = normalize(raw)
-    if not text or BLOCK.search(raw.casefold()) or BLOCK.search(text):
+    if not text or personal(raw) or BLOCK.search(raw.casefold()) or BLOCK.search(text):
         return None
     if affirmative(raw):
         return raw
@@ -185,7 +198,7 @@ def history_text(raw):
     # Limit stored text to public ordering vocabulary and bounded amounts/quantities.
     # Unknown names, contact information, URLs, addresses and free-form identifiers
     # are intentionally omitted rather than reconstructed from intent.
-    if not re.fullmatch(r"[\w\u0900-\u097f\s₹,.?!'-]+", raw):
+    if not re.fullmatch(r"[\w\u0900-\u097f\s₹,.?!'’-]+", raw):
         return None
     if re.search(r"\d[\s.-]+\d", raw) or re.search(r"\d(?:\s+[₹.-])*\s+\d", text):
         return None
@@ -222,7 +235,7 @@ def history_text(raw):
         ):
             continue
         return None
-    safe = VOCAB | set(TRANSLATE.values()) | set(CUISINE_TERMS) | {
+    safe = _ORDINARY | VOCAB | set(TRANSLATE.values()) | set(CUISINE_TERMS) | {
         "yes", "confirm", "haan", "no", "nahi", "cancel", "track", "status",
         "and", "without", "avoid", "allergic", "allergy", "excluding", "exclude",
         "biryani", "dosa", "idli", "sambar", "paneer", "rice", "noodles", "dal",
@@ -237,8 +250,9 @@ def history_text(raw):
         "kadai", "chole", "bhature", "aloo", "rogan", "josh", "coastal", "large", "combo",
         "regular", "special",
     }
-    for word in text.split():
-        if word in safe or word in {"₹", ".", "-"} or label(word):
+    # "I'm" and "don't" are checked without their endings, which carry no information.
+    for word in normalize(re.sub(r"['’](?:m|d|s|t|ll|ve|re)\b", "", raw.casefold())).split():
+        if word in safe or word in {"₹", ".", "-"} or label(word) or word in ROMAN:
             continue
         if word.isdecimal() and 0 <= int(word) <= 99999:
             continue

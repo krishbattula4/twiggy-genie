@@ -22,12 +22,19 @@ from ..commerce_api import Work
 from ..inputs import Input
 from ..models import CloudflareConsent, Conversation, User
 from ..security import DB, Owner
-from . import store
+from . import assistant, store
 from .cloudflare import WorkersAI
 from .controller import Controller
-from .eligibility import CF_NOTICE, cf_configured, cf_consent_schema, cf_consented
+from .eligibility import (
+    CF_CONSENT_LIFETIME,
+    CF_NOTICE,
+    cf_configured,
+    cf_consent_schema,
+    cf_consent_until,
+    cf_consented,
+)
 from .gateway import connect
-from .language import history_text
+from .language import history_text, withheld
 
 router = APIRouter(prefix="/api/genie")
 
@@ -58,6 +65,17 @@ class Consent(Input):
 class CartSwitchDecision(Revision):
     action: UUID = Field(strict=False)
     accepted: bool
+
+
+def consent_id(request):
+    """One consent per password login: it survives renewal and never reaches another login.
+
+    A token without a login identity, such as an evaluation token, keeps its own consent.
+    """
+    state = request.state
+    if isinstance(request.app.state.provider, WorkersAI):
+        return state.login_id
+    return state.token_id
 
 
 @router.put("/cloudflare-consent")
@@ -94,11 +112,13 @@ def opt_in(payload: Consent, request: Request, owner: Owner, db: DB):
         insert(CloudflareConsent)
         .values(
             user_id=owner.id,
-            token_id=request.state.token_id,
+            token_id=consent_id(request),
             auth_version=owner.auth_version,
             notice=CF_NOTICE,
             accepted_at=now,
-            expires_at=request.state.token_expiry,
+            # Access ends sooner at logout or at the login's own two-hour stop.
+            expires_at=request.state.token_expiry
+            if request.state.login_id == request.state.token_id else now + CF_CONSENT_LIFETIME,
         )
         .on_conflict_do_nothing()
     )
@@ -112,7 +132,7 @@ def withdraw(request: Request, owner: Owner, db: DB):
         db.execute(
             delete(CloudflareConsent).where(
                 CloudflareConsent.user_id == owner.id,
-                CloudflareConsent.token_id == request.state.token_id,
+                CloudflareConsent.token_id.in_([request.state.login_id, request.state.token_id]),
             )
         )
         db.commit()
@@ -123,17 +143,23 @@ def withdraw(request: Request, owner: Owner, db: DB):
 def history(request: Request, owner: Owner, db: DB):
     state = request.app.state
     uid = owner.id
-    consented = cf_consent_schema(db) and cf_consented(db, uid, request.state.token_id)
+    login = consent_id(request)
+    consented = cf_consent_schema(db) and cf_consented(db, uid, login)
+    until = cf_consent_until(db, uid, login) if consented else None
     cf_offer = isinstance(state.provider, WorkersAI) and cf_configured(db)
     db.commit()  # Release authentication's connection before opening the store transaction.
     provider = state.provider
     ai = provider is not None
     if ai and hasattr(provider, "for_user"):
-        ai = provider.for_user(uid, request.state.token_id).available()
+        ai = provider.for_user(uid, login).available()
     return store.conversation(state.engine, uid) | {
         "ai": ai,
         "cloudflare_offer": cf_offer,
         "cloudflare_consented": consented,
+        "cloudflare_until": until,
+        # One word for the page. "limited" never says whose requests used the shared allowance.
+        "ai_status": "unavailable" if not cf_offer else "off" if not ai
+        else "ready" if store.cf_open(state.engine, uid) else "limited",
     }
 
 
@@ -156,7 +182,7 @@ async def turn(payload: Turn, request: Request, owner: Owner):
     reference = SimpleNamespace(id=owner.id, auth_version=owner.auth_version)
     auth = request.headers["authorization"]
     return StreamingResponse(
-        stream(state, reference, auth, payload, request.state.token_id),
+        stream(state, reference, auth, payload, consent_id(request)),
         media_type="text/event-stream",
         headers={"X-Accel-Buffering": "no"},
     )
@@ -218,6 +244,8 @@ async def produce(state, owner, auth, payload, queue, token_id):
         intent="request",
         user_text=history_text(payload.text),
     )
+    if record["user_text"] is None:
+        record["withheld"] = withheld(payload.text)  # The reason only, never the text.
     seq = 0
     started = {}
 
@@ -262,7 +290,7 @@ async def produce(state, owner, auth, payload, queue, token_id):
                 provider = provider.for_user(uid, token_id)
                 if not await asyncio.to_thread(provider.available):
                     provider = None
-            ctx = Controller(
+            ctx = (assistant.Assistant if assistant.enabled() else Controller)(
                 payload, memory, emit, provider, record["attempts"],
                 orders=lambda: asyncio.to_thread(store.order_references, state.engine, owner),
             )
