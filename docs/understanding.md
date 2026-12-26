@@ -1,6 +1,6 @@
 # Understanding everyday requests
 
-**Status, 2026-12-26.** `GENIE_UNDERSTANDING` is on in production since 13:27 IST. `GENIE_RECOVERY` is off, and this layer has never made a live model request. The privacy and [food search corrections](#food-search-and-limits) below are tested locally and **not deployed yet**. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
+**Status, 2026-12-26.** `GENIE_UNDERSTANDING` is on in production since 13:27 IST. `GENIE_RECOVERY` is off, and this layer has never made a live model request. The privacy and [food search corrections](#food-search-and-limits) below are live since 16:35 IST the same day, commit `7ccf5cf`. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
 
 Genie's first parser expects ordering language. It reads "I had a long day, surprise me" as a dish name and finds nothing. This layer reads the message first, and asks the model only when local code is unsure.
 
@@ -147,7 +147,9 @@ Run it from `backend` with `python -m evaluation.discovery`, or with `--sealed h
 
 ## Live check
 
-[Twelve fixed prompts](../backend/evaluation/conversation/live_gate.json) decide whether `GENIE_RECOVERY` stays on. They were chosen because local code is unsure about them, so they are not a random sample. Two were reworded on 2026-12-26, before any live request, because the stricter privacy rule kept the first wording local. Their wanted results did not change.
+[Twelve fixed prompts](../backend/evaluation/conversation/live_gate.json) decide whether `GENIE_RECOVERY` can be proposed for production. They were chosen because local code is unsure about them, so they are not a random sample. Two were reworded on 2026-12-26, before any live request, because the stricter privacy rule kept the first wording local. Their wanted results did not change.
+
+**Recovery stays off in production during the check.** The check starts the exact deployed commit as a private server on one computer, with recovery on in that process only. It uses the production database with the same restricted role, so the shared usage ledger, quota, consent and privacy rules all apply. Reply times from it include that computer's connection and are not hosted times.
 
 | Rule | Value |
 | --- | --- |
@@ -163,7 +165,8 @@ A local fallback never counts as correct. In a rehearsal with fake replies, a mo
 
 1. Done on 2026-12-26: website and backend deployed with both settings unset.
 2. Done on 2026-12-26: `GENIE_UNDERSTANDING=true`. Hosted ordering checks passed in local mode, and the usage ledger did not change.
-3. Next, with separate approval: deploy the corrections above. Only the backend changes, with no migration.
-4. Then, with separate approval: set `GENIE_RECOVERY=true` and run the live check once. If it fails or stops, set it to `false`. The better reading stays.
-5. To return to the earlier behaviour, set `GENIE_UNDERSTANDING=false`.
-6. To undo the release, redeploy the previous backend, then the previous website. There is no migration, and sessions opened on either version worked on the other in a local test. Customers have to enable AI again.
+3. Done on 2026-12-26: the corrections above deployed. Only the backend changed, with no migration. [Hosted checks](deployment-plan.md) passed.
+4. Next: run the live check once, as described above. If it fails or stops, recovery stays off. The better reading stays either way.
+5. Only if it passes, and with separate approval: set `GENIE_RECOVERY=true` in Render.
+6. To return to the earlier behaviour, set `GENIE_UNDERSTANDING=false`.
+7. To undo the release, redeploy the previous backend, then the previous website. There is no migration, and sessions opened on either version worked on the other in a local test. Customers have to enable AI again.
