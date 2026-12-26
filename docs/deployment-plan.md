@@ -4,12 +4,14 @@
 
 **Released 2026-12-26.** The consent line, consent that survives renewal and the [understanding layer](understanding.md#turning-it-on-and-off). `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off.
 
-**Next release, not approved yet.** Privacy, allergy, budget and search [corrections](understanding.md#food-search-and-limits) from branch `p13-e-privacy`. Backend only: no migration, no website change, no new dependency or setting.
+**Released 2026-12-26, later the same day.** Privacy, allergy, budget and search [corrections](understanding.md#food-search-and-limits), commit `7ccf5cf`. Backend only: no migration, no website change, no new dependency or setting. `AI_ENABLED` is true, `CF_QUOTA_MODE` is production, `GENIE_UNDERSTANDING` is true and `GENIE_RECOVERY` is false.
 
-1. Merge the reviewed commit to `main` and wait for CI on that commit.
-2. In Render check `AI_ENABLED=true`, `CF_QUOTA_MODE=production`, `GENIE_UNDERSTANDING=true` and `GENIE_RECOVERY=false`. Do not sync the Blueprint. Deploy exactly that commit.
-3. Check health, readiness and the deployed commit. In local mode try an allergy in Hindi script, "300 tak", an unclear allergy, a cart change and a review. The usage ledger must not change.
-4. If the service fails, fix forward or redeploy `a529595`. **That version is an emergency fallback, not a safe baseline:** it ignores allergies in Hindi script and several ways to state a budget. `GENIE_UNDERSTANDING=false` is no safer, because the older parser has the same gaps.
+- CI passed on that commit on `main` before the deployment.
+- Hosted checks in local mode passed: allergies in English, Hindi script and Hinglish, several allergens at once, budgets, open questions, cart changes, review, the eight MCP tools, the evaluation token and nine direct MCP searches. The same checks failed on the earlier release for "doodh", "300 tak" and "not under 300".
+- Two check runs through the website lost their connection within about a second of each other. The server had not restarted and logged no error. Both runs passed when repeated.
+- The usage ledger did not change and no model request was made.
+
+If the service fails, fix forward or redeploy `a529595`. **That version is an emergency fallback, not a safe baseline:** it ignores allergies in Hindi script and several ways to state a budget. `GENIE_UNDERSTANDING=false` is no safer, because the older parser has the same gaps.
 
 Keep `render.yaml` unchanged, because its template turns AI off and a sync could apply that to the live service. Change `GENIE_UNDERSTANDING` and `GENIE_RECOVERY` in the Render dashboard instead, one at a time.
 
