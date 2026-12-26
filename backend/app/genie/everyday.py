@@ -4,6 +4,7 @@ for help. Only fixed words and the customer's own numbers are used. Nothing here
 import re
 
 from .language import BUDGET, plain
+from .phrases import romanised
 from .words import FOOD, MEANINGS
 
 # "Increase the budget to 500", "budget badha ke 500": filler between the word and the amount.
@@ -19,6 +20,14 @@ _NO_BUDGET = re.compile(
     r"(?:(?:no|remove|clear|drop|delete|lift|cancel)\s+(?:(?:the|my|any|this|price|spending|upper)"
     r"\s+)*(?:budget|limit)|(?:budget|limit)\s+(?:hata\w*|nahi|nahin|mat\s+rakho))"
     r"(?:\s+(?:now|please|hai|do|please|anymore|any\s+more))*\W*$"
+)
+# "Budget is no issue", "price doesn't matter", "paise ki tension nahi"
+_ANY_PRICE = re.compile(
+    r"\b(?:price|money|budget|cost|paisa|paise|paison|rate)\b(?: (?:is|are|was|ki|ka|ke|to|koi|"
+    r"wali|baat|bhi))* (?:not (?:a|an|any) |no |doesn'?t |does not |don'?t )?(?:issue|problem|bar|"
+    r"object|constraint|matter|concern|tension|chinta|fikar|dikkat)s?\b"
+    r"(?: (?:nahi|nahin|at all|hai|for me))*"
+    r"|\bspend (?:whatever|as much as|any amount)\b|\bno (?:price|spending) (?:limit|bar)\b"
 )
 _ADDING = frozenset(
     "add daal daalo dal dalo daaldo jodo jod order take buy mangao mangwao lelo lena".split()
@@ -36,12 +45,31 @@ _ADDRESS = re.compile(
 _ORDER_NOW = re.compile(
     r"^(?:please |ok(?:ay)? |now |chalo |ab )*(?:place |confirm |complete )?"
     r"(?:my |the |this |it |yeh )*"
-    r"order(?: (?:it|this|now|please|place|kar|karo|kardo|karna|krdo|do|de|dijiye|dedo|hai|abhi))*"
+    r"order(?: (?:it|this|now|please|place|confirm|final|pakka|kar|karo|"
+    r"kardo|karna|krdo|do|de|dijiye|dedo|hai|abhi))*"
+    r"(?:[ ,]*(?:pakka|final|confirm|please))?"
     r"\W*$"
+)
+_NEXT = re.compile(
+    r"\bwhat(?:'s| is|s)? (?:next|now)\b|\bnext step\b|\bnow what\b"
+    r"|\bwhat (?:do|should|shall) (?:i|we) do(?: next| now)?\W*$"
+    r"|\bhow do (?:i|we) (?:proceed|go ahead|continue|finish)\b"
+    r"|\b(?:ab|aage|iske baad)(?: aage)? kya(?: (?:karna|karu|karun|karoon|kare|karein|karna))?"
+    r"(?: (?:hai|hoga|padega))?\W*$"
+)
+_PAY_NOW = re.compile(
+    r"\b(?:take me to|go to|proceed to|move to|jump to|open|show) (?:the )?"
+    r"(?:payment|checkout|billing)\b"
+    r"|\b(?:payment|checkout|billing)(?: (?:pe|par|page|ki taraf))? "
+    r"(?:le chalo|chalo|chalte|chalein|jao|jana|kar do|karo|kardo|karna|kar)\b"
 )
 _HELP = (
     ("diets", re.compile(
-        r"\bwhat (?:does|do|is) (?:the )?(?:jain|veg|non ?veg|eggetarian)(?: \w+)? "
+        r"\b(?:difference|differ|farak|fark|farq|antar|compare)\b"
+        r"(?=.*\b(?:jain|veg|non ?veg|vegetarian|eggetarian)\b)"
+        r"|\b(?:jain|veg|vegetarian|non ?veg|eggetarian)\b.*\b(?:difference|farak|fark|farq|antar|"
+        r"kise kehte|kisko kehte|kya hota|kya hoti|ka matlab)\b"
+        r"|\bwhat (?:does|do|is) (?:the )?(?:jain|veg|non ?veg|eggetarian)(?: \w+)? "
         r"(?:mean|stand for)\b"
         r"|\bmeaning of (?:jain|veg|non ?veg|eggetarian)\b"
         r"|\b(?:jain|veg|non ?veg|eggetarian)(?: \w+)? (?:ka matlab|matlab kya|kya hota)\b"
@@ -71,7 +99,7 @@ def help_topic(m):
     """A help answer for a question no menu can answer, or an empty string."""
     if set(m.words) & FOOD or m.index is not None:
         return ""
-    text = " ".join(re.sub(r"[^\w\s]", " ", m.raw.casefold()).split())
+    text = " ".join(re.sub(r"[^\w\s\u0900-\u097f]", " ", romanised(m.raw)).split())
     return next((name for name, pattern in _HELP if pattern.search(text)), "")
 
 
@@ -81,8 +109,16 @@ def changes_address(raw):
 
 def orders_now(m):
     """"Order kar do" with dishes in the cart: ready to see the review."""
-    text = " ".join(m.raw.casefold().split())
+    text = " ".join(romanised(m.raw).casefold().split())
     return bool(_ORDER_NOW.search(text)) and len(text.split()) > 1
+
+
+def next_step(m):
+    """"Looks good, what's next?" after filling the cart. The next step is the review."""
+    text = " ".join(romanised(m.raw).casefold().replace("\u2019", "'").split())
+    if _PAY_NOW.search(text) and not (m.asking or m.negative or m.any("hesitate")):
+        return True
+    return bool(_NEXT.search(text)) and not (m.dish or m.unknown or m.negative or m.allergens)
 
 
 def tidy_budget(text):
@@ -117,7 +153,13 @@ def only_budget(m):
 
 
 def no_budget(m):
-    return bool(_NO_BUDGET.search(" ".join(m.raw.casefold().split())))
+    text = " ".join(m.raw.casefold().split())
+    if _NO_BUDGET.search(text):
+        return True
+    said = _ANY_PRICE.search(text)
+    free = said and re.search(r"\b(?:not?|nahi|nahin|doesn'?t|don'?t|whatever|any|much)\b", said[0])
+    limited = re.search(r"\d|\b(?:but|lekin|par|except)\b", text)
+    return bool(free) and not (limited or set(m.dish.split()) & FOOD)
 
 
 def chosen(m, cards):

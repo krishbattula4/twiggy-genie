@@ -14,6 +14,7 @@ from functools import lru_cache
 from ..allergens import CLARIFY, SYNONYMS, label
 from ..models import CITIES
 from .language import BUDGET, EXCLUSION, INDEX, VOCAB, WORDS
+from .mentions import HARMLESS
 from .phrases import MIN_PRICE, plain
 from .privacy import ORDER_NUMBER, seen, sendable_words
 from .words import (
@@ -78,6 +79,11 @@ _SUPPOSED = re.compile(
     r"too (?:many|much)|zyada hai|(?:was|were) (?:going|about)|"
     r"if (?:it|i|we|you|that|there|they)|cannot|can't|cant|"
     r"(?:i|we|they|he|she|that) would(?! (?:like|love)))\b"
+)
+_DENIED = re.compile(  # "Never said I wanted another one"
+    r"\b(?:never|did(?: not|n't)|dont|don't|do not) (?:remember )?"
+    r"(?:said|say|asked|ask|told|wanted|meant|mean|ordered|recall|kaha|bola)\b"
+    r"|\b(?:maine|humne) (?:kab|nahi)\b|\bnahi (?:kaha|bola|maanga|manga)\b"
 )
 _REFUSAL = re.compile(
     r"^(?:no|nope|nahi|nahin)\b(?! (?:gluten|egg|dairy|spice))"
@@ -251,6 +257,19 @@ def tidy(raw, mend=True):
         return repair(word) if mend and not strict else word
 
     text = WORD.sub(spell, text)
+    text = re.sub(r"(?<!\w)#\s?(\d)\b", r"option \1", text)
+    text = re.sub(  # "Order dene se pehle" means before. Only "pehle wala" is the first one.
+        r"\bpa?e?hle\b(?! (?:waa?l[aei]|number|no\b|option|one\b|dish\b))|(?<=\bse )pa?e?hle\b",
+        "before", text,
+    )
+    text = re.sub(r"\bpa?e?hle(?= (?:waa?l[aei]|number|option)\b)", "pehla", text)
+    text = _RAISED.sub(lambda m: f"make it {next(filter(None, m.groups()))}", text)
+    # "2 number wala" names an option. It never asks for two.
+    text = re.sub(
+        r"\b(\w+) (?:number|no\.?) (?=(?:waa?l[aei]|ko|one|option|dish)\b)",
+        lambda m: f"option {_which(m[1])} " if _which(m[1]) else m[0],
+        text,
+    )
     # "No wait" and "no, the second" are corrections. "No onion" and "no dairy" stay exclusions.
     text = re.sub(
         r"\bno\b[\s,.!-]+(?=([\w\u0900-\u097f]+))",
@@ -259,6 +278,23 @@ def tidy(raw, mend=True):
     )
     # Only "about 200" is a vague amount. "Tell me about the first one" is not.
     return re.sub(r"\babout\b(?!\s*(?:₹|rs\.?)?\s*\d)", " describe ", text)
+
+
+_AMOUNT_WORD = "|".join(sorted({*WORDS, *NUMBERS} - {"do", "one", "ek"}, key=len, reverse=True))
+_RAISED = re.compile(  # "Increase from two to four", "plates badha ke 6 kar dijiye"
+    r"\b(?:increase|raise|bump|reduce|lower|change|take|bring|move)(?: \w+){0,3}? from \w+ to "
+    rf"(\d{{1,2}}|{_AMOUNT_WORD})\b"
+    r"|\b(?:(?:isko|ise|iski|plates?|matra|quantity|ginti) )+(?:badha|badhakar|ghata|ghatakar)"
+    rf"(?: (?:ke|kar|kar ke))? (\d{{1,2}}|{_AMOUNT_WORD})(?: plates?)? "
+    r"(?:kar (?:do|dijiye|dena|dein|de)|kardo|karo)\b"
+)
+
+
+def _which(word):
+    """The option a number word names. "Do number wala" is the second one."""
+    if word.isdecimal():
+        return int(word) if len(word) < 3 else None
+    return (WORDS | NUMBERS | {"ek": 1, "do": 2}).get(word)
 
 
 _ORDINARY = (KNOWN | set(INDEX) | set(ORDINALS)) - FOOD - MEANINGS["eat"]
@@ -331,7 +367,9 @@ def _numbers(words, text):
 
 _STRAY = re.compile(
     r"(?<![\d.])(?:[3-9]\d|\d{3,})(?!\d|\s*\.\s*\d|"
-    r"\s*(?:units?|plates?|portions?|servings?|people|persons?|log)\b)"
+    r"\s*(?:units?|plates?|portions?|servings?|people|persons?|log|logo|logon|guests?|kids|"
+    r"students?|members?|friends?|bande|mehmaan|km|kms|kilometers?|calories|cals?|kcal|grams?|gms?|"
+    r"kg|percent|years?|saal|days?|din|marks?|runs?|rows?|seats?|times|degrees?|baje|hours?)\b)"
 )
 _NEGATED_DIET = re.compile(
     r"\b(?:no|not|dont|never|cannot)(?: (?:a|an|really|pure|strictly|eat|want|like))* "
@@ -339,15 +377,51 @@ _NEGATED_DIET = re.compile(
 )
 
 
+# Each family keeps its own rules on these days, so the customer names the diet.
+_FAST = re.compile(
+    r"\b(?:vrat|vrath|upvas|upwas|upvaas|navratri|navratra|navaratri|ekadashi|"
+    r"(?:shravan|sawan|saavan) (?:ka mahina|ke somvar|somvar|month|mein|chal)|paryushan|"
+    r"satvik|sattvik|sattvic|satvic)\b|\b(?:am|are|is|i'm|im|we're|while|been) fasting\b"
+    r"|\banimal products?\b"
+)
+
+
+_ANIMALS = r"(?:chicken|fish|mutton|seafood|prawns?|beef|pork|lamb)"
+_MEATY = re.compile(
+    rf"\b(?:meats?|flesh|maas|maans|gosht|nonveg)\b|\b{_ANIMALS}\b.*\b(?!egg){_ANIMALS}\b"
+)
+_FLESH = re.compile(r"\b(?:meats?|flesh|maas|maans|gosht|nonveg)\b")
+_MEAT_WANTED = MEANINGS["suggest"] | MEANINGS["pick"] | MEANINGS["hunger"] | frozenset(
+    "eat like love prefer craving chahiye pasand khana khilao some more extra best good".split()
+)
+_NO_MEAT = MEANINGS["negative"] | frozenset(
+    "band mana parhez chhod chod chhoda skip skipping avoid avoiding quit stopped off without "
+    "given gave giving left leave limited alag door bachna paap sin against".split()
+)
+_MEAT_FINE = re.compile(
+    r"\b(?:mind|problems?|issues?|dikkat|restrictions?|limits?|only|just|enough|bad|wrong|forget|"
+    r"today|tonight|biryani|curry|tikka|or|ya)\b"
+)
+
+
 def _diet_doubt(text, words, unknown):
     """Turned down, contradicted, misspelled or not on any menu: "pescatarian", "veg or nonveg"."""
     text = re.sub(r"\bnon[ -]veg(?:etarian)?\b", "nonveg", text)
     named = set(WORD.findall(text)) & DIETS
+    if named <= {"nonveg"} and _MEATY.search(text) and not _MEAT_FINE.search(text) and (
+        set(words) & _NO_MEAT
+        or _FLESH.search(text) and not set(words) & _MEAT_WANTED and set(unknown) - HARMLESS
+    ):
+        return True  # Meat is turned down in words nobody listed. Never carry on as if it were not.
     return bool(
         _NEGATED_DIET.search(text) or "nonveg" in named and len(named) > 1
+        or not named and _FAST.search(text)
         or re.search(r"\b(?:on|follow|following) (?:a |an |my )?(?:\w+ )?diet\b|\bplant[ -]based\b",
                      text)
-        or any(w.endswith("tarian") or len(w) > 3 and near_to(w, DIETS) for w in unknown)
+        or any(
+            w.endswith("tarian") or len(w) > 3 and w not in REAL_WORDS and near_to(w, DIETS)
+            for w in unknown
+        )
     )
 
 
@@ -415,7 +489,7 @@ def message(raw):
         unwanted=refused_food, full=bool(full),
         drinks=_drinks(said, words, refused_food, has),
         stray=bool(_STRAY.search(uncounted)),
-        slips=tuple(w for w in unknown if near_to(w, REFUSALS)),
+        slips=tuple(w for w in unknown if w not in REAL_WORDS and near_to(w, REFUSALS)),
         diet_doubt=_diet_doubt(text, words, unknown),
         allergens=tuple(dict.fromkeys(found)), dish=" ".join(parts), unknown=tuple(unknown),
         question="?" in raw or starts in MEANINGS["question"] or bool(
@@ -551,8 +625,10 @@ def read(m, scene):
     if name := topic(m):
         return Reading("talk", True, name)
     if set(m.words) & OFF_TOPIC and not set(m.words) & FOOD:
+        if hungry(m) and not m.asking:  # "Something to eat during a movie"
+            return Reading("suggest", False, wish=wish(m, scene) or OPEN)
         # "Something for the movie" may be about food. "Tell me the score" is not.
-        return Reading("talk", not m.any("hunger", "eat", "suggest"), "off_topic")
+        return Reading("talk", not m.any("suggest"), "off_topic")
     if m.any("weather") and m.asking and not m.any("eat", "hunger", "suggest", "pick"):
         return Reading("talk", True, "off_topic")
     if re.search(r"\d+\s*(?:times|plus|minus|divided|x|\*|\+|/)\s*\d+", m.text):
@@ -597,12 +673,16 @@ def read(m, scene):
             found.others or m.question or m.negative
         ):
             return complaint(found)
+        if m.any("remove") and scene.lines:
+            return Reading("remove")  # "Remove the one I added first" never adds the first one.
         if m.negative or m.any("hesitate") or m.indexes > 1:
             return Reading("ask_add")
         if m.any("about") or m.asking or m.question and not m.any("pick"):
             return Reading("card", True)
         if found and found.others:
             return complaint(found)
+        if len(m.unknown) > 1:
+            return Reading("ask_add")  # Too much of it is not understood to act on.
         return Reading("add", True, count=m.count)
     if plain and m.any("leave") and m.any("cart") and not m.any("remove"):
         return Reading("stay", True)
@@ -644,6 +724,19 @@ def read(m, scene):
     return None
 
 
+def hungry(m):
+    """Food is asked for in so many words. "Order me a cab" is not such a message."""
+    return bool(set(m.words) & (MEANINGS["hunger"] | MEANINGS["eat"] - {
+        "order", "cook", "cooking", "bite", "feast",
+    }))
+
+
+def lifted(m, avoided):
+    """"Soy is fine for me now", said about something this customer avoids."""
+    said = {label(TRANSLATE.get(w, w)) for w in WORD.findall(seen(m.raw))} & set(avoided)
+    return bool(said) and not m.allergens and not set(m.words) & AVOIDANCE
+
+
 def asks_food_only(m):
     """Words such as "delivery" also appear in plain searches: "fast delivery options"."""
     return m.any("suggest", "fast", "cheap") and not m.any("this")
@@ -682,12 +775,19 @@ def bare(m):
 
 def supposed(m):
     """Talk about a change that might be, or was: reported, imagined, put off or regretted."""
-    return bool(_SUPPOSED.search(m.text))
+    return bool(_SUPPOSED.search(m.text) or _DENIED.search(m.text))
 
 
 def refused(m):
     """A plain no to a change: "don't add it", "nahi chahiye"."""
     return not m.asking and bool(_REFUSAL.search(m.text))
+
+
+def taken_out(m):
+    """"Take the dish out of my cart". The cart is where it is, not what to show."""
+    return bool(re.search(
+        r"\b(?:take|get) (?!me\b)(?:\w+ ){0,4}(?:out|off)\b(?! (?:for|to)\b)", m.text
+    )) and not (m.asking or m.negative or m.unknown or supposed(m))
 
 
 def settling(m):
@@ -732,6 +832,7 @@ def read_change(m, scene, plain):
             elif m.any("more"):
                 detail = "more"
         return Reading("change", not m.negative, detail, m.count)
-    if m.said("another") and not m.any("eat", "swap", "seller"):
+    another = m.said("another") and not m.any("eat", "swap", "seller")
+    if another and not m.negative and not supposed(m):
         return Reading("change", True, "more", 1)
     return None

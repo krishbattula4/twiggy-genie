@@ -17,7 +17,8 @@ _SCRIPT = {
     "उसके": "uske", "इसकी": "iski", "इसके": "iske", "इसको": "isko", "इसे": "ise", "यह": "yeh",
 }
 
-_THIS = {"it", "this", "that", "isko", "ise", "isse", "iski", "iske", "is", "yeh", "ye", "usko"}
+_THIS = {"it", "this", "that", "isko", "ise", "isse", "iski", "iske", "is", "yeh", "ye", "usko",
+         "cart"}
 _VERB = r"(?:swap|replace|exchange|change|switch|substitute|trade)"
 _AWAY = r"(?:hata|hatao|hataa|remove|nikal|nikaal|badal|badlo|chhod|chod)"
 _SHAPES = tuple(map(re.compile, (

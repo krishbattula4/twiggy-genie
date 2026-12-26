@@ -7,6 +7,23 @@ person, place, contact or amount words, and nothing from the private catalog.
 
 # Devanagari spellings the older translation table does not have. Meanings below use one spelling.
 ROMAN = {
+    "चलता": "chalta", "चलती": "chalti", "चलते": "chalte", "चलेगा": "chalega", "चलेगी": "chalegi",
+    "पसंद": "pasand", "ज़रूर": "zaroor", "भेजना": "bhejna", "भेज": "bhej", "भेजो": "bhejo",
+    "चटनी": "chutney", "डालना": "dalna", "डलवा": "dalwa", "सूजन": "swelling", "साँस": "saans",
+    "फर्क": "fark", "अंतर": "antar", "मतलब": "matlab", "मेरे": "mere", "बड़ा": "bada",
+    "लोगों": "logon", "लोगो": "logo", "सब": "sab", "हरा": "hara", "हरे": "hare", "हरी": "hari",
+    "निशान": "nishan", "लाल": "laal", "व्रत": "vrat", "उपवास": "upvas", "नवरात्रि": "navratri",
+    "अधिकतम": "maximum", "लाओ": "lao", "खिलाओ": "khilao", "मंगवाओ": "mangwao", "जेब": "jeb",
+    "जान": "jaan", "जाऊंगा": "jaunga", "होता": "hota", "होती": "hoti", "जानवर": "jaanwar",
+    "किसे": "kise", "कहते": "kehte",
+    "नंबर": "number", "नम्बर": "number", "प्लेट": "plate", "प्लेटें": "plates", "पक्का": "pakka",
+    "जगह": "jagah", "उसकी": "uski", "बदले": "badle",
+    "तीसरे": "teesre", "तीसरी": "teesri", "दूसरे": "doosre", "चौथी": "chauthi", "पाँचवाँ": "fifth",
+    "पाँचवा": "fifth", "पांचवा": "fifth",
+    "पहले": "pehle", "उसे": "usse", "रखिए": "rakho",
+    "दिए": "diye", "दिये": "diye", "थे": "the", "लगे": "lage", "था": "tha", "थी": "thi",
+    "मम्मी": "mummy",
+    "पापा": "papa", "घर": "ghar",
     "ad": "add",
     "भूख": "bhook", "भूखा": "bhook", "खाने": "khane", "खा": "kha", "मन": "mann", "कोई": "koi",
     "क्या": "kya", "अभी": "abhi", "समय": "samay", "नाश्ता": "nashta", "नाश्ते": "nashta",
@@ -38,7 +55,9 @@ ROMAN = {
     "झींगा": "prawn", "झींगे": "prawn", "केकड़ा": "crab", "मछली": "fish", "मेवे": "nuts",
     "मेवा": "nuts", "दही": "dahi", "घी": "ghee", "मक्खन": "butter",
     "doodh": "milk", "dudh": "milk", "anda": "egg", "ande": "egg", "anday": "egg",
-    "jhinga": "prawn", "jheenga": "prawn", "kekda": "crab", "mewa": "nuts", "meve": "nuts",
+    "jhinga": "prawn", "jheenga": "prawn", "jhinge": "prawn", "jheenge": "prawn",
+    "andey": "egg", "moongfali": "peanut", "mungfali": "peanut", 
+    "kekda": "crab", "mewa": "nuts", "meve": "nuts",
     "gehu": "wheat", "gehun": "wheat", "bagair": "bina", "alergy": "allergy", "alergic": "allergic",
     "allergie": "allergy", "alergies": "allergies", "allergc": "allergic",
     "परेशानी": "pareshani", "दिक्कत": "dikkat", "तकलीफ": "taklif", "समस्या": "samasya",
@@ -82,7 +101,8 @@ ROMAN = {
     "panner": "paneer", "paner": "paneer", "panir": "paneer", "biriyani": "biryani",
     "briyani": "biryani", "biriani": "biryani", "dosai": "dosa", "chawal": "rice",
     "murgh": "chicken",
-    "murga": "chicken", "murgi": "chicken", "machli": "fish", "machhli": "fish", "gosht": "mutton",
+    "murga": "chicken", "murgi": "chicken", "machli": "fish", "machhli": "fish",
+    "gosht": "meat", "maans": "meat",
     "chiken": "chicken", "chickn": "chicken", "sallad": "salad", "noodels": "noodles",
 }
 
@@ -223,6 +243,8 @@ MEANINGS = {name: _set(text) for name, text in {
 }.items()}
 # Words that only hold a sentence together.
 GLUE = _set(
+    "book booked bhaiya didi kindly current currently list item items pakka dijiye dijiyega "
+    "jo usse uski usko uske jagah karu karun karoon kare karein "
     "a an the i am im me my mine we us our you your he she they their of to for from with on in at "
     "by up down over so too very really quite bit little kinda sort kind and or but if then than "
     "as be been being was were will would should shall may might must please pls plz kindly some "
@@ -325,6 +347,7 @@ TOPICS = {name: _set(text) for name, text in {
 # Said with an allergen, these always mean "keep it away from me". Tightening is always safe.
 AVOIDANCE = _set(
     "allergic allergy allergies intolerant intolerance react reacts reaction ill sick upset "
+    "upsets upsetting "
     "avoid without exclude skip minus sans hate cannot not no dont never nahi nahin mat bina na "
     "mana trouble troubles problem problems issue issues sensitive sensitivity dikkat pareshani "
     "taklif takleef samasya banned hives rash away omit band "
@@ -344,6 +367,7 @@ BOUNDS = _set(
 # Said of the body, these mean that something does harm, whether or not the menus know its name.
 HARM = _set(
     "allergic allergy allergies intolerant intolerance react reacts reaction ill sick hives rash "
+    "upsets upsetting "
     "sensitive sensitivity trouble troubles dikkat pareshani taklif takleef samasya "
     "swell swells swelling swollen itch itchy itching vomit vomiting anaphylaxis anaphylactic "
     "epipen sooj soojta soojti khujli ulti saans bimar beemar"
@@ -353,13 +377,16 @@ MEDICAL = HARM | _set("doctor hospital digest digesting pachta pachti pachte par
 # Real words one letter away from one of ours. They are not slips, so they stay as typed.
 REAL_WORDS = _set(
     "past coast deer dear tear spell smell deal base bass lover thick lather chart sleep hat theme "
-    "chose tried meat hoti hota hote band dono maida atta "
+    "chose tried meat hoti hota hote band dono maida atta jaan wahi yahi vahi kahi rahi jaana jana "
+    "jane jean jeans "
     "khata khati khate"
 )
 ALLOWANCE = _set("ok okay fine allowed safe alright again back theek")
 ORDINALS = {
     "1st": 1, "pehle": 1, "2nd": 2, "dusre": 2, "doosre": 2, "doosri": 2, "3rd": 3, "teesri": 3,
     "teesre": 3, "tisra": 3, "4th": 4, "chautha": 4, "chauthi": 4, "5th": 5, "paanchva": 5,
+    "paanchwa": 5, "panchwa": 5, "panchva": 5, "paanchvi": 5, "paanchwi": 5, "chotha": 4,
+    "chauthe": 4, "tisri": 3,
 }
 NUMBERS = {
     "char": 4, "paanch": 5, "panch": 5, "chhe": 6, "saat": 7, "aath": 8, "nau": 9, "das": 10,

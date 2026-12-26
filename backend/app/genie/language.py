@@ -392,7 +392,7 @@ def parse(raw, memory):
         caps = list(BUDGET.finditer("budget " + rest))
         rest = ""
     if len(caps) > 1 or re.search(
-        r"\b(around|roughly|approx|about)\b|\d\s*\.\s*\d+\s*rupees", rest
+        r"\b(around|roughly|approx|about)\b(?=\D{0,15}\d)|\d\s*\.\s*\d+\s*rupees", rest
     ):
         memory["need_budget"] = True
     elif caps:

@@ -302,9 +302,9 @@ def limits(talk):
     ("sesame gives me hives, show rice", "allergen"),  # Not on any menu.
     ("nto egg, rice", "allergen"),
     ("pescatarian here, show noodles", "diet"), ("not vegetarian, rice", "diet"),
-    ("veg or non veg anything, rice", "diet"), ("jain and nonveg rice", "diet"),
+    ("not veg or non veg, rice", "diet"), ("jain and nonveg rice", "diet"),
     ("i am on a diet, rice", "diet"),
-    ("rice, 90 is all i got", "budget"), ("rice, wallet says 300", "budget"),
+    ("rice, wallet says 300", "budget"),
     ("rice with a limit", "budget"), ("rice not under 300", "budget"),
     ("rice between 500 and 300", "budget"), ("rice under 200 but above 400", "budget"),
 ])
@@ -329,7 +329,7 @@ def test_a_possible_limit_nobody_can_resolve_is_asked_about_until_answered(
     (("sesame gives me hives, rice", "none"), {"allergens": []}),
     (("pescatarian here, rice", "veg"), {"diet": "veg"}),
     (("pescatarian here, rice", "non veg"), {"diet": "nonveg"}),
-    (("rice, 90 is all i got", "300"), {"max_total_paise": 30000}),
+    (("rice, wallet says 90", "300"), {"max_total_paise": 30000}),
 ])
 def test_one_answer_settles_it_and_the_search_goes_on(market, monkeypatch, turns, expected):
     monkeypatch.setenv("GENIE_UNDERSTANDING", "true")

@@ -467,13 +467,70 @@ def test_describing_a_situation_never_changes_the_cart(text, scene):
 @pytest.mark.parametrize(("text", "answer", "kind"), [
     ("we are only one now", advice("add_to_cart", change="set_quantity"), "ask"),
     ("the second one looks good", advice("add_to_cart", change="add"), "ask_add"),
-    ("add the second one", advice("add_to_cart", change="add"), "add"),
+    ("add the second one", advice("add_to_cart", change="add"), "ask_add"),
     ("isn't the second one too much", advice("add_to_cart", change="add"), "ask_add"),
 ])
 def test_model_cannot_turn_a_remark_into_a_change(text, answer, kind):
     m = message(text)
     proposal = advisor.check(*answer, advisor.eligible(CART))
     assert Assistant.adopt(proposal, m, CART, read(m, CART)).kind == kind
+
+
+def test_a_model_answer_can_never_be_a_cart_change():
+    """By construction: every answer, for every message, ends in words, a list or a question."""
+    orders = ["add the second one", "make it four", "remove it", "swap it for the third", "2 aur"]
+    for text in REMARKS + orders:
+        m = message(text)
+        for change in advisor.CHOICES[advisor.EDIT]["change"]:
+            found = Assistant.adopt(Proposal(*advice("add_to_cart", change=change)), m, CART, None)
+            assert found is None or found.kind in {"ask", "ask_add", "swap"} or (
+                found.kind in {"change", "remove"} and not found.sure
+            ), (text, change, found)
+
+
+def test_values_nobody_reads_do_not_spoil_an_answer():
+    """One live answer was thrown away for a value on a tool that takes none."""
+    names = advisor.eligible(CART)
+    body = completion(name="preview_order", args='{"note":"done"}')
+    assert read_call(encode(body), names, {}, advice=True) == Proposal("preview_order", {})
+    assert advisor.check("search_restaurants", {"heat": "mild"}, names).args == {
+        "cuisine": "any", "heat": "mild", "meal": "any", "sort": "best_fit",
+    }
+    for name, args in (
+        ("add_to_cart", {}), ("ask_customer", {}), ("search_restaurants", {"heat": "raw"}),
+        ("search_restaurants", {"dish": "x"}), ("add_to_cart", {"change": ["add"]}),
+        ("place_order", {}), ("view_cart", None),
+    ):
+        with pytest.raises(ValueError):
+            advisor.check(name, args, names)
+
+
+@pytest.mark.parametrize(("text", "scene", "kind"), [
+    ("something to eat during the match on my laptop", Scene(), "suggest"),
+    ("tell me a joke", Scene(), "talk"),
+    ("Book me a cab", Scene(), "talk"), ("suggest a good song", Scene(), "talk"),
+])
+def test_food_for_an_occasion_is_about_food(text, scene, kind):
+    assert read(message(text), scene).kind == kind
+
+
+@pytest.mark.parametrize("text", [
+    "nice, what's next?", "ok what now", "aage kya karna hai", "ab kya karein", "what should I do",
+])
+def test_the_next_step_after_a_cart_is_its_review(demo, text):
+    before = fill(demo)
+    assert "review_required" in demo.run(text, forbidden=WRITES)
+    assert cart(demo)["lines"] == before["lines"] and app.state.provider.seen == []
+
+
+@pytest.mark.parametrize(("text", "index", "count"), [
+    ("3 number wala daal do", 3, None), ("do number wala bhi add karo", 2, None),
+    ("number 2 add karo", 2, None), ("paanchwa wala chahiye", 5, None),
+    ("तीन नंबर वाला डाल दो", 3, None), ("3 plate kar do", None, 3),
+])
+def test_a_numbered_option_is_never_a_quantity(text, index, count):
+    m = message(text)
+    assert (m.index, m.count) == (index, count)
 
 
 @pytest.mark.parametrize("word", ["many", "thak", "isme", "changed", "next", "lots"])

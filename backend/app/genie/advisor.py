@@ -31,22 +31,32 @@ CHOICES = {
 }
 ABOUT = {
     SEARCH: "Suggest dishes. Choose the values that fit the mood, taste, weather or time.",
-    MENU: "Show the menu of a restaurant already on screen.",
-    VIEW: "Show the cart and its total.",
-    EDIT: "Change the cart: add a shown option, set a quantity, remove or swap a dish.",
-    PREVIEW: "Show the order for review because the customer is finished. Orders nothing.",
+    MENU: "Show the menu of a restaurant already on screen. Takes no values.",
+    VIEW: "Show the cart and its total. Takes no values.",
+    EDIT: "Only for an order to change the cart now: add a shown option, set a quantity, remove "
+          "or swap a dish. Never for a remark, a question or news.",
+    PREVIEW: "Show the order for review. For a customer who is happy with the cart, is finished "
+             "or asks what comes next. Orders nothing. Takes no values.",
     ASK: "Ask one question when the request is unclear, or say it is not about food.",
 }
-PROMPT = """You choose the next step for a food-ordering assistant in India.
+PROMPT = """Reasoning: low
+You choose the next step for a food-ordering assistant in India.
 You get the customer's words in order, in English, Hindi or Hinglish. Hidden words appear as
 markers: DISH, NUMBER, OPTION (a shown option was named), NONFOOD (a subject that is not food) and
 PEOPLE (someone eating).
-Call exactly one tool and write no text. Decide what the customer wants, not what single words
-match. A mood, craving, weather or tiredness is a request for suggestions: search with fitting
-values. Choose a cart change only if the customer asks for one. A refusal, a doubt or a
-correction is not a request to change the cart. Use ask_customer when two readings are equally
-likely, or with not_food when the message has nothing to do with food or an order.
-Never invent a dish, number or restriction. The host fills in hidden details and checks limits."""
+Call exactly one tool and write no text. Take the first rule that fits:
+1. A mood, craving, weather, tiredness, guests, or food for an occasion, even beside NONFOOD, asks
+for suggestions: search_restaurants with fitting values.
+2. Turning down what is shown, or asking which is best, asks for suggestions too.
+3. With a dish in the cart, being happy, being finished or asking what comes next: preview_order.
+4. An order to add, set, remove or swap: add_to_cart.
+5. News, such as more people coming, orders nothing. If it affects how much food is needed, use
+ask_customer with quantity.
+6. A question or a doubt about an OPTION: ask_customer with option.
+7. Nothing to do with food or an order: ask_customer with not_food.
+8. Otherwise ask_customer about what is missing.
+A tool without values takes exactly {}. Never invent a dish, number or restriction.
+The host fills in hidden details and checks limits."""
 
 
 def eligible(scene):
@@ -92,8 +102,18 @@ def situation(words, scene, meal):
 
 
 def check(name, args, names):
-    """Only a listed tool with exactly its fixed values. A missing value is not guessed."""
-    if name not in names or type(args) is not dict or set(args) != set(CHOICES[name]):
+    """Only a listed tool with its fixed values. What is left out or added never decides anything.
+
+    A search may leave a value out, which means no preference. A cart change or a question without
+    its value is refused, and so is any value that is not listed.
+    """
+    if name not in names or type(args) is not dict:
+        raise ValueError
+    if not CHOICES[name]:
+        args = {}  # Nothing is read from a tool that takes no values.
+    if name == SEARCH:
+        args = {key: values[0] for key, values in CHOICES[SEARCH].items()} | args
+    if set(args) != set(CHOICES[name]):
         raise ValueError
     if any(type(v) is not str or v not in CHOICES[name][k] for k, v in args.items()):
         raise ValueError

@@ -22,11 +22,13 @@ from ..p9.time_aware import (
     parse_open_hours,
 )
 from . import advisor, consent, everyday, nothing, orders, store
+from .commands import command
 from .controller import Controller, pick, singular
 from .exchange import Traded, exchange
 from .gateway import Rejected
 from .language import (
     BLOCK,
+    BUDGET,
     CUISINE_TERMS,
     EXCLUSION,
     Ask,
@@ -35,6 +37,7 @@ from .language import (
     cuisine_named,
     parse,
 )
+from .mentions import HARMLESS, WANTED, put_away, warned, welcomed
 from .nothing import listed
 from .phrases import no_allergies
 from .privacy import besides_order, private_besides_order, stays_here
@@ -46,13 +49,16 @@ from .reader import (
     Scene,
     Wish,
     bare,
+    hungry,
     is_drink,
+    lifted,
     message,
     read,
     recognised,
     refused,
     requested,
     supposed,
+    taken_out,
     tidy,
     topic,
 )
@@ -67,6 +73,7 @@ from .words import (
     MEANINGS,
     MEDICAL,
     MODIFIERS,
+    OFF_TOPIC,
     SNACKS,
     THIRST,
     TRANSLATE,
@@ -220,6 +227,19 @@ def avoiding(m):
     return bool(m.allergens and set(m.words) & (AVOIDANCE | {"nothing", "neither", "nor"}))
 
 
+def left_over(m, kept):
+    """Allergens named on their own beside something avoided, but neither avoided nor wanted."""
+    text = WANTED.sub(" ", " ".join(m.text.split()))
+    words = WORD.findall(text)
+    found = []
+    for i, word in enumerate(words):
+        near = {words[i - 1] if i else "", words[i + 1] if i + 1 < len(words) else ""}
+        name = label(word)
+        if name and name not in kept and not near & (FOOD | MODIFIERS) and name not in found:
+            found.append(name)
+    return found
+
+
 def unsure_allergens(m):
     """Wheat, nuts, cheese and the like, said as something to avoid. They always need a question.
 
@@ -265,8 +285,12 @@ _BROWSING = frozenset(
 )
 # Known words that may set an allergen aside: "egg is off the table", "egg would finish me".
 _ASIDE = (
-    MEANINGS["leave"] | MEANINGS["remove"] | MEANINGS["done"] | {"off", "hold", "keep"}
+    MEANINGS["leave"] | MEANINGS["remove"] | MEANINGS["done"] | {"off", "out", "hold", "keep"}
 ) - _BROWSING
+
+
+# "Ye dish nahi chahiye, hata do" turns down the dish, not the removal.
+_UNWANTED_DISH = re.compile(r"\bnahin? chahiye\b|\b(?:dont|don't|do not) (?:want|need) (?!to\b)")
 
 
 def _plan(operation, index=None, quantity=None, *, mild=False, words=""):
@@ -304,6 +328,7 @@ class Assistant(Controller):
                 # Refused here like any other personal detail, but with the way to do it.
                 self.memory["pending"], about = "privacy", "address"
                 await self.emit("clarification_required", reason="privacy")
+            self.salvage(raw, m)
             if about in {"address", "account"}:
                 return await self.do_talk(Reading("talk", True, about), m, None, None)
             raise Ask("privacy")
@@ -319,15 +344,26 @@ class Assistant(Controller):
             if ask.args[0] != "order":
                 raise
             stopped = ask  # "Cancel" or "track" without an order: maybe about the cart.
+        if not stopped and everyday.help_topic(m) == "diets":
+            return await self.do_talk(Reading("talk", True, "diets"), m, None, None)
         if m.diet_doubt:
             return await self.doubt("diet", m)  # Before any of it is recorded as a limit.
         if not stopped and (about := everyday.help_topic(m)):
             return await self.do_talk(Reading("talk", True, about), m, None, None)
+        if lifted(m, self.memory.get("limits", {}).get("allergens", [])):
+            return await self.do_talk(Reading("talk", True, "allergen_stays"), m, None, None)
         if everyday.no_budget(m):
             return await self.rebudget(None)
         if number := everyday.chosen(m, self.memory.get("cards", [])):
             raw = f"add {m.count} of option {number}" if m.exact_count else f"add option {number}"
             m = message(raw)
+        limited = m.allergens or m.stray or set(m.words) & DIETS or any(
+            int(max(found[1:], key=len)) > 12 for found in BUDGET.findall(m.text)
+        )  # "Bump it up to 4" counts plates. A limit is always read before anything else.
+        if self.memory.get("cards") and not limited and (plain := command(raw, m.unknown)):
+            raw, hindi = plain, m.hindi  # "Chuck in number 2 as well mate"
+            m = message(raw)
+            m.hindi = hindi
         raw, m = await self.trade(raw, m)
         m.text = everyday.tidy_budget(m.text)
         self.newest_budget(m)
@@ -387,10 +423,18 @@ class Assistant(Controller):
             return await self.doubt("allergen", m)
         if self.still_open(m, plan):
             return await self.doubt()
-        if plan and plan.operation == "search" and m.stray and not plan.merchant_lookup:
+        if plan and plan.operation == "search" and m.stray and not (
+            plan.merchant_lookup or set(m.words) & OFF_TOPIC
+        ):
             self.memory["need_budget"] = True  # "Rice, 90 is all I have"
             raise Ask("budget")
         self.unwanted = m.unwanted
+        if m.stray and not (
+            self.traded or editing or m.index is not None or plan or m.asking or m.drinks
+            or set(m.words) & OFF_TOPIC or everyday.timing(m)
+        ):
+            self.memory["need_budget"] = True  # "Around 240, sort me out": never dropped quietly.
+            raise Ask("budget")
         if self.traded:
             if not plan or plan.operation != "swap":
                 plan = _plan("swap")
@@ -414,7 +458,7 @@ class Assistant(Controller):
                 if set(m.dish.split()) & FOOD
                 else Reading("suggest", True, wish=wanted or OPEN), m, scene, None,
             )
-        if scene.lines and everyday.orders_now(m):
+        if scene.lines and (everyday.orders_now(m) or not previous and everyday.next_step(m)):
             return await self.do_review(None, m, scene, plan)  # Only ever a review, never an order.
         if plan and self.settled(plan, m, scene):
             if avoiding(m) and plan.operation == "search" and not plan.query:
@@ -469,7 +513,8 @@ class Assistant(Controller):
                     avoided += [w for w in pair if not label(w) and w not in KNOWN]
         avoided += vague
         kept = " ".join(w for w in WORD.findall(m.text) if not label(w) and w not in avoided)
-        return kept + "".join(f" without {name}" for name in avoided)
+        # The stop keeps "can't have egg" from being joined up as "can't have ... without egg".
+        return kept + " . " + "".join(f" without {name}" for name in avoided)
 
     def newest_budget(self, m):
         """A larger amount stated now replaces the one stated earlier in this chat.
@@ -572,7 +617,7 @@ class Assistant(Controller):
             return False  # "Allergic to dairy and egg" is not a search for egg.
         if plan.operation in {"add", "set", "remove", "swap"}:
             # An earlier edit is remembered, so praise alone must never repeat it.
-            return (requested(m) or bare(m)) and not (
+            return (requested(m) or bare(m)) and len(m.unknown) < 2 and not (
                 m.asking or m.negative or m.any("hesitate") or supposed(m)
             ) and not (
                 plan.operation == "swap" and m.count and m.index is None
@@ -584,7 +629,7 @@ class Assistant(Controller):
                 and not self.richer(m, scene)
             )
         if plan.operation == "view":
-            return not m.said("budget", "left")
+            return not m.said("budget", "left") and not taken_out(m)
         return plan.operation != "menu" or plan.index is not None
 
     @staticmethod
@@ -668,29 +713,35 @@ class Assistant(Controller):
                 "ask", True, "option"
             )
         if proposal.name == advisor.PREVIEW:
-            return None if refusing else Reading("review", True)
+            # A question about a dish, or talk about what might be, is not a finished order.
+            early = refusing or m.asking or m.question or m.index is not None or supposed(m)
+            return None if early else Reading("review", True)
         if proposal.name == advisor.ASK:
+            if args["about"] == "not_food" and hungry(m) and not m.asking:
+                return None  # The customer did mention food, so the local reading stands.
             return Reading("talk", True, "off_topic") if args["about"] == "not_food" else Reading(
                 "ask", True, args["about"]
             )
+        # From here on the model wants the cart changed. That never happens on its word: what the
+        # customer clearly asked for was already done without it. Only a question can follow.
         change = args["change"]
         if change == "add":
             if not scene.cards:
                 return None
             if m.index is None and scene.cards > 1:
                 return Reading("ask", True, "option")
-            # Praise is not a request. The model may read it as one, but only a question follows.
-            wanted = requested(m) and not refusing
-            return Reading("add" if wanted else "ask_add", True, count=m.count)
+            return Reading("ask_add", True, count=m.count)
         if not scene.lines:
             return None
         if change == "set_quantity":
             # "One more" is a step, never the new total.
             if m.count is None or not requested(m) or m.any("more", "less"):
                 return Reading("ask", True, "quantity")
-            return Reading("change", not refusing, "to", m.count)
-        # Removing is never done on the model's word alone. A swap only shows replacements.
-        return Reading("remove") if change == "remove" else Reading("swap", True)
+            return Reading("change", False, "to", m.count)
+        # A swap only shows replacements, and only for someone who asked for one.
+        if change == "swap":
+            return Reading("swap", True) if m.any("swap", "costly", "spicy", "mild") else None
+        return Reading("remove")
 
     async def follow(self, reading, m, scene, plan):
         if m.asking and reading.kind in {"add", "change", "remove"}:
@@ -700,7 +751,7 @@ class Assistant(Controller):
         if refused(m) and (
             reading.kind in {"add", "ask_add"}
             or reading.kind == "change" and not reading.sure
-            or reading.kind == "remove" and m.any("remove")
+            or reading.kind == "remove" and m.any("remove") and not _UNWANTED_DISH.search(m.text)
         ):
             return await self.do_stay(reading, m, scene, plan)
         if reading.kind == "add" and not (requested(m) or bare(m)):
@@ -898,13 +949,39 @@ class Assistant(Controller):
         m = message(raw)
         if m.diet_doubt:
             return False
-        if not (m.allergens or set(m.words) & (DIETS | set(CLARIFY))):
+        if not (m.allergens or set(m.words) & (DIETS | set(CLARIFY)) or BUDGET.search(m.text)):
             return True
         trial = deepcopy(self.memory)
         with suppress(Ask):  # Whatever could not be settled is asked about in the next message.
             parse(self.strict(m), trial)
-        self.memory.update({k: trial[k] for k in ("limits", "unknown", "unclear") if k in trial})
+        kept = ("limits", "limit", "unknown", "unclear")
+        self.memory.update({k: trial[k] for k in kept if k in trial})
         return set(m.allergens) <= set(self.memory.get("limits", {}).get("allergens", []))
+
+    def salvage(self, raw, m):
+        """Limits in a message that is refused for its personal details still count.
+
+        The message itself is not used or saved. Only labels, one diet and one amount are taken
+        from it, and each can only make the limits stricter.
+        """
+        names = [n.replace("_", " ") for n in m.allergens] if avoiding(m) or EXCLUSION.search(
+            m.text) else []
+        diets = set(m.words) & (DIETS - {"nonveg"})
+        said = "".join(f" without {name}" for name in names)
+        if len(diets) == 1 and not m.diet_doubt:
+            said += f" {next(iter(diets))} food"
+        cap = [next(filter(None, found[1:])) for found in BUDGET.findall(
+            re.sub(r"\d(?:[\s.-]?\d){5,}", " ", m.text))]
+        if len(cap) == 1 and 10 <= int(cap[0]) <= 100000:
+            said += f" up to ₹{cap[0]}"
+        if not said:
+            return
+        trial = deepcopy(self.memory)
+        with suppress(Ask):
+            parse(said.strip(), trial)
+        self.memory["limits"] = trial.get("limits", self.memory.get("limits", {}))
+        if trial.get("limit"):
+            self.memory["limit"] = trial["limit"]
 
     async def trade(self, raw, m):
         """Read "swap paneer for rice" as one line going out and one wish coming in."""
@@ -1173,10 +1250,16 @@ class Assistant(Controller):
         even show that food. One question costs much less.
         """
         kept_out = set(self.memory.get("limits", {}).get("allergens", []))
-        if set(m.allergens) <= kept_out or avoiding(m):
+        if set(m.allergens) <= kept_out:
             return False
+        if avoiding(m):
+            return bool(left_over(m, kept_out))  # "Only milk is a problem, eggs turned up too"
         if set(m.slips) - _BROWSING:
             return True  # "Nto egg"
+        if welcomed(m):
+            return False  # "Extra cashews please"
+        if put_away(m) or warned(m):
+            return True  # "Love prawns, they send me to the ER"
         others = {w for w in m.dish.split() if w in FOOD and not label(w)}
         joined = m.said("and", "or", "aur", "ya", "with", "plus", "wala", "wali")
         apart = bool(others) and (bool(m.unknown) or not joined)
@@ -1195,12 +1278,11 @@ class Assistant(Controller):
                 return False
         # "Egg is off limits", with or without another food. Judged as typed: spelling repair
         # turned "swell up" into "sell".
+        typed = [WORD.findall(p) for p in re.split(r"[,.;:!?]+", tidy(m.raw, mend=False))]
+        # "Prawns, then ambulance": what is not understood may be about the food in another part.
         return apart or any(
-            any(map(label, words)) and any(
-                w in _ASIDE or not recognised(w) and w not in _BROWSING for w in words
-            )
-            for words in map(WORD.findall, re.split(r"[,.;:!?]+", tidy(m.raw, mend=False)))
-        )
+            not recognised(w) and w not in _BROWSING | HARMLESS for words in typed for w in words
+        ) or any(any(map(label, words)) and _ASIDE & set(words) for words in typed)
 
     async def dish_named(self, m):
         """Whether the menus have a dish called by an allergen and the unknown words beside it."""
@@ -1228,7 +1310,8 @@ class Assistant(Controller):
         """
         if about:
             self.memory["doubt"] = {
-                "about": about, "names": list(m.allergens) if about == "allergen" else [],
+                "about": about, "names": left_over(m, set(self.memory.get("limits", {}).get(
+                    "allergens", []))) or list(m.allergens) if about == "allergen" else [],
                 "food": " ".join(w for w in m.dish.split() if w in FOOD and not label(w)),
             }
         self.memory.pop("pending", None)

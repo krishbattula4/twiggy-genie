@@ -192,7 +192,7 @@ def read_proposal(reply, names, stats, advice=False):
         advisor.CHOICES[name] if advice
         else declarations([name])[0]["parameters_json_schema"]["properties"]
     )
-    if not set(args) <= set(known):
+    if not set(args) <= set(known) and (known or not advice):
         raise ValueError
     # The shared validator still decides. Only missing or unlisted values are left to refuse here.
     stats["failure_reason"] = "tool_args_value"

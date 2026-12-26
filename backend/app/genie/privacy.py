@@ -31,7 +31,9 @@ _SUBJECT = re.compile(
     r"(?:account|card|phone|mobile|contact) number|aadha{1,2}r|pan card|phone|mobile|whatsapp|"
     r"e-?mail|call me|text me|address|flat|apartment|building|street(?! food)|road|lane|colony|"
     r"landmark|pincode|floor|sector|my name|naam|born|birthday|date of birth|"
-    r"i live|i stay|i work|my (?:home|house|office|hostel|room))\b"
+    r"i live(?! (?:for|on|without|to)\b)|"
+    r"i stay(?! (?:\w+ )?(?:veg|vegetarian|jain|eggetarian|away|hungry|off|within|under|below)\b)|"
+    r"i work(?! up\b)|my (?:home|house|office|hostel|room))\b"
     r"|पासवर्ड|फोन|मोबाइल|ईमेल|पता|नाम|ओटीपी"
 )
 _ASKING = re.compile(

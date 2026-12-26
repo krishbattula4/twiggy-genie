@@ -11,6 +11,7 @@ import re
 import unicodedata
 
 from ..allergens import CLARIFY, label
+from .mentions import settle
 from .privacy import besides_order
 from .words import FOOD, GLUE, KNOWN, MEANINGS, ROMAN, TRANSLATE
 
@@ -48,13 +49,14 @@ _HUNDREDS = re.compile(
 # "Under two fifty". Only after words that lead up to a price.
 _SPOKEN = re.compile(
     r"\b((?:under|below|within|up ?to|than|max|budget(?: of| is)?|at most) (?:₹ ?|rs\.? ?)?)"
-    rf"(one|two|three|four|five|six|seven|eight|nine) ({'|'.join(_TENS)})\b(?! ?min)"
+    rf"(one|two|three|four|five|six|seven|eight|nine) ({'|'.join(_TENS)})"
+    r"(?: (one|two|three|four|five|six|seven|eight|nine))?\b(?! ?min)"
 )
 _SPOKEN_FIRST = re.compile(  # "Three fifty max"
     rf"\b(one|two|three|four|five|six|seven|eight|nine) ({'|'.join(_TENS)})"
     r"(?= (?:max|tops|or less|or under|at most|tak|rupees|rs|limit|budget|only)\b)"
 )
-_RUPEES = r"(?:rupees?|rupaye|rupay|rupaiye|rupya|rs\b\.?|inr|bucks|/\s*-)"
+_RUPEES = r"(?:rupees?|rupaye|rupaya|rupiya|rupay|rupaiye|rupya|rs\b\.?|inr|bucks|/\s*-)"
 _MINUTES = r"(?:minutes?|mins?|minat|mint)\b"
 # Not money: a count of something else follows.
 _NOT_MONEY = (
@@ -74,7 +76,35 @@ _ENDING = r"(?:\s+(?:ka|ke|ki|mein|me|wala|wali|wale))?\b"
 _SIDE = r"(?:under|below|beneath|less than|lower than|cheaper than|within|up ?to|" \
     r"at (?:the )?most|max(?:imum)?(?: of)?|tops|till|until)"
 
+_ONE_MORE = r"(?:(?:₹\s*1|1|ek|one|a|koi|single)(?: bhi| hi)? ?(?:rupees?|rupaye|rupaya|paisa|" \
+    r"paise|penny|rs)?|(?:rupee|rupaya|paisa))"
 _MONEY = [(re.compile(pattern), result) for pattern, result in [
+    # "240 se ek rupaya upar nahi", "not a rupee over 240", "240 and not a rupee more"
+    (rf"{_A}\s*se {_ONE_MORE} (?:bhi )?(?:zyada|jyada|upar|badhkar|extra|aage)(?: \w+){{0,2}}? "
+     r"(?:nahi|nahin|mat|na)\b(?: (?:dunga|dungi|denge|hai|hona|chahiye|lagna))*",
+     r" up to ₹\1 "),
+    (rf"\b(?:not|no) (?:even )?(?:a|one|single)?(?: single)? ?(?:rupee|paisa|penny|rupaya) "
+     rf"(?:more than|over|above|beyond|past)\s+{_A}", r" up to ₹\1 "),
+    (rf"{_A}\s*,?\s*(?:and |but |aur )?(?:not|no) (?:a|one|even a|even one) (?:single )?"
+     r"(?:rupee|paisa|penny|rupaya) (?:more|extra|over|above|zyada)\b", r" up to ₹\1 "),
+    (rf"\b(?:cap|capped|capping|limit|limited|limiting|restrict|restricted|stick|sticking|max|"
+     rf"maxed|maxing)(?: (?:it|this|that|things|myself|me|us|out|the|bill|spend|order|total|my|"
+     rf"budget|price|everything))*\s+(?:at|to)\s+{_A}", r" up to ₹\1 "),
+    (rf"{_A}\s*(?:is|are|hai|=)\s*(?:all (?:i|we|that)\b(?:'ve|'m| have| can| am)?(?: got| spend| "
+     r"spending| afford| pay)?|(?:the |my |our )?(?:most|highest|absolute max|ceiling|upper limit|"
+     r"top end)\b(?: (?:i|we)(?:'ll|'d)?(?: can| will| would)?(?: do| spend| pay| go| afford)?)?|"
+     r"as (?:high|far|much) as (?:i|we)(?:'ll| can| will)?(?: go| do| spend| pay)?)",
+     r" up to ₹\1 "),
+    (rf"\b(?:south|shy|short) of\s+{_A}", r" under ₹\1 "),
+    (rf"\b(?:beyond|over|above|past|more than|anything over|anything above)\s+{_A}\s*(?:is|are|"
+     r"would be|will be|=)\s*(?:a |an |just |way |simply )*(?:no|no no|no go|nope|too much|"
+     r"too costly|too expensive|out|not ok|not okay|not possible|not happening|off limits)\b",
+     r" up to ₹\1 "),
+    (rf"\b(?:jeb|pocket|wallet|purse|batua|hand|haath|account)(?: (?:mein|me|main|only|has|have|is|"
+     rf"with|just|got|sirf|bas))*\s+{_A}(?: (?:hi|only|hai|hain))*", r" up to ₹\1 "),
+    (rf"\b(?:has|left with|down to)(?: (?:only|just))*\s+{_LIKELY}", r" up to ₹\1\2 "),
+    (rf"{_A}\s*(?:hi|only|bas) (?:hai|hain|bache|bacha|bachi|left|pade)\b(?: (?:mere|mera|hamare) "
+     r"(?:paas|pass))?", r" up to ₹\1 "),
     (rf"\b(?:zyada|jyada) se (?:zyada|jyada)\s+{_A}", r" up to ₹\1 "),
     # "Not under 300" may be a lowest price or a mistake. The bare word makes the parser ask.
     (rf"\b(?:{_NO}|mat)(?: (?:show|be|go|keep|it|me|anything|want))* "
@@ -106,7 +136,34 @@ _RANGE = re.compile(
     rf"\b(?:between\s+|from\s+)?{_LIKELY}\s*(?:and|to|se|-|–)\s*(?:up to\s*|under\s*)?{_LIKELY}"
 )
 _FLOOR = re.compile(rf"\b(?:{_OVER}|at least|minimum(?: of)?|starting (?:from|at))\s+{_LIKELY}")
-_ABOVE = re.compile(rf"{_LIKELY}\s*(?:se|ke) (?:zyada|jyada|upar)\b")
+_ABOVE = re.compile(rf"{_LIKELY}\s*(?:se|ke) (?:zyada|jyada|upar|aage|paar)\b")
+# "Yesterday I paid 450" and "the bill came to 640" tell what something cost. No limit is meant,
+# unless the message also compares: "I paid 450 last time, keep it lower".
+_PAST = re.compile(
+    r"\b(?:paid|charged|spent|refund\w*|came to|was|were|cost me|billed|deducted|used to|earlier|"
+    r"yesterday|gave|(?:last|previous) (?:bill|order|time)|pichl[aei] (?:bill|order|baar)|"
+    r"delivery (?:charge|fee)s?|(?:khaya|khayi|liya|liye|mangwaya|diya|diye|lage|laga|kata|kate) "
+    r"(?:tha|thi|the)|kat gaye|why is|kyun|how come)\b"
+)
+_COMPARES = re.compile(
+    r"\b(?:under|below|less|lower|cheaper|kam|sast\w*|max\w*|limit|budget|tak|within|over|above|"
+    r"beyond|more than|zyada|jyada|upar|andar|only|sirf|bas|this time|is baar|up ?to|"
+    r"at most|keep|need|want\w*|chahiye|hoping|thinking|planning|looking|around|about|roughly|"
+    r"stay|spend|afford|range|cap\w*|min\w*)\b"
+)
+_HEAT = re.compile(
+    r"\b(?:under|below|less than|up to|upto|within|max(?:imum)?|at most) (\d)(?: ?/ ?5)? "
+    r"(?=(?:in |on )?(?:spice|spicy|chill?i|heat)\b)"
+    r"|(?<=spice )(?:levels? )?(?:is |of )?"
+    r"(?:under|below|less than|up to|upto|within|max(?:imum)?|at most) (\d)\b(?!\d| ?rs| ?rupee)"
+)
+_CORRECTED = re.compile(  # "300, no wait, 240": the later amount is meant.
+    rf"(?:₹\s*)?\b\d{{2,6}}(?: ?{_RUPEES})?(?:\s*[,.;-]*\s*\b(?:no|nahi|nahin|na|sorry|wait|"
+    r"actually|i mean|i meant|(?:but )?make (?:it|that)|"
+    r"(?:but )?let(?:'s| us) (?:say|do|keep it (?:at|to))|rather|nope|matlab|oops|scratch that|"
+    r"ruko|nai|arre|"
+    r"balki)\b)+\s*[,.;-]*\s*(?=(?:₹\s*)?\d{2,6}\b)"
+)
 _WEAK = re.compile(
     rf"\b(?:in|for|spend|have|got|only|sirf|bas|paas|sub)\s+{_LIKELY}(?:\s+(?:mein|me|only))?"
     rf"|{_LIKELY}\s+(?:mein|me)\b"
@@ -161,47 +218,110 @@ _MEAT = re.compile(
     r"\b(?:no|without|not|dont|don't|do not|never|minus|sans)"
     r"(?: (?:eat|eaten|ate|want|like|any|have|had|touch|touched|animal|been a|be a))* "
     r"(?:meats?|flesh|non ?-?veg)\b(?: (?:for me|please))?|\b(?:meatless|meat ?-?free)\b"
-    r"|\b(?:meat|maas|mans|gosht|nonveg|non veg) (?:nahi|nahin|mat|ke bina)\b"
+    r"|\b(?:meat|maas|mans|gosht|maans|nonveg|non veg) (?:nahi|nahin|mat|ke bina)\b"
     r"(?: (?:khata|khati|khate|chahiye))?"
 )
-_BEAST = r"(?:chicken|fish|mutton|seafood|prawns?)"
-_FLESH = r"(?:meats?|flesh|non ?-?veg|maas|mans|gosht)"
-_JOINED = r"(?: |, ?| aur | ya | or | and )"
+_BEAST = r"(?:chicken|fish|mutton|seafood|prawns?|beef|pork|lamb)"
+_FLESH = r"(?:meats?|flesh|non ?-?veg|maas|maans|mans|gosht)"
+_JOINED = r"(?: |, ?| ?- ?| aur | ya | or | and )"
 # "Meat machli nahi khata", "gave up meat", "maas se parhez hai". The general word must be there:
 # someone who says no to chicken alone may still want mutton.
 _GIVEN_UP = re.compile(
     # "Chicken mutton nahi khata" names two and says "I don't eat it", so vegetarian it is.
-    rf"\b{_BEAST}(?:{_JOINED}{_BEAST})+(?: (?:kuch|bhi|to|main|hum|bilkul))* (?:nahi|nahin) "
-    r"(?:khata|khati|khate)\b(?: (?:hai|hoon|hu|hun|hain))?|"
+    rf"\b{_BEAST}(?:{_JOINED}{_BEAST})+(?: (?:kuch|bhi|to|main|hum|bilkul))* (?:nahi|nahin)"
+    r"(?: (?:khata|khati|khate)\b(?: (?:hai|hoon|hu|hun|hain))?|(?=\s*(?:[.,;!]|$)))|"
     rf"\b(?:{_BEAST}{_JOINED})*{_FLESH}(?:{_JOINED}(?:{_BEAST}|{_FLESH}))*"
-    r"(?: (?:bilkul|bhi|to|toh|wagera|vagera|kuch|ko|se|main|hum|mein|koi|is|are))*"
-    r" (?:nahi|nahin|mat|band|mana|parhez|chhod\w*|out|off|banned|not allowed|a no)\b"
+    r"(?: (?:bilkul|bhi|to|toh|wagera|vagera|kuch|ko|se|main|hum|mein|koi|is|are|khana|khaana|"
+    r"food|hamare|humare|mere|ghar|yahan|yaha|kabhi|sab|ye|yeh|sabhi))*"
+    r" (?:nahi|nahin|mat|band|mana|parhez|chhod\w*|out|off|banned|"
+    r"not allowed|a no|no(?! (?:problem|issue|restriction|limit)))\b"
     r"(?: (?:khata|khati|khate|khana|kha|chahiye|hai|hain|hoon|hu|hun|diya|di|pasand|sakta|sakti|"
     r"chalega|dena|rakha|kiya))*"
-    rf"|\b(?:gave up|given up|giving up|quit|stopped|stop|stay away from|staying away from|avoid|"
-    rf"avoiding|anything but|nothing with|allergic to|hate|never touch|not touch|don't touch)"
+    rf"|\b(?:left|gave up|given up|giving up|quit|stopped|stop|stay away from|staying away from|"
+    rf"avoid|avoiding|anything but|nothing with|allergic to|hate|never touch|not touch|don't touch)"
     rf"(?: (?:eating|the|any|all|having))* {_FLESH}\b"
+    # "We don't cook or eat meat at home", "nothing non veg till Thursday", "skipping meat"
+    r"|\b(?:no|not|nothing|never|dont|don't|do not|doesn't|won't|cannot|can't|skip\w*|without|"
+    r"minus)"
+    r"(?: (?!(?:but|mind|only|just|sure|enough|more|too|bad|forget|problems?|issues?|limits?|"
+    r"restrictions?|matter|care|veg|vegetarian|wrong|stop|leave)\b)[\w']+){0,3}"
+    rf" {_FLESH}\b"
+    # "Eggs but not chicken or fish": two animals turned down together
+    rf"|\b(?:no|not|neither|never|without|don't eat|dont eat|do not eat|"
+    rf"nothing (?:with|like|of|from)) {_BEAST}"
+    rf"(?:(?:{_JOINED}| nor )(?:(?:no|not) )?{_BEAST})+\b"
+    r"(?! (?:today|now|this time|tonight|again|dish|biryani|curry))"
     rf"|\b(?:bina|bagair) {_FLESH}(?: ke)?\b"
 )
+_ANIMAL = re.compile(  # "I don't eat animals", "nothing that had a face"
+    r"\b(?:no|not|dont|don't|do not|never|nothing|avoid|without)\b(?: [\w']+){0,4} "
+    r"(?:animals?|creatures?|living (?:things?|beings?)|jaanwar|janwar|jeev)\b(?! products?)"
+    r"|\b(?:koi )?(?:bhi )?(?:jaanwar|janwar|jeev)(?: (?:bhi|ka|ko|wala|kuch))* "
+    r"(?:nahi|nahin|mat)\b"
+    r"|\b(?:nothing|no food|never|not)\b(?: [\w']+){0,4} (?:had|has|have|with) (?:a |faces?|eyes)"
+    r"(?:face|mother|eyes)?\b"
+)
+# Every packet and menu in India carries a green dot for veg and a red or brown one for non-veg.
+_DOT = r"(?:dots?|marks?|symbols?|stickers?|labels?|signs?|circles?|nishan|bindi|tikka mark)"
+_GREEN = re.compile(
+    rf"\b(?:green|hara|hare|hari)(?: (?:colou?r|rang|wala|wale|wali|ka|ke))* {_DOT}\b"
+    r"(?: (?:items?|food|dish|dishes|wala|wale|wali|ka|khana))*"
+)
+_RED = re.compile(
+    r"\b(?:no|not|without|avoid|never)(?: (?:any|the|show|items?|food|with|a))* "
+    rf"(?:red|brown|laal|lal) {_DOT}\b(?: (?:items?|food|dish|dishes))*"
+    rf"|\b(?:laal|lal|red) (?:wala |wale )?{_DOT}(?: (?:wala|wale|wali|khana|items?))* "
+    r"(?:nahi|nahin|mat)\b"
+)
+_NONVEG = r"non ?-?veg(?:etarian)?"
+_AS_WELL = r"(?: ?& ?| (?:(?:ho |bhi )?(?:and|or|aur|ya) ))"
+_MIXED = rf"(?:veg(?:etarian)?{_AS_WELL}{_NONVEG}|{_NONVEG}{_AS_WELL}veg(?:etarian)?)"
+_EITHER = re.compile(  # "We eat both veg and non-veg", "veg ho ya nonveg sab chalta hai"
+    rf"\b(?:both|either|any|all|dono|(?:fine|ok|okay|good|cool) with|eats?) {_MIXED}\b"
+    rf"|\b(?:veg {_NONVEG}|{_NONVEG} veg) (?:both|dono|sab|kuch bhi)\b"
+    rf"|\b{_MIXED}(?: (?:ho|bhi))? (?:both|dono|sab|sabhi|kuch bhi|anything|either|all|any)\b"
+    r"(?: (?:chalta|chalega|chalte|khate|khata|khati|theek|fine|ok|okay|works|is|are|hai|hain))*"
+)
 _EGG_OK = re.compile(
+    r"\beggs? (?:yes|haan|work(?:s)? for me|chal ?jat[aei]|chal jaat[aei]|chalt[aei]|chalenge|"
+    r"chalegi|allowed hai|se dikkat nahi)\b(?: (?:hai|hain|mujhe|humein))*|"
     r"\beggs? (?:is |are |to )?(?:ok|okay|fine|allowed|chalega)\b(?: but| and)?"
     r"|\b(?:i )?(?:do )?(?:eat|take|have) eggs?(?: but| and|,)"
+    r"|\begg (?:se |ka |ki )?(?:koi )?(?:parhez|allergy|dikkat|problem|issue) nahi\b"
+    r"|\b(?:ok|okay|fine|cool|good) with (?:eating )?eggs?\b"
+    r"|\begg tak(?: (?:hi|to|toh|limited|theek|chalta|chalega|hu|hoon|hun|hai|sab))*"
     r"|\begg (?:bhi |to |toh )?(?:kha (?:leta|leti|lete|sakta|sakti|sakte)|khata|khati|khate|"
     r"chalta|chal jata|theek|se (?:koi )?(?:problem|dikkat) nahi)\b"
     r"(?: (?:hai|hoon|hu|hun|hain))?(?: (?:par|lekin|magar|but|bas|aur)\b)?"
 )
 _PURE_VEG = re.compile(r"\b(?:pure |strict |strictly )?(?<!non )(?<!non-)(?:veg|vegetarian)\b")
-_REFUSING = re.compile(r"\b(?:no|not|never|dont|don't|cannot|can't|nahi)(?: \w+){0,2} $")
+_REFUSING = re.compile(
+    r"\b(?:no|not|never|dont|don't|cannot|can't|nahi)(?: (?!(?:but|lekin|par|and|magar)\b)"
+    r"\w+){0,2} $"
+)
 _REFUSED = re.compile(r"^ ?(?:nahi|nahin|mat|na)\b")
 # Nothing to avoid. An allergen or an exception anywhere in the message keeps the question.
+_NOBODY = r"(?:nobody|no one|none|not one|neither)(?: (?:of us|of them|in|here|my|our|the|this|" \
+    r"at|" \
+    r"family|house|home|group|team|table|place|kids|guests|friends|office|among|us|both))*"
 _CLEAR = re.compile(
+    rf"\b{_NOBODY} (?:is|are|has|have|got|had)(?: (?:any|a|an|known|food|such))* "
+    r"allerg(?:ic|y|ies)\b(?: to (?:anything|any food|any))?(?: (?:at all|here))*"
+    r"|\b(?:(?:i|we) )?(?:have |has |got |with )?(?:no|zero|not any|without any|"
+    r"(?:do not|don't|dont) have any|i've no|we've no)"
+    r"(?: (?:dietary|diet|food|eating|such|other|special))* "
+    r"(?:restrictions?|(?<=food )(?:issues?|problems?|intolerances?))\b(?: at all)?"
+    r"|\b(?:mujhe |humein |hame )?(?:kisi|koi)(?: (?:ko|bhi|cheez|chij|food|khane|tarah|ki|ka))* "
+    r"(?:se )?(?:mujhe |humein )?(?:parhez|dikkat|problem) (?:nahi|nahin)\b(?: (?:hai|hain))*|"
     r"\b(?:(?:i|we) )?(?:have |has |got |there (?:are|is) )?(?:no|zero|not any|"
     r"(?:do not|don't|dont|doesn't) have(?: an?y?)?)(?: (?:known|food|such|any))* allerg(?:y|ies)\b"
     r"(?: (?:at all|here|to (?:report|worry about|anything|declare)))?"
     r"|\b(?:not|isn't|aren't) allergic to (?:anything|any food|any)\b"
     r"|\b(?:mujhe |humein |hame )?(?:(?:kisi|koi)(?: (?:bhi|cheez|food|khane|tarah|ki|ka))* )"
     r"(?:se )?(?:mujhe |humein )?(?:allergy|allergic) (?:nahi|nahin)\b(?: (?:hai|hain|mujhe))*"
-    r"|\b(?:allergy|allergies) (?:koi )?(?:nahi|nahin)\b(?: hai)?(?: koi)?"
+    r"|\b(?:allergy|allergies)(?: (?:wagera|vagera|wagaira|etc|jaisa|to|bhi|mujhe|humein))*"
+    r"(?: (?:koi|kuch|kisi ko))* (?:nahi|nahin)\b(?: (?:hai|hain))?(?: koi)?"
+    r"|\b(?:allergy|allergies)\s*[?:=-]+\s*(?:none|no|nil|nope|nothing|nahi|na|zero)\b"
 )
 _EXCEPT = re.compile(r"\b(?:except|but|only|other than|besides|apart|sirf|bas|siva|sivay|alawa)\b")
 _WITH_EGG = re.compile(
@@ -261,6 +381,10 @@ def _floor(match):
     refused = re.search(rf"\b(?:{_NO}|nahi|mat)\b(?: [\w']+){{0,5}} ?$", clause) or re.search(
         r"\b(?:refuse|refusing|avoid|hate|stop|without|pay|paying|spend|spending|afford|budget)\b",
         clause,  # Nobody asks to spend at least so much. When in doubt the price is a ceiling.
+    ) or re.match(
+        r"(?: [\w']+){0,3} (?:forget|skip|no|nope|not|never|nahi|nahin|mat|leave|cancel|reject|"
+        r"drop|rehne|chhodo)\b",
+        re.split(r"[.;!?]", match.string[match.end():])[0].replace(",", ""),
     )
     kind = "up to ₹" if refused else "minprice "
     return f" {kind}{_first(match, 1, 2)} "
@@ -271,7 +395,8 @@ def _above(match):
     clause = re.split(r"[.,;!?]", match.string[match.end():])[0]
     before = re.split(r"[.,;!?]", match.string[:match.start()])[-1]
     refused = re.search(
-        r"\b(?:nahi|nahin|mat|na|no|not|mana|kharch\w*|spend\w*|budget|afford)\b",
+        r"\b(?:nahi|nahin|mat|na|no|not|mana|kharch\w*|spend\w*|budget|afford|skip|forget)\b"
+        r"|n't\b",
         f"{before} {clause}",
     )
     return f" {'up to ₹' if refused else 'minprice '}{_first(match, 1, 2)} "
@@ -299,13 +424,17 @@ def _hundreds(match):
     return str(int(value) + (0 if not rest else _TENS.get(rest) or int(rest)))
 
 
+def _spoken(match):  # "Two seventy five" is 275.
+    return _UNITS[match[2]] * 100 + _TENS[match[3]] + (_UNITS[match[4]] if match[4] else 0)
+
+
 def _amounts(text):
     text = re.sub(r"(?<=\d),(?=\d{3}\b)", "", text)
     text = re.sub(rf"(?<![\w.])(\d+)({_RUPEES}|{_MINUTES}|hours?\b|hrs?\b)", r"\1 \2", text)
     text = _THOUSANDS.sub(lambda m: str(int(float(m[1]) * 1000)), text)
     text = re.sub(r"\b(?:upto|atmost|under|below|within|max|budget|only)(?=\d)", r"\g<0> ", text)
     text = re.sub(r"\bat ?most\b", "at most", text)
-    text = _SPOKEN.sub(lambda m: f"{m[1]}{_UNITS[m[2]] * 100 + _TENS[m[3]]}", text)
+    text = _SPOKEN.sub(lambda m: f"{m[1]}{_spoken(m)}", text)
     text = _SPOKEN_FIRST.sub(lambda m: str(_UNITS[m[1]] * 100 + _TENS[m[2]]), text)
     text = _PART.sub(_part, _SOUND.sub(r"\1 sau", _CLOCK.sub(" ", text)))
     text = _HUNDREDS.sub(_hundreds, text)
@@ -331,6 +460,27 @@ def _amounts(text):
         r"(?:\s+(?:ke andar|se kam|mein|me|tak|max|or less))+\b",
         r"within \1 minutes", text,
     )
+    text = re.sub(  # An order, a table or a room is not a price.
+        r"\b(?:order|bill|table|room|flight|train|bus|token|invoice|ticket) ?"
+        r"(?:(?:number|no\.?|id)(?: is)?|#)\s*:?\s*\d{1,5}\b", " ", text,
+    )
+    text = re.sub(r"\bat the (?:very |absolute )?(?:most|max|maximum)\b", "at most", text)
+    text = re.sub(  # A year, and the "65" in a dish name, are not prices.
+        r"\b(in|since|from|year|back in|of) (?:19|20)\d\d\b(?! ?(?:rs|rupe))", r"\1 then", text
+    )
+    text = re.sub(r"\b(chicken|gobi|paneer|fish|mushroom|prawns?|egg) 65\b", r"\1", text)
+    if re.search(r"\b(?:kitn[aei]|kaun|kaisa|kaisi|kya|how many|how big)\b", text):
+        # "How many does the 240 one serve?" names a dish by its price.
+        text = re.sub(
+            rf"\b(?:(?:the|yeh?|this|that|wo|woh) )?{_A}(?:\s*{_RUPEES})? (?:waa?l[aei]|one)\b",
+            " yeh ", text,
+        )
+    text = _HEAT.sub(  # "Under 3 spice level" is heat, not three rupees.
+        lambda m: " mild " if int(m[1] or m[2]) <= 3 else " ", text
+    )
+    text = _CORRECTED.sub(" ", text)
+    if _PAST.search(text) and not _COMPARES.search(text):
+        text = re.sub(rf"(?<![\w.])(?:₹\s*)?\d{{2,6}}\b{_NOT_MONEY}", " ", text)
     for pattern, result in _MONEY:
         text = pattern.sub(result, text)
     text = _RANGE.sub(_range, text)
@@ -361,12 +511,19 @@ def _avoided(text):
     if nothing_to_avoid(text):
         text = _CLEAR.sub(" anything ", text)
     # Coeliac disease means gluten and nothing else on these menus.
-    text = re.sub(r"\b(?:c(?:o)?eliacs?)(?: disease)?\b", "allergic to gluten", text)
+    text = re.sub(
+        r"\b(?:co?eliacs?|celiacs?|siliya?e?[ck]|seliya?[ck]|siliek)(?: disease)?\b",
+        "allergic to gluten", text,
+    )
     text = re.sub(r"\b(allergic to|allergy to|avoid|without|no) (?:both|either)\b", r"\1", text)
     text = re.sub(
         r"\bdono(?:n)?\b(?= (?:se|ke|ki|nahi|mat|hi|band|mana|hata|bina|avoid)\b)", "", text
     )
     text = re.sub(r"\b(?:pure|shudh|shuddh|strict|strictly) (?=veg|jain)", "", text)
+    text = settle(text)
+    text = _RED.sub(" veg ", _GREEN.sub(" veg ", text))
+    text = _EITHER.sub(" nonveg ", text)
+    text = _ANIMAL.sub(" veg ", text)
     text = re.sub(  # "Soy sauce avoid karna hai"
         rf"\b({_TERM})( (?:sauce|oil|milk))? avoid (?:kar\w*|krna|kro)\b(?: (?:hai|hoon|hu))?",
         r" without \1 . ", text,
@@ -410,11 +567,55 @@ def plain(raw):
     text = unicodedata.normalize("NFKC", raw).casefold().replace("’", "'")
     if besides_order(text) != text:
         return " ".join(text.split())  # An order number's digits are never an amount.
-    text = _WORD.sub(lambda m: _SCRIPT.get(_bare(m[0]), m[0]), text)
+    text = romanised(text)
     text = _avoided(" ".join(text.split()))
     text = " ".join(_amounts(" ".join(text.split())).split())
     text = re.sub(r"\bnon ?-? ?veg(?:etarian)?\b", "nonveg", text)  # Never read as "veg".
     return re.sub(r"(?: \.)+(?: ?[,.])*(?= |$)", " .", text).removesuffix(" .")
+
+
+_CONSONANTS = dict(zip(
+    "कखगघङचछजझञटठडढणतथदधनपफबभमयरलवशषसह",
+    "k kh g gh n ch chh j jh n t th d dh n t th d dh n p ph b bh m y r l v sh sh s h".split(),
+    strict=True,
+))
+_VOWELS = dict(zip("अआइईउऊएऐओऔऑ", "a a i i u u e ai o au o".split(), strict=True))
+_MATRAS = dict(zip("ािीुूेैोौॉ", "a i i u u e ai o au o".split(), strict=True))
+
+
+def latin(word):
+    """An unlisted Hindi word the way people type it: "हमारे" is "hamare", "छोड़" is "chhod".
+
+    The silent "a" is left out at the end and between two sounded syllables: "चलता" is "chalta".
+    """
+    parts = []  # [consonant or "", vowel, whether the vowel was only implied]
+    for letter in unicodedata.normalize("NFD", word):
+        if letter in _CONSONANTS:
+            parts.append([_CONSONANTS[letter], "a", True])
+        elif letter in _VOWELS:
+            parts.append(["", _VOWELS[letter], False])
+        elif letter in _MATRAS and parts:
+            parts[-1][1:] = _MATRAS[letter], False
+        elif letter == "्" and parts:
+            parts[-1][1:] = "", False
+        elif letter in "ंँ" and parts:
+            parts[-1][1:] = parts[-1][1] + "n", False
+        elif letter not in "़ः":
+            return word
+    if parts and parts[-1][2] and len(parts) > 1:
+        parts[-1][1] = ""
+    for i in range(len(parts) - 2, 0, -1):
+        if parts[i][2] and parts[i][1] and parts[i - 1][1] and parts[i + 1][0] and parts[i + 1][1]:
+            parts[i][1] = ""
+    return "".join(sound + vowel for sound, vowel, _ in parts)
+
+
+def romanised(raw):
+    """The message in one script. Listed words get their usual spelling, others their sound."""
+    text = unicodedata.normalize("NFKC", raw).casefold().replace("’", "'")
+    return _WORD.sub(
+        lambda m: _SCRIPT.get(_bare(m[0])) or (latin(m[0]) if m[0] >= "ऀ" else m[0]), text
+    )
 
 
 def no_allergies(raw):
@@ -424,4 +625,4 @@ def no_allergies(raw):
     return nothing_to_avoid(" ".join(text.split()))
 
 
-__all__ = ["MIN_PRICE", "no_allergies", "plain"]
+__all__ = ["MIN_PRICE", "no_allergies", "plain", "romanised"]
