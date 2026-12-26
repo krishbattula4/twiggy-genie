@@ -95,6 +95,17 @@ _MONEY = [(re.compile(pattern), result) for pattern, result in [
      r"top end)\b(?: (?:i|we)(?:'ll|'d)?(?: can| will| would)?(?: do| spend| pay| go| afford)?)?|"
      r"as (?:high|far|much) as (?:i|we)(?:'ll| can| will)?(?: go| do| spend| pay)?)",
      r" up to ₹\1 "),
+    (rf"\b(?:over|above|beyond|past|more than|crosses|crossing)\s+{_A}\s*,?\s*(?:and|then|means|"
+     r"matlab|to|toh|&)\s+(?=(?:i|i'm|i'll|my|we|he|she|they|mom|mum|dad|wife|husband|papa|mummy|"
+     r"biwi|meri|mera|main)\b)", r" up to ₹\1 . "),
+    (rf"\b(?:stretch|go|raise it|push it|extend)(?: (?:it|this|up))* (?:to|till|upto)\s+{_A}",
+     r" up to ₹\1 "),
+    (rf"\bg(?:ave|iven|ot)(?: (?:me|us))\s+{_A}", r" up to ₹\1 "),
+    (rf"{_A}\s*(?:in )?total\b", r" up to ₹\1 "),
+    (rf"{_A}\s*,?\s*(?:and |aur )?(?:not|no) (?:a |one |even )*(?:rupee|paisa|penny|single)\b"
+     r"(?: \w+){0,2}", r" up to ₹\1 "),
+    (rf"\bcost(?:s|ing)?(?: (?:me|us))\s+(?:more|over|above)(?: than)?\s+{_A}",
+     r" up to ₹\1 "),
     (rf"\b(?:south|shy|short) of\s+{_A}", r" under ₹\1 "),
     (rf"\b(?:beyond|over|above|past|more than|anything over|anything above)\s+{_A}\s*(?:is|are|"
      r"would be|will be|=)\s*(?:a |an |just |way |simply )*(?:no|no no|no go|nope|too much|"
@@ -141,14 +152,17 @@ _ABOVE = re.compile(rf"{_LIKELY}\s*(?:se|ke) (?:zyada|jyada|upar|aage|paar)\b")
 # unless the message also compares: "I paid 450 last time, keep it lower".
 _PAST = re.compile(
     r"\b(?:paid|charged|spent|refund\w*|came to|was|were|cost me|billed|deducted|used to|earlier|"
-    r"yesterday|gave|(?:last|previous) (?:bill|order|time)|pichl[aei] (?:bill|order|baar)|"
+    r"yesterday|gave|mangaya|mangayi|(?:ka|ki|ke) (?:tha|thi|the)|nikl[aei]|to win|"
+    r"(?:last|previous) (?:bill|order|time)|pichl[aei] (?:bill|order|baar)|"
     r"delivery (?:charge|fee)s?|(?:khaya|khayi|liya|liye|mangwaya|diya|diye|lage|laga|kata|kate) "
     r"(?:tha|thi|the)|kat gaye|why is|kyun|how come)\b"
 )
 _COMPARES = re.compile(
     r"\b(?:under|below|less|lower|cheaper|kam|sast\w*|max\w*|limit|budget|tak|within|over|above|"
     r"beyond|more than|zyada|jyada|upar|andar|only|sirf|bas|this time|is baar|up ?to|"
-    r"at most|keep|need|want\w*|chahiye|hoping|thinking|planning|looking|around|about|roughly|"
+    r"at most|keep|need|want\w*|chahiye|hoping|thinking|planning|looking|"
+    r"(?:around|about)(?= \W?\d)|"
+    r"roughly|total|final|stretch\w*|raise\w*|more|not a|sh(?:ould|oud|ud)\w*|can|"
     r"stay|spend|afford|range|cap\w*|min\w*)\b"
 )
 _HEAT = re.compile(
@@ -311,8 +325,10 @@ _CLEAR = re.compile(
     r"(?:do not|don't|dont) have any|i've no|we've no)"
     r"(?: (?:dietary|diet|food|eating|such|other|special))* "
     r"(?:restrictions?|(?<=food )(?:issues?|problems?|intolerances?))\b(?: at all)?"
-    r"|\b(?:mujhe |humein |hame )?(?:kisi|koi)(?: (?:ko|bhi|cheez|chij|food|khane|tarah|ki|ka))* "
-    r"(?:se )?(?:mujhe |humein )?(?:parhez|dikkat|problem) (?:nahi|nahin)\b(?: (?:hai|hain))*|"
+    r"|\b(?:mujhe |humein |hame )?(?:kisi|koi)(?: (?:ko|bhi|cheez|chiz|chij|food|khane|"
+    r"tarah|ki|ka))* "
+    r"(?:se )?(?:mujhe |humein )?(?:parhez|dikkat|problem|pareshani|"
+    r"taklif) (?:nahi|nahin)\b(?: (?:hai|hain))*|"
     r"\b(?:(?:i|we) )?(?:have |has |got |there (?:are|is) )?(?:no|zero|not any|"
     r"(?:do not|don't|dont|doesn't) have(?: an?y?)?)(?: (?:known|food|such|any))* allerg(?:y|ies)\b"
     r"(?: (?:at all|here|to (?:report|worry about|anything|declare)))?"
@@ -321,6 +337,8 @@ _CLEAR = re.compile(
     r"(?:se )?(?:mujhe |humein )?(?:allergy|allergic) (?:nahi|nahin)\b(?: (?:hai|hain|mujhe))*"
     r"|\b(?:allergy|allergies)(?: (?:wagera|vagera|wagaira|etc|jaisa|to|bhi|mujhe|humein))*"
     r"(?: (?:koi|kuch|kisi ko))* (?:nahi|nahin)\b(?: (?:hai|hain))?(?: koi)?"
+    r"|\ballerg(?:y|ies) (?:tests?|results?|report)(?: \w+){0,2} (?:clean|clear|negative|normal)\b"
+    r"(?: (?:yay|finally|so|and|nothing to worry(?: about)?))*"
     r"|\b(?:allergy|allergies)\s*[?:=-]+\s*(?:none|no|nil|nope|nothing|nahi|na|zero)\b"
 )
 _EXCEPT = re.compile(r"\b(?:except|but|only|other than|besides|apart|sirf|bas|siva|sivay|alawa)\b")
@@ -438,6 +456,11 @@ def _amounts(text):
     text = _SPOKEN_FIRST.sub(lambda m: str(_UNITS[m[1]] * 100 + _TENS[m[2]]), text)
     text = _PART.sub(_part, _SOUND.sub(r"\1 sau", _CLOCK.sub(" ", text)))
     text = _HUNDREDS.sub(_hundreds, text)
+    text = re.sub(  # "Seventy five rupees"
+        rf"\b({'|'.join(_TENS)})[ -]({'|'.join(_UNITS)}) (?={_RUPEES})",
+        lambda m: f"{_TENS[m[1]] + _UNITS[m[2]]} ", text,
+    )
+    text = re.sub(r"\bmore then\b", "more than", text)
     text = re.sub(r"\b([1-9])000 ([1-9]\d\d)\b", lambda m: str(int(m[1]) * 1000 + int(m[2])), text)
     text = re.sub(rf"\b({'|'.join(_TENS)}) (?={_RUPEES})", lambda m: f"{_TENS[m[1]]} ", text)
     text = _ODD_COUNT.sub(_odd_count, text)
@@ -478,6 +501,7 @@ def _amounts(text):
     text = _HEAT.sub(  # "Under 3 spice level" is heat, not three rupees.
         lambda m: " mild " if int(m[1] or m[2]) <= 3 else " ", text
     )
+    text = re.sub(r"\b\d{1,3}(?= (?:more )?(?:to win|runs?|wickets?|overs?)\b)", " ", text)
     text = _CORRECTED.sub(" ", text)
     if _PAST.search(text) and not _COMPARES.search(text):
         text = re.sub(rf"(?<![\w.])(?:₹\s*)?\d{{2,6}}\b{_NOT_MONEY}", " ", text)
@@ -520,6 +544,20 @@ def _avoided(text):
         r"\bdono(?:n)?\b(?= (?:se|ke|ki|nahi|mat|hi|band|mana|hata|bina|avoid)\b)", "", text
     )
     text = re.sub(r"\b(?:pure|shudh|shuddh|strict|strictly) (?=veg|jain)", "", text)
+    text = re.sub(  # "Ends up in hospital with prawns", "soy sends them to the ER"
+        r"\b(?:ends?|ended|lands?|landed|sends?|sent|puts?|rush\w*|went|goes)(?: \w+){0,4}? "
+        r"(?:in|to|at)(?: the)? (?:hospital|er|icu|emergency(?: room)?|a ?and ?e)\b",
+        lambda m: m[0] + " allergic reaction ", text,
+    )
+    text = re.sub(  # Hay fever says nothing about food.
+        r"\b(?:dust|pollen|cat|dog|pet|mosquito|dhool|smoke|perfume|penicillin) (?:allergy|"
+        r"allergies)\b|\ballerg(?:ic|y) to (?:dust|pollen|cats?|dogs?|pets|perfume|smoke|"
+        r"penicillin|mosquitoe?s)\b(?! *(?:,|and|or|aur|&))", " sneezing ", text,
+    )
+    text = re.sub(  # "Money's no problem" is about money.
+        r"\b(money|price|budget|cost)(?:'?s| is)? (?:no|not a|not an) "
+        r"(?:problem|issue|trouble|object)\b", r"\1 doesn't matter", text,
+    )
     text = settle(text)
     text = _RED.sub(" veg ", _GREEN.sub(" veg ", text))
     text = _EITHER.sub(" nonveg ", text)
@@ -531,7 +569,7 @@ def _avoided(text):
     if _named_allergen(text):  # "Jhinga se dikkat hai, uske bina kuch batao"
         text = re.sub(r"\b(?:uske|iske|unke|inke|us|is) bina\b", " mat ", text)
     text = " ".join(text.split())
-    text = re.sub(r"\bjains\b", "jain", text)
+    text = re.sub(r"\b(?:jains|jainism|jain dharma?m?|jaini)\b", "jain", text)
     text = re.sub(r"\bnon ?-?vegetarians?\b", "non veg", text)
     text = re.sub(  # "eggfree", "eggless"
         r"\b([a-z]{3,})(?:less|free)\b", lambda m: f"{m[1]} free" if label(m[1]) else m[0], text

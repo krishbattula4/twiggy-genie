@@ -379,7 +379,7 @@ REAL_WORDS = _set(
     "past coast deer dear tear spell smell deal base bass lover thick lather chart sleep hat theme "
     "chose tried meat hoti hota hote band dono maida atta jaan wahi yahi vahi kahi rahi jaana jana "
     "jane jean jeans "
-    "khata khati khate"
+    "khata khati khate dost dosto"
 )
 ALLOWANCE = _set("ok okay fine allowed safe alright again back theek")
 ORDINALS = {

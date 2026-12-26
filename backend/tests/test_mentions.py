@@ -6,7 +6,7 @@ import pytest
 
 from app.genie.assistant import Assistant
 from app.genie.language import Ask, parse
-from app.genie.mentions import settle, warned, welcomed
+from app.genie.mentions import put_away, settle, warned, welcomed
 from app.genie.phrases import plain
 from app.genie.reader import message
 from genie_harness import Scenario
@@ -139,3 +139,48 @@ def test_a_limit_beside_private_details_still_counts(demo, said, kept):
         assert "diet" not in kept or dish["veg_type"] == "veg"
         assert not set(kept.get("allergens", ())) & set(dish["allergens"])
         assert dish["price"] * 100 <= kept.get("max_total_paise", 10**7)
+
+
+@pytest.mark.parametrize(("text", "paise"), [
+    ("rice, anything over 420 and my flatmate will scream", 42000),
+    ("seventy two rupees is all, show me rice", 7200),
+    ("rice should not cost me more then 310", 31000),
+    ("I said 500 before but we can stretch to 650", 65000),
+    ("rice for us, dad gave us 1.2k total and not a rupee more", 120000),
+])
+def test_a_price_limit_in_everyday_words_is_read(text, paise):
+    assert limits(text)[2] == paise
+
+
+@pytest.mark.parametrize("text", [
+    "they need 190 to win the match. rice?",
+    "kal 340 ka burger mangaya tha, bekaar nikla",
+    "paid 390 for a cold pizza yesterday, still angry about it", "कल वाली थाली 280 की थी",
+])
+def test_an_old_price_or_a_score_is_no_limit(text):
+    assert not message(text).stray and "₹" not in message(text).text
+
+
+@pytest.mark.parametrize("text", [
+    "extra egg on my noodles would be lovely", "I've been dreaming of prawns all week",
+    "anda bhurji ki yaad aa rahi hai", "jhinga milta hai kya", "cold coffee with milk and ice",
+])
+def test_a_wish_for_a_food_is_not_questioned(text):
+    assert welcomed(message(text)) and not put_away(message(text))
+
+
+@pytest.mark.parametrize("text", [
+    "prawns send my brother to the ER", "my friend ends up in hospital with prawns",
+    "soy lands her in the emergency room",
+])
+def test_a_trip_to_hospital_is_a_warning(text):
+    assert message(text).allergens and not welcomed(message(text))
+
+
+def test_other_allergies_and_clean_results_ask_nothing():
+    for text in ("my dust allergy is acting up, hot soup",
+                 "allergy test came back clean, cake please", "money's no problem tonight"):
+        words = set(message(text).words)
+        assert not words & {"allergy", "allergic", "problem"}, text
+    assert "allergy" in message("dust and egg allergy").text
+    assert "jain" in message("We follow Jainism at home").words
