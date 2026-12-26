@@ -247,7 +247,9 @@ test('consent links preserve the session, Stop preserves history, and navigation
   await page.route('**/api/genie/turn', async route => { await wait; await route.abort().catch(() => undefined) })
   await page.setViewportSize({ width: 1366, height: 900 })
   await register(page)
-  const notice = page.getByRole('region', { name: 'Optional Cloudflare AI' })
+  const notice = page.getByRole('region', { name: 'AI assistance' })
+  await notice.getByRole('button', { name: /Details/ }).click()
+  await expect(notice.getByRole('link')).toHaveCount(2)
   for (const link of await notice.getByRole('link').all()) {
     await expect(link).toHaveAttribute('target', '_blank')
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer')

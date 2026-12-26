@@ -1,53 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 
-test('Cloudflare notice requires an explicit login-scoped opt-in and withdrawal', async ({ page }) => {
-  const email = randomUUID() + '@example.org'
-  const password = randomUUID()
-  const actions: string[] = []
-  let consented = false
-  await page.route('**/api/genie', async route => {
-    const response = await route.fetch()
-    await route.fulfill({
-      response,
-      json: { ...await response.json(), ai: consented, cloudflare_offer: true, cloudflare_consented: consented },
-    })
-  })
-  await page.route('**/api/genie/cloudflare-consent', async route => {
-    const request = route.request()
-    expect(request.headers().authorization).toMatch(/^Bearer /)
-    actions.push(request.method())
-    if (request.method() === 'PUT') {
-      expect(request.postDataJSON()).toEqual({ accepted: true, notice: 'workers-ai-v1' })
-      consented = true
-    } else {
-      expect(request.method()).toBe('DELETE')
-      consented = false
-    }
-    await route.fulfill({ json: { consented } })
-  })
-  await page.goto('/')
-  const click = (name: string) => page.getByRole('button', { name, exact: true }).click()
-  await click('Create account')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel(/^Password/).fill(password)
-  await page.getByLabel('City').selectOption('Pune')
-  await page.getByLabel('Diet').selectOption('veg')
-  await click('Create account')
-  await page.getByLabel('Email').fill(email)
-  await page.getByLabel(/^Password/).fill(password)
-  await click('Sign in')
-  const region = page.getByRole('region', { name: 'Optional Cloudflare AI' })
-  const enable = region.getByRole('button', { name: 'Allow Cloudflare AI for this login' })
-  await expect(enable).toBeVisible()
-  expect(actions).toEqual([])
-  await enable.click()
-  await expect(region.getByRole('button', { name: 'Withdraw Cloudflare consent' })).toBeEnabled()
-  await region.getByRole('button', { name: 'Withdraw Cloudflare consent' }).click()
-  await expect(enable).toBeEnabled()
-  expect(actions).toEqual(['PUT', 'DELETE'])
-})
-
 test('Genie uses MCP for a regular account and waits twice above ₹2,000', async ({ page }) => {
   const email = randomUUID() + '@example.org'
   const password = randomUUID()

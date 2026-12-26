@@ -47,7 +47,7 @@ import { PreferenceMemory, type PastOrderMemory } from './components/PreferenceM
 import { CartSkeleton, CatalogSkeleton } from './components/Skeletons'
 import { TracePanel } from './components/TracePanel'
 import { GroupOrder } from './GroupOrder'
-import { Genie, type HistoryRecord } from './Genie'
+import { Genie, turnText, type HistoryRecord } from './Genie'
 
 export type { Cart, Page, Preview }
 export type ViewId = 'chat' | 'catalog' | 'group' | 'orders' | 'memory' | 'account'
@@ -202,7 +202,7 @@ function SidebarNav({
               <History aria-hidden size={13} />
               <span>Recent turns</span>
             </h2>
-            <span className="sidebar-mode-note">{ai ? 'AI-assisted' : 'Local'}</span>
+            <span className="sidebar-mode-note">{ai ? 'AI ready' : 'Local'}</span>
           </div>
           <ul className="history-list">
             {[...history].reverse().slice(0, 6).map(item => (
@@ -217,7 +217,7 @@ function SidebarNav({
                   }}
                 >
                   <div className="history-item-top">
-                    <strong className="history-intent">{item.user_text ?? (item.user_text === null ? 'Message omitted for privacy' : 'Earlier message not retained')}</strong>
+                    <strong className="history-intent">{turnText(item)}</strong>
                     {item.tools.length > 0 && (
                       <span className="muted-code">{item.tools.length}</span>
                     )}

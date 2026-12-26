@@ -26,6 +26,7 @@ import {
   type Preview,
   type TraceEntry,
 } from './api'
+import { AI_LABEL, AiAssist, aiStatus, type AiState } from './components/AiAssist'
 import { ChoiceStrip } from './components/ChoiceStrip'
 import { FoodCard } from './components/FoodCard'
 import { GenieMascot } from './components/GenieMascot'
@@ -42,6 +43,11 @@ export type HistoryRecord = {
   replies: string[]
   intent: string
   user_text?: string | null
+  /** Why the server kept no text: personal details, or simply words it doesn't save. */
+  withheld?: 'sensitive' | 'unsaved'
+  /** Typed on this page and not saved. Never sent back to the server. */
+  typed?: string
+  attempts?: { outcome?: string; used?: boolean }[]
   pending?: boolean
   error?: string
   tools: TraceEntry[]
@@ -50,13 +56,24 @@ export type HistoryRecord = {
   clarification?: string
 }
 
+/** Only a message the server found harmless may still be shown from this page's memory. */
+export function turnText(item: HistoryRecord) {
+  if (item.user_text != null) return item.user_text
+  if (item.withheld === 'unsaved') return item.typed ?? 'Message not saved'
+  return item.user_text === null ? 'Message omitted for privacy' : 'Earlier message not retained'
+}
+
+/** Whether AI took part in this answer, not whether it was available. */
+function turnMode(item: HistoryRecord) {
+  const last = item.attempts?.at(-1)
+  if (!last) return 'Local reply'
+  return last.outcome === 'ok' && last.used !== false ? 'AI-assisted reply' : 'Local reply. AI didn’t help this time.'
+}
+
 type Review = { stage: number; quote: Preview; action: string }
-type State = {
+type State = AiState & {
   session: string
   revision: number
-  ai: boolean
-  cloudflare_offer?: boolean
-  cloudflare_consented?: boolean
   busy: boolean
   active_budget_paise?: number | null
   history: HistoryRecord[]
@@ -161,7 +178,10 @@ export function Genie({
   const [events, setEvents] = useState<string[]>([])
   const [pending, setPending] = useState<{ id: string; text: string; unrecorded?: boolean }>()
   const [receipt, setReceipt] = useState<OrderReceipt>()
+  const [lapsed, setLapsed] = useState(false)
   const stop = useRef<AbortController | null>(null)
+  // What was typed on this page, by turn. It is gone after Delete chat, a refresh or sign-out.
+  const typed = useRef(new Map<string, string>())
   const transcript = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const prevHiddenRef = useRef(hidden)
@@ -181,19 +201,41 @@ export function Genie({
   useEffect(() => { onChatOrderChange?.(chatOrderId) }, [chatOrderId, onChatOrderChange])
 
   useEffect(() => {
-    token.onRotation = () => {
-      setData(previous => previous ? { ...previous, ai: false, cloudflare_consented: false } : previous)
-    }
+    // Renewal keeps this sign-in's consent. The server decides, so ask instead of assuming.
+    token.onRotation = () => { window.setTimeout(() => void refreshAi(), 0) }
     return () => { token.onRotation = undefined }
   }, [token])
 
   const load = () => account<State>('/genie', 'GET', token)
+  const withTyped = (items: HistoryRecord[]) => items.map(item => ({ ...item, typed: typed.current.get(item.request_id) }))
+
+  async function refreshAi() {
+    const off = { ai: false, ai_status: undefined, cloudflare_consented: false, cloudflare_until: null }
+    const fresh = await load().catch(() => undefined)
+    setData(previous => previous && {
+      ...previous,
+      ...(fresh ? {
+        ai: fresh.ai, ai_status: fresh.ai_status, cloudflare_offer: fresh.cloudflare_offer,
+        cloudflare_consented: fresh.cloudflare_consented, cloudflare_until: fresh.cloudflare_until,
+      } : off),
+    })
+  }
+
+  // Consent ends by itself. Say so when it does, not at the next message.
+  const until = data?.cloudflare_consented ? data.cloudflare_until : undefined
+  useEffect(() => {
+    if (!until) return
+    const wait = Math.max(0, Date.parse(until) - serverNow()) + 1000
+    const timer = window.setTimeout(() => { setLapsed(true); void refreshAi() }, wait)
+    return () => window.clearTimeout(timer)
+  }, [until])
 
   async function changeConsent() {
     if (!data || busy) return
     setBusy(true)
     setError('')
     try {
+      setLapsed(false)
       if (data.cloudflare_consented) {
         await account('/genie/cloudflare-consent', 'DELETE', token)
       } else {
@@ -222,7 +264,7 @@ export function Genie({
 
   useEffect(() => {
     if (!data) return
-    historyCallbackRef.current?.(data.history, data.ai)
+    historyCallbackRef.current?.(withTyped(data.history), aiStatus(data) === 'ready')
     const lastTurn = [...data.history].reverse().find(item => item.tools.length > 0)
     const lastTools = lastTurn
       ? lastTurn.tools.map(tool => ({ ...tool, request_id: lastTurn.request_id, at: lastTurn.at }))
@@ -332,6 +374,7 @@ export function Genie({
       if (clear && data) {
         await account('/genie', 'DELETE', token, { session: data.session, revision: data.revision })
         setReceipt(undefined)
+        typed.current.clear()
       }
       setData(await load())
       onCart(await account<Cart>('/cart', 'GET', token))
@@ -420,6 +463,8 @@ export function Genie({
     anchorTurn.current = id
     setUnseen(false)
     setPending({ id, text })
+    typed.current.set(id, text)
+    if (typed.current.size > 20) typed.current.delete(typed.current.keys().next().value!)
     const turnAt = new Date().toISOString()
     try {
       const response = await token.request('/genie/turn', {
@@ -595,9 +640,9 @@ export function Genie({
             <GenieMascot size={30} active={busy} mood={busy ? 'thinking' : receipt?.status === 'PLACED' ? 'happy' : 'idle'} />
             <div className="genie-title-line">
               <h1 className="genie-heading">Genie</h1>
-              <span className={`mode-dot-label ${data?.ai ? 'is-ai' : ''}`}>
+              <span className={`mode-dot-label ${aiStatus(data) === 'ready' ? 'is-ai' : ''}`}>
                 <i aria-hidden="true" />
-                <span>{data?.ai ? 'AI-assisted' : 'Local'}</span>
+                <span>{AI_LABEL[aiStatus(data)]}</span>
               </span>
             </div>
           </div>
@@ -633,6 +678,7 @@ export function Genie({
         )}
       </div>
       {notice}
+      <AiAssist data={data} busy={busy} lapsed={lapsed} onChange={() => void changeConsent()} />
       {deleteOpen && !hidden && <ConfirmDialog title="Delete chat" message="Delete this chat and its pending review? Your cart stays." confirmLabel="Delete chat" onCancel={() => setDeleteOpen(false)} onConfirm={() => { setDeleteOpen(false); void recover(true) }} />}
       {switchOpen && proposal && !hidden && <CartSwitchDialog
         from={proposal.from_restaurant} count={proposal.item_count}
@@ -646,16 +692,6 @@ export function Genie({
 
       <div className="conversation" ref={transcript} aria-live="polite">
         <div className="conversation-inner" ref={thread}>
-          {(data?.cloudflare_offer || data?.cloudflare_consented) && (
-            <section aria-label="Optional Cloudflare AI" className="consent-card">
-              <h2 className="sub-heading">Optional Cloudflare AI</h2>
-              <p>For this login, Genie can send selected ordering words and tool choices to Cloudflare Workers AI for a suggestion. Your full message, cart, account details and approvals stay here. You can withdraw consent for future turns at any time.</p>
-              <p>Cloudflare may screen requests for abuse and retain operational metrics. By enabling AI, you agree to use it for lawful simulated ordering and follow Cloudflare’s <a href="https://www.cloudflare.com/service-specific-terms-other-terms/#cloudflare-ai-services-acceptable-use-policy" target="_blank" rel="noopener noreferrer">AI acceptable-use and transparency requirements ↗</a>. <a href="https://developers.cloudflare.com/workers-ai/platform/data-usage/" target="_blank" rel="noopener noreferrer">Data handling ↗</a></p>
-              <button type="button" className="btn-soft" disabled={busy} onClick={() => void changeConsent()}>
-                {data.cloudflare_consented ? 'Withdraw Cloudflare consent' : 'Allow Cloudflare AI for this login'}
-              </button>
-            </section>
-          )}
           {!data?.history.length && !events.length && !pending && (
             <div className="chat-welcome">
               <GenieMascot size={68} mood="happy" framed />
@@ -697,17 +733,19 @@ export function Genie({
 
           {recommendations && !data.history.some(item => item.request_id === cardsTurn) && recommendations}
 
-          {data?.history.map(item => (
+          {withTyped(data?.history ?? []).map(item => (
             <article key={item.request_id} id={`turn-${item.request_id}`} data-turn={item.request_id} data-order={item.order_id} tabIndex={-1} className="chat-turn">
               <div className="bubble-user-row">
-                <span className="bubble bubble-user">{item.user_text ?? (item.user_text === null ? 'Message omitted for privacy' : 'Earlier message not retained')}</span>
+                <span className="bubble bubble-user">{turnText(item)}</span>
+                {item.user_text === null && item.withheld === 'unsaved' && item.typed && <small className="bubble-note">Shown on this page only. Not saved.</small>}
               </div>
               <div className="bubble-genie">
                 <span className="bubble-avatar" aria-hidden="true">
                   <GenieMascot size={22} />
                 </span>
                 <div className="bubble-content">
-                  <p className="bubble-text">{item.replies.slice(1).join(' ') || item.error || (item.pending ? data.busy && data.history.at(-1)?.request_id === item.request_id ? 'Awaiting reply…' : 'Reply was not recorded.' : 'Completed.')}</p>
+                  <p className="bubble-text">{item.replies.slice(1).join(' ') || item.error || (item.pending ? data?.busy && data.history.at(-1)?.request_id === item.request_id ? 'Awaiting reply…' : 'Reply was not recorded.' : 'Completed.')}</p>
+                  {!item.pending && !item.error && item.attempts && <p className="bubble-mode">{turnMode(item)}</p>}
                   {item.tools.length > 0 && (
                     <div className="bubble-tools">
                       {item.tools.map((call, i) => (
@@ -746,7 +784,8 @@ export function Genie({
               <p>Genie can read your delivered orders to repeat them. This stays on until you turn it off in Memory, refresh or sign out.</p>
               <button type="button" className="btn-soft" disabled={busy || data.busy} onClick={() => {
                 onEnableMemory()
-                setInput(data.history.at(-1)?.user_text ?? '')
+                const last = withTyped(data.history).at(-1)
+                setInput(last?.user_text ?? (last?.withheld === 'unsaved' && last.typed || ''))
                 inputRef.current?.focus()
               }}>Turn on past-order memory</button>
             </div>
