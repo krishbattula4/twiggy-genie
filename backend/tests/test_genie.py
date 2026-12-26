@@ -646,14 +646,14 @@ def test_reject_raw_before_sdk(engine):
 
 def test_cuisine_merchant_and_plural_parsing(demo):
     # Cuisine routing works without losing strict budget or dish-name queries.
-    dessert = parse("a dessert under 150", {})
+    dessert = parse("show me dessert below 220", {})
     assert dessert.filters.get("cuisine") == "dessert" and dessert.query == ""
     chinese_mem = {}
-    chinese = parse("chinese food, I am allergic to soy", chinese_mem)
+    chinese = parse("chinese dinner options, allergic to soy please", chinese_mem)
     assert chinese.filters.get("cuisine") == "chinese" and chinese.query == ""
     assert "soy" in chinese_mem["limits"]["allergens"]
-    dish = parse("chicken biryani for two", {})
-    assert dish.query == "chicken biryani" and "cuisine" not in dish.filters and dish.quantity == 2
+    dish = parse("chicken thali for two", {})
+    assert dish.query == "chicken thali" and "cuisine" not in dish.filters and dish.quantity == 2
     bare = parse("biryani", {})
     assert bare.filters.get("cuisine") == "biryani" and bare.query == ""
 
@@ -686,7 +686,7 @@ def test_conflict_explanation_spice_range_light_and_merchant_refs(demo):
     assert all(c["dish"]["spice_level"] >= 4 for c in spicy_ev["recommendations"]["cards"])
 
     # 2. Subjective "light" clarifies without inventing nutrition; keeps eligible options.
-    light_ev = demo.run("get me a light jain lunch")
+    light_ev = demo.run("recommend a light jain dinner")
     assert "recommendations" in light_ev
     assert light_ev["clarification_required"]["reason"] == "dish"
     light_text = " ".join(demo.results[-1]["replies"]).lower()

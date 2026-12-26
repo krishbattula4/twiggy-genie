@@ -1,5 +1,45 @@
 # Requirements and evidence
 
+## Current status, 2026-12-26
+
+This section describes the app now. Everything below it is a dated record. Words such as "pending", "disabled" and "not deployed" there describe that date.
+
+Production: website on Vercel, backend on Render at `158c212`, database on Neon at revision 0007. AI is on, and each customer opts in. Commits after `158c212` change documents and test wording only.
+
+| Requirement | Status | Evidence |
+| --- | --- | --- |
+| Accounts, profile, addresses, budget, owner isolation, official catalog | Met | Account and isolation tests, hosted sign-up and login, 120 restaurants and 3,000 dishes |
+| Catalog filters, estimates, cart, closed restaurants, orders and cancellation | Met | Commerce and checkout tests, a hosted order followed to delivery in 120 seconds |
+| MCP over Streamable HTTP, bearer login, exactly eight tools, mandatory confirmation ID | Met | Official SDK and Inspector 2.20.0 against the hosted endpoint. The organizer's own client is untested |
+| `POST /api/eval/token` returns only a token | Met | Account and MCP tests, hosted runs |
+| Genie ordering, multi-turn edits, swaps, clarification, preview and approval | Met | Controller and browser tests, 29 of 29 hosted chat checks |
+| Diet, allergen and budget rules, second approval above ₹2,000, injection handling | Met | Shared code, tests and hosted checks. The model's own resistance to injection is not shown |
+| At least 25 intents end to end | Met | All 40 run offline and hosted. [Results and limits](../README.md#evaluation) |
+| Streaming trace, past-order memory, live tracking, Hinglish, group orders, time suggestions | Met | Browser tests and hosted checks |
+| Voice input and spoken replies | Partly verified | Automated tests with simulated speech. No recorded test with a real microphone and speaker |
+
+Open points:
+
+- Registering an existing email shows a clear message in local tests. That screen has not been checked on the hosted app.
+- The model only suggests a tool. Every accepted suggestion in the live test matched local code.
+- The hosted evaluation runner is private, so others cannot repeat the hosted figures. The offline commands are public.
+- Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
+- The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
+
+### P13 production evaluation, 2026-12-25
+
+- Workers AI was first tried with single requests in pilot mode. A streamed reply was refused because its usage counts disagreed, so the adapter now asks for one complete reply.
+- One Hinglish cart reply was refused by validation. Local code finished the turn and said so. After the tool instructions were clarified, a similar request succeeded. The cause of the first refusal is unknown.
+- The production evaluation used 23 model requests. 22 were accepted. Nothing was retried, and one reply that never reached the test client counts as not passed.
+- Estimated usage matched the Cloudflare dashboard. No paid service was used.
+
+### P13-D documentation review, 2026-12-26
+
+- The live website matched a clean build of the source. Health and readiness returned 200, and requests without a login were refused.
+- A scan of all tracked files and commits found no credentials. No restaurant name or description from the private catalog is published.
+- The README demo prompts were run offline in all six cities with AI off. All gave the expected result.
+- 34 Genie tests passed after the wording change, with the same checks. No deployment, model request or production change was made.
+
 ## P12-G session security and verification
 
 Source review found that the initial renewal credential was reusable. Regular customer logins that request continuity now receive a single-use opaque grant. Revision 0007 stores only its digest, owner, authorization version and original expiry. A password login sets the two-hour limit. Logout revokes the account's grants and access tokens. No consent, evaluation or MCP contract changes are required.
@@ -384,7 +424,7 @@ P5 scope as of 2026-12-22. The supplied v1 README and owner-confirmed challenge 
 | Treat catalog text as untrusted | All eight flagged descriptions preserved exactly. Deferred ORM field requires explicit loading. P5 excluded descriptions from MCP output. P6-R also excludes catalog content from Gemini |
 | POST /api/eval/token and eight required tools | [Issuance](api-contracts.md) verified with exact token envelope and fresh isolated identities. Live SDK discovery, ordering and cancellation passed |
 | Enforce profile, cart, budget and explicit consent including a second approval above ₹2,000 | [External host attestations and internal signed verification](security-design.md) tested separately. Genie host consent subsequently verified in P6-R |
-| Evaluate at least 25 supplied intents end to end for M6 | Pending. The 40 offline P1 screens are analysis only |
+| Evaluate at least 25 supplied intents end to end for M6 | Pending at P5. Superseded: all 40 were later run offline and hosted. See [current status](#current-status-2026-12-26) |
 | Original challenge-window history and public source | Existing repository had no commits or remotes. Verified [public initial commit](https://github.com/krishbattula4/twiggy-genie/commit/3bc54e67d33ae85869d2b5e1aa0f41a0641f4dc5) on main with matching remote HEAD. No history rewritten |
 
 ## P5 verification
@@ -461,13 +501,15 @@ The offline deadline feasibility review found candidates under the simulated est
 | Chromium Playwright | 3 tests passed. Live proxy to FastAPI returned HTTP 200 and expected JSON. Theme, keyboard and mobile retry tests use mocked health responses |
 | Compose | Configuration valid. No running project database or listener on 5432. Live PostgreSQL query skipped |
 | CI | Read-only workflow with locked installs and loopback checks. Public CI omits restricted data. Fixed [YAML parsing](https://github.com/krishbattula4/twiggy-genie/actions/runs/50845437492) and selected Ubuntu 24.04 after [Python setup failed](https://github.com/krishbattula4/twiggy-genie/actions/runs/50845876745) on 26.04. See [hosted results](https://github.com/krishbattula4/twiggy-genie/actions/workflows/ci.yml) for the current commit |
-| Gemini | Disabled. Live connectivity deferred |
+| Gemini | Disabled. Live connectivity deferred. Superseded: production uses Cloudflare Workers AI |
 
 ## Proposed enhancements and policies
 
 P4 implements the simulated city reference, 20 km/h travel assumption, zero extra fees, five-minute quotes and cancellation while PLACED as provisional policies. Operating-hour mode, human approval UI, opt-in memory, streamed progress and the [full UI](ui-design-system.md) remain proposals.
 
 ## Pending dashboard or organizer verification
+
+Recorded before P12. The live integration checks were later completed with Cloudflare. The organizer's client, fee rules, spice zero and data redistribution rights remain unconfirmed.
 
 - The owner confirmed the ordinary external contract. The second-stage wire format, token lifetime and optional filters are engineering choices. Organizer client compatibility remains untested. Maintain Genie's independent human consent requirement.
 - Simulation acceptance, time policy, fee rules, spice zero, allergen coverage and data redistribution rights.
@@ -553,8 +595,8 @@ and the second approval above ₹2,000.
 Still unknown: scoring weights, exact submission time, walkthrough format, the organizer's MCP client, permission to
 publish catalog data, and the meaning of spice zero.
 
-Open: hosted tracking stays unfixed until an approved deployment. The last recorded offline evaluation passed 32 of 40
-official intents. It was not repeated here, and hosted live AI has not been evaluated.
+Open on that date: hosted tracking stayed unfixed until an approved deployment, and hosted live AI had not been evaluated.
+Both were completed on 2026-12-25. The offline evaluation passed 32 of 40 official intents.
 
 ## P12-J accelerated order simulation, 2026-12-25
 
@@ -685,7 +727,7 @@ Known limitations:
 - Evaluation reports separate `model`, `mixed`, `failed` and `none`. A live scenario that relied on local fallback cannot pass.
 - Attempt records and logs hold numbers, fixed labels and the allowlisted tool name only.
 - 205 affected provider, ledger, controller and evaluation tests passed locally. The eight MCP tools are unchanged.
-- The complete reply has not been verified against the live service.
+- When written, the complete reply had not been verified against the live service. It was verified later that day.
 
 ## P13-B.5 clearer tool contract for the model, 2026-12-25
 
@@ -694,4 +736,4 @@ Known limitations:
 - The model is told that the host supplies options, quantities, prices and IDs, and that only search takes an argument. Validation is unchanged.
 - The failed cart turn was replayed offline with nine bad replies and one good one. Each made one request, and none changed the host's own cart.
 - A budget typed in chat is remembered without a model and refuses a later cart change that the profile budget would allow.
-- 191 affected tests passed locally. The eight MCP tools are unchanged. The new contract has not been verified against the live service.
+- 191 affected tests passed locally. The eight MCP tools are unchanged. When written, the new contract had not been verified against the live service. It was verified later that day.

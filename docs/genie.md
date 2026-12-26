@@ -1,10 +1,12 @@
-# Genie ordering in P6
+# Genie ordering
+
+This guide describes the current app. The hosted app uses Cloudflare Workers AI for customers who allow it. A local copy keeps AI off. Text about Google Gemini is under [Earlier Gemini setup](#earlier-gemini-setup) and is historical. See [Architecture](../ARCHITECTURE.md) for the overview.
 
 A signed-in customer can search, select an option, change a quantity, substitute a dish and review a simulated purchase. Open the chat above the catalog. Start with “Suggest mild vegetarian food under ₹650”, select an option, then try “set quantity to three”. Save a destination using the account or cart UI. Ask for a preview, inspect the lines and approve each displayed stage separately. Track or cancel the owned order using its receipt. Cancellation closes 15 seconds after placement. This short window is practical for the immediate UI action and difficult after reading a long receipt.
 
 ## Interpretation and execution
 
-The API claims a conversation revision in PostgreSQL. Local code resolves quantity, ordinal references, restrictions and user authority. The optional Google provider selects one declared function with a constrained search-focus argument. The controller resolves local IDs, binds the current cart version, delegates the authenticated bearer to the pinned P5 origin and checks the exact eight discovered schemas. It validates both arguments and structured results. Prices, cards, receipts and user-visible progress come from the host. Catalog strings are rendered as text. A new result set replaces the previous option list. A swap replaces one owned line in a single versioned MCP edit. Commerce checks the resulting basket against the retained limits. A rejected substitution preserves the original lines, revision and pending quote.
+The API claims a conversation revision in PostgreSQL. Local code resolves quantity, ordinal references, restrictions and user authority. The optional Workers AI model selects one declared function with a constrained search-focus argument. The controller resolves local IDs, binds the current cart version, delegates the authenticated bearer to the pinned P5 origin and checks the exact eight discovered schemas. It validates both arguments and structured results. Prices, cards, receipts and user-visible progress come from the host. Catalog strings are rendered as text. A new result set replaces the previous option list. A swap replaces one owned line in a single versioned MCP edit. Commerce checks the resulting basket against the retained limits. A rejected substitution preserves the original lines, revision and pending quote.
 
 Clear reads and directed cart edits can proceed immediately. Unknown allergens, approximate budgets, ambiguous dishes, quantities, cart lines and missing destinations lead to one focused question. Profile restrictions are enforced again by commerce at each relevant operation. English, Hindi and Romanized Hindi share this path. For example, “Cart dikhao” reads the basket and “Pehla wala do kar do” selects two units of the first option. Open-ended phrasing, culinary synonyms, ingredient composition and clock-time deadlines have limited coverage. Listed allergen metadata cannot establish cross-contact safety.
 
@@ -16,13 +18,22 @@ PLACING calls the MCP placement tool. Above ₹2,000 its challenge moves the tur
 
 ## Provider, privacy and usage
 
-The local P11-C.2 build also supports server selection of Cloudflare Workers AI.
-It uses the same controller, authenticated session opt-in and shared pilot/production
-quota accounting, with deterministic continuation when Cloudflare is exhausted or its one attempt
-fails. That reply says it was made without AI. See the
-[Workers AI contract, migration and activation requirements](p11-c-workers-ai.md).
+The hosted app uses `@cf/openai/gpt-oss-20b` on Cloudflare Workers AI. Each customer turns it on for the current login. The controller, MCP tools and approval steps are the same in every mode.
 
-P11-A supersedes the activation instructions below: see [hosted readiness](p11-a-readiness.md).
+- **What is sent.** Words from a short public list, coarse labels about the previous turn and up to three tool descriptions. Names, addresses, amounts, diets, allergens, catalog results, cart contents, IDs and the conversation stay local. A message with no listed word is not sent.
+- **What comes back.** One tool name, plus a search focus for searches. The reply must be one complete tool call with consistent usage counts. It is validated and then discarded.
+- **What the host decides.** The operation, dish, quantity, line, price, limits and approvals. If the model picks an incompatible tool, Genie asks a question.
+- **When the model is not used.** Approvals, order status, past orders, blocked text and unclear limits are always handled locally.
+- **Failure.** Each turn makes at most one request and never repeats it. Genie then continues in local mode and says so.
+- **Limits.** 2 requests a minute and 12 in a rolling day for each account. 6 a minute and 45 a day for everyone. See [consent and limits](p11-c-workers-ai.md).
+
+One tool choice per turn keeps the quota small and leaves room for questions. A turn allows six sequential tools (a past order may add one per dish, up to ten more), 350 input characters, 35 seconds and five displayed options. Three turns can run at once on the worker.
+
+### Earlier Gemini setup
+
+This part is historical. Gemini was used only in local developer tests. It is not selected in production, and no Gemini request was made from the hosted app.
+
+P11-A superseded the activation instructions below: see [hosted readiness](p11-a-readiness.md).
 The real adapter projects ordered request words and coarse prior-turn references onto a finite grammar and requires expiring operator eligibility
 plus one pinned, transferred permanent ledger. Unknown/ineligible requests use
 deterministic local mode. Existing P6/P8 measurements describe the earlier prompt.
@@ -40,6 +51,8 @@ Each owner has one active conversation. The latest 20 minimized turns include in
 Authenticated GET /api/genie loads history, cards, active review and revision. POST /api/genie/turn takes session, revision, request_id, text, optional action and optional past_orders. DELETE /api/genie takes session and revision. Fetch SSE delivers per-turn IDs, elapsed_ms and request_id. turn_started and assistant_delta precede work. tool_started, tool_finished or tool_failed identify real MCP execution. recommendations, cart_updated, clarification_required, review_required, second_approval_required, order_placed and order_status carry typed display data. turn_completed ends a successful stream. error identifies a stale submission, quota or interruption. On reconnect issue GET. No automatic POST replay. A trace never includes raw arguments, provider thoughts or approval handles.
 
 ## Reproducing the checks
+
+The `genie_live.py` steps below belong to the historical Gemini setup. The current results and commands are in the [README](../README.md#evaluation).
 
 Run the README commands. The PostgreSQL controller tests run a real loopback server and official MCP client against synthetic data with a scripted provider. A separate offline SDK stream test checks conversion and rejects incomplete calls. With the verified private data, all eight suspicious records receive individual menu reads locally. Playwright exercises a regular account through both approval stages. The scenario driver in backend/genie_harness.py records attempts, tool outcomes, timing, clarification, forbidden calls and order outcomes. Cost is unknown unless verified separately. Deterministic results do not measure model accuracy.
 
@@ -71,4 +84,4 @@ Memory is off by default. Enabling it computes suggestions from owned order hist
 
 Voice is optional and browser-dependent. Before dictation or playback, a consent dialog explains that the browser's speech provider may process audio or reply text remotely. Dictation only edits a draft; Send remains deliberate. Navigation stops voice. Keep personal details and secrets out of drafts. Spice 0 is shown as catalog data with unverified meaning, and menu dish ratings are kept distinct from restaurant ratings.
 
-Order tracking uses authenticated, no-store SSE with 1.5-second polling, a 90-second event window and a 95-second transport deadline. Bearers and account state are checked each poll. Admission is limited to two streams per owner and sixteen per process, plus peer/owner request throttles. The browser reconnects by itself within fixed limits, respects Retry-After and offers Refresh on exhaustion. See the [stream contract](api-contracts.md#p7-order-status-stream). Limits assume one worker; deployed proxy behavior remains unverified.
+Order tracking uses authenticated, no-store SSE with 1.5-second polling, a 90-second event window and a 95-second transport deadline. Bearers and account state are checked each poll. Admission is limited to two streams per owner and sixteen per process, plus peer/owner request throttles. The browser reconnects by itself within fixed limits, respects Retry-After and offers Refresh on exhaustion. See the [stream contract](api-contracts.md#p7-order-status-stream). Limits assume one worker. Hosted tracking has been followed to delivery, including a reconnect. Separate visitors behind the hosting proxy may share a request limit.

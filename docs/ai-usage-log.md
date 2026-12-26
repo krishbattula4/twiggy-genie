@@ -1,5 +1,26 @@
 # AI assistance and provider limits
 
+## Summary, 2026-12-26
+
+Two separate uses of AI are recorded here.
+
+- **Building the project.** Codex led the early phases, Antigravity helped with parts of the interface and review, and Claude Code led the later phases. The owner approved each phase, deployment, migration and live model request.
+- **Inside the app.** Genie can use `@cf/openai/gpt-oss-20b` on Cloudflare Workers AI to suggest one tool. Gemini was used only in local developer tests on 22 December. Older entries that describe Gemini limits are historical.
+
+## P13 live model work and evaluation, 2026-12-25 and 2026-12-26
+
+This is a summary. Raw records stay private.
+
+- **P13-A.2:** automated checks rejected the first P13-A.1 commit because of a chat scrolling fault. Claude Code reproduced it, fixed it and, with the owner's approval, deployed the fix and ran the hosted checks.
+- **P13-B.1:** the owner approved one live request. It was refused, because the streamed reply reported two different prompt counts.
+- **P13-B.2:** Claude Code changed the adapter to ask for one complete reply. **P13-B.3:** one more approved request then succeeded.
+- **P13-B.4:** in a planned Hinglish session of three requests, the second reply was refused by validation. Local code finished the turn, and the session stopped there. The stored labels could not explain the refusal.
+- **P13-B.5:** Claude Code gave each refusal its own label and clarified the tool instructions. **P13-B.6:** one approved Hinglish cart request then succeeded.
+- **P13-C:** with the owner's approval Claude Code ran the production evaluation in two parts. The first part stopped when one reply did not arrive, and nothing was retried. It also found and fixed a double count of tool calls in its own runner before the live run. The [README](../README.md#evaluation) lists every failed and incomplete case.
+- **P13-D:** Claude Code audited the project against the scoring rubric without changing it. The owner then approved these document corrections and the new wording of four test phrases. While testing the demo prompts it found that a price typed in chat limits the whole cart, so the prompts were reordered and the rule was explained. No model request was made.
+
+The owner checked the Cloudflare dashboard after the live runs. It matched our estimates.
+
 ## P12-G security review and source publication
 
 The owner authorized review and publication of the verified P12-G source. Codex identified that a replayed renewal credential could mint additional bearers. Codex replaced the reusable grant with single-use random credentials, digest storage, a fixed deadline and atomic rotation. It added the local migration and tested concurrent use, logout and replacement across two exchanges. The initial static check flagged two overlong Python lines. Codex split both lines. The existing clock-controlled evidence was reused. Hosted migration, deployment and live inference remained outside the authorization.
@@ -166,6 +187,8 @@ Sitanshu approved P4 and asked Codex to resume the interrupted work without rest
 The test-only authority enabled simulation without introducing a public placement bypass. No Antigravity, Gemini calls, billing, production deployment or real ordering. Further phases require owner approval.
 
 ## Proposed provider adapter
+
+Historical plan from before P6. Production now uses Cloudflare Workers AI with the limits in [consent and limits](p11-c-workers-ai.md).
 
 Keep provider and model selection server-side and configurable. The owner reported these dashboard limits. Availability, exact API model identifiers, shared quota behavior and live connectivity remain unverified.
 

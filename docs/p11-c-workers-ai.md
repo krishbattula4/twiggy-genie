@@ -1,4 +1,12 @@
-# P11-C.2 · Workers AI consent and production quota
+# Workers AI consent and production quota
+
+**Status, 2026-12-26.** This is the production setup. The hosted backend has AI on in production quota mode, and each customer must allow it. The repository default stays `AI_ENABLED=false`, so a local copy makes no model request.
+
+Live results from 2026-12-25 (UTC), after the non-streaming change: 23 evaluation requests, 22 accepted and one refused at the 512-token limit. They used an estimated 322.46 neurons, which matched the dashboard, at no added cost. See the [evaluation](../README.md#evaluation) for scores and limits.
+
+The account review lasts at most 30 days. The current one ends on 2027-01-23. Without a new review Genie continues in local mode.
+
+Sections that mention P11-C.2 record the original preparation.
 
 Genie can select `@cf/openai/gpt-oss-20b` for one bounded tool proposal per eligible turn. The committed default is `AI_ENABLED=false`. The same MCP controller handles local parsing, constraints, tool execution, price calculation and purchase approvals in every mode. The browser indicates AI assistance only when the signed-in session is eligible.
 
@@ -86,4 +94,10 @@ Production leaves 1,000 neurons of daily account headroom under the documented f
 3. Apply the new migration only after approval, on the direct database connection, and verify the resulting trigger and privileges. Extend the restricted runtime role with SELECT, INSERT and DELETE on `cloudflare_session_consents`, for the authenticated consent service. Keep UPDATE/DELETE on ledger metadata and Gemini eligibility denied and attempt privileges unchanged. Test the non-owner runtime, transfer and revocation fences. Do not carry over old Cloudflare pilot eligibility rows as consent; fresh authenticated opt-in is required.
 4. After distinct approval for traffic, select `AI_PROVIDER=cloudflare`, `CF_QUOTA_MODE=production` for public evaluation (pilot for bounded developer testing), pin `PROVIDER_LEDGER_ID`, and explicitly enable the global switch on the one reviewed runtime. Invalid mode or review, absent consent and expired grants use deterministic local mode. Evaluators can opt in using their standard signed evaluation token; the token response, MCP schemas and tool execution do not depend on consent or provider availability. The P6/P8 live harnesses remain Gemini-specific.
 
-Local tests cover mocked transport and disposable PostgreSQL only. The non-streaming reply has not been verified against the live service. Hosted interoperability, actual upstream metering, model selection quality and live account eligibility require separate verification.
+## What has been verified
+
+- **Automated tests** use a fake transport and disposable PostgreSQL. They cover consent, quotas, metering, refused replies and local fallback.
+- **Live service:** the complete reply format, usage counts, consent and fallback worked on the hosted app on 2026-12-25.
+- **Not shown:** general model quality or resistance to prompt injection. The sample is 23 requests, and every accepted choice matched the local one.
+
+The statement that the live reply was unverified applied before 2026-12-25 and is superseded.

@@ -1,137 +1,154 @@
-# Twiggy Genie
+# Architecture
 
-## P6
+This page describes the app as it runs today. [Earlier designs](#earlier-designs) are listed at the end. All ordering is simulated.
 
-P6 implements authenticated conversation revisions, SSE, a replaceable provider and an official MCP SDK client. The client forwards the request's validated bearer only to the pinned Twiggy origin. See [the implemented architecture](docs/genie.md) for the current behavior. Earlier sections below record the phased design.
-
-P4 runs React through Vite and FastAPI against PostgreSQL 17. The API validates bearer identity, loads current account state and scopes every resource query to its owner. SQLAlchemy sessions span one request. Writes commit before the response, and failures roll back. The application creates the engine on startup and disposes it on shutdown. GET /api/health checks liveness and GET /api/ready queries the schema revision.
-
-Alembic revision 0001 creates nine tables. A separate offline importer verifies P1 and seeds the catalog. No application path imports the evaluator or P1 audit. The browser stores its short-lived token in memory. See [implemented routes](docs/api-contracts.md) and the [schema](docs/database-design.md).
-
-## Implemented commerce path
-
-Revision 0002 adds six commerce tables. The [REST adapter](backend/app/commerce_api.py) passes typed commands to [shared services](backend/app/commerce/) without HTTP objects. Context owns transaction scope, account checks, destination resolution and retry records. Catalog uses one bounded join and tests every active condition on the same dish before paging. The policy module computes the diet intersection, allergen union, tightest budget, travel estimate and blockers. Cart and checkout reuse these rules with current database values. Orders persist due transitions on demand.
-
-P5 adds [an exact ASGI route](backend/app/mcp_transport.py) at /mcp. FastAPI creates a fresh official SDK StreamableHTTPSessionManager per lifespan and shuts it down before disposing the engine. The transport is stateless with JSON responses. Every request authenticates before dispatch. The [eight bindings](backend/app/mcp_tools.py) validate typed inputs, offload a short synchronous transaction to a worker thread and return typed results. The authentication connection is released before tool execution. No model has database access.
-
-The external placement adapter records host attestations under the same profile and quote locks and calls the shared placement service. The internal signed verifier remains separate. Only tests provision a signer. The customer cart places orders through `POST /api/orders/confirm`, which calls the same service and requires the same second approval above ₹2,000. Revision 0003 persists owner-scoped conversations, request claims and the shared provider ledger. The agent reads the current basket through MCP. For edits, it binds the version read before model dispatch. Reference-based edits also check the cart last displayed to the user.
-
-## Context
+## System
 
 ```mermaid
 flowchart LR
-  U[Customer] --> W[React web]
-  W --> T[Twiggy Genie]
-  E[Evaluator] -->|fresh token| T
-  X[External MCP client] -->|bearer over HTTPS| T
-  T -->|minimal context| G[Gemini]
-  D[Verified local v1] -->|offline seed| T
+  Customer[Customer browser] -->|HTTPS| Vercel[Vercel: React app]
+  Vercel -->|forwards /api| Render[Render: FastAPI, one worker]
+  Client[External MCP client] -->|bearer token, /mcp| Render
+  Evaluator -->|POST /api/eval/token| Render
+  Render -->|verified TLS, restricted login| Neon[(Neon PostgreSQL)]
+  Render -->|opted-in customers only, ordering words| CF[Cloudflare Workers AI: gpt-oss-20b]
 ```
 
-## Components and trust boundaries
+| Part | Role |
+| --- | --- |
+| Vercel | Serves the React app and forwards `/api` to Render, so the browser sees one address. It does not serve MCP. |
+| Render | Runs the API, the Genie controller and the MCP server in one FastAPI process. |
+| Neon PostgreSQL | Stores accounts, catalog, carts, orders, conversations and the AI usage ledger. |
+| Cloudflare Workers AI | Suggests one tool for a chat message. It never receives the full message and never runs a tool. |
+
+Vercel, Render and Neon run on free plans, and Workers AI on the Workers Free plan. Render sleeps when idle, so a first request can take about a minute. Deployments are manual.
+
+## Inside the backend
 
 ```mermaid
 flowchart TD
-  UI[Vite SPA] --> API[FastAPI routes]
-  API --> A[Identity and policy]
-  API --> S[Session and SSE]
-  S --> Agent[Genie loop]
-  Agent <--> Provider[Google Gen AI adapter]
-  Agent --> Client[Official MCP client]
-  Client -->|Streamable HTTP| M
-  External[External callers] --> M["/mcp SDK transport"]
-  M --> A
-  A --> C[Commerce services]
-  C --> Guard[Deterministic safety and consent]
-  C --> DB[(PostgreSQL)]
-  S --> DB
+  Web[React app] --> API[FastAPI routes]
+  External[External MCP client] --> MCP["/mcp: eight typed tools"]
+  API --> Genie[Genie controller]
+  API --> Services
+  Genie --> Parser[Local parser: intent, limits, references]
+  Genie -->|optional| Projection[Privacy projection]
+  Projection --> Ledger[Consent and quota check]
+  Ledger --> Model[Workers AI proposal]
+  Model --> Check[Proposal validation]
+  Check --> Genie
+  Genie -->|official MCP client, customer's bearer| MCP
+  MCP --> Services[Commerce services]
+  Services --> Rules[Diet, allergen, budget, hours and approval rules]
+  Services --> DB[(PostgreSQL)]
 ```
 
-One ASGI process, one database, one migration history. Routes and tools resolve a principal before entering the same transactional services. The agent module has no commerce repository or direct mutation interface. Static assets and API share an origin in production. Public inputs, model traffic and imported text cross separate trust boundaries. Only the server controls writes, availability, prices and consent. See [security](docs/security-design.md).
+- REST routes and MCP tools call the same [commerce services](backend/app/commerce/). There is one set of prices, limits and approval rules.
+- Every request identifies the customer from a verified token. Every query is limited to that customer.
+- Genie has no database access to carts or menus. It uses the [eight tools](backend/app/mcp_tools.py) through the official MCP client. The one exception is reading the customer's own order references, because no tool lists orders.
+- MCP is stateless Streamable HTTP. Each request authenticates, and the input and output are checked against typed schemas.
+- Catalog descriptions are never sent to the model, to MCP clients or to the chat.
 
-## Deployment
-
-```mermaid
-flowchart LR
-  Browser --> TLS[Single HTTPS origin]
-  TLS --> Static[Versioned web assets]
-  TLS --> App[One ASGI worker]
-  App -->|bounded pool| PG[(Private PostgreSQL)]
-  App -->|fixed HTTPS destination| Google[Gemini]
-  Migration[Manual migration and verified seed] --> PG
-```
-
-Local development proxies /api from Vite. Production hosting remains undecided. Cap database connections at three per worker initially. Never retain a connection while awaiting model or HTTP traffic. A small catalog favors indexed relational filtering and deterministic ranking. Stateless MCP requests simplify scaling but require durable application sessions. A single worker minimizes cost and increases sensitivity to cold starts. Use asynchronous transport and offload blocking database units. No queue, vector store or orchestration service. See [deployment](docs/deployment-plan.md).
-
-## Data ownership
-
-```mermaid
-erDiagram
-  USER ||--o| PROFILE : has
-  USER ||--o{ ADDRESS : owns
-  USER ||--o{ CART : owns
-  RESTAURANT ||--o{ DISH : lists
-  DISH ||--o{ DISH_ALLERGEN : declares
-  ALLERGEN ||--o{ DISH_ALLERGEN : labels
-  PROFILE ||--o{ PROFILE_ALLERGEN : excludes
-  ALLERGEN ||--o{ PROFILE_ALLERGEN : names
-  RESTAURANT ||--o{ CART : supplies
-  CART ||--o{ CART_ITEM : contains
-  DISH ||--o{ CART_ITEM : identifies
-  CART ||--o{ CONFIRMATION : quotes
-  ADDRESS ||--o{ CONFIRMATION : binds
-  CONFIRMATION ||--o| ORDER : authorizes
-  USER ||--o{ ORDER : owns
-  ORDER ||--|{ ORDER_ITEM : snapshots
-  DISH ||--o{ ORDER_ITEM : identifies
-  ORDER ||--|{ STATUS_HISTORY : records
-  USER ||--o{ SESSION : owns
-  SESSION ||--o{ MESSAGE : orders
-  USER ||--o{ MEMORY : controls
-  USER ||--o{ API_USAGE : accounts
-```
-
-[Schema, indexes and time assumptions](docs/database-design.md)
-
-## Authentication and tool execution
+## A Genie turn
 
 ```mermaid
 sequenceDiagram
-  actor User
-  participant API
+  actor Customer
   participant Genie
-  participant Model
+  participant Model as Workers AI
   participant MCP
-  participant Commerce
-  User->>API: Login or evaluator profile
-  API-->>User: Scoped credential
-  User->>API: Authenticated turn
-  API->>Genie: Owner context and delegated access
-  Genie->>Model: Minimal context and typed tools
-  Model-->>Genie: Proposed arguments
-  Genie->>MCP: SDK request with user bearer
-  MCP->>MCP: Check origin, audience, expiry, scope and schema
-  MCP->>Commerce: Validated command with principal
-  Commerce-->>MCP: Owner-scoped result
-  MCP-->>Genie: Typed result
-  Genie-->>API: Sanitized events
-  API-->>User: SSE and authoritative quote
-  User->>API: Independent review and first approval
-  opt Total above ₹2,000
-    User->>API: Separate second approval
+  participant Services as Commerce services
+  Customer->>Genie: Message
+  Genie->>Genie: Parse intent, limits and references
+  opt Customer opted in, quota left and an allowlisted word is present
+    Genie->>Model: Ordering words, coarse context, up to three tools
+    Model-->>Genie: One proposed tool
+    Genie->>Genie: Validate, or fall back to the local choice
   end
-  MCP->>Commerce: Place only with valid approved quote
+  Genie->>MCP: Tool call with the customer's bearer
+  MCP->>Services: Checked command
+  Services-->>MCP: Result after all rules
+  MCP-->>Genie: Typed result
+  Genie-->>Customer: Streamed reply, cards, cart and tool trace
+  Customer->>Genie: Approve the review
+  opt Total above ₹2,000
+    Genie-->>Customer: Ask again
+    Customer->>Genie: Second approval
+  end
+  Genie->>MCP: place_order with the valid confirmation ID
 ```
 
-Login verifies Argon2id and establishes a secure session. Evaluation issuance creates an isolated principal and a simulated city destination. External clients initialize and call tools at /mcp with their bearer on every request. Genie forwards the authenticated request bearer to the pinned Twiggy origin and runs the identical SDK protocol. No credential enters model context. Missing information stops the loop for a user turn.
+Genie is a hybrid agent. Local code reads the message first and works out the operation, limits, quantities and which option is meant. The model then chooses among the tools offered for that turn: the local choice, search and view cart. For a search it can also set the search focus.
 
-The [eight implemented tools](docs/mcp-client-guide.md) accept external host attestations. The [Genie controller](docs/mcp-integration.md) captures independent, quote-specific user actions before dispatch. The implemented [estimate](docs/database-design.md#availability-and-delivery) uses a city reference for evaluation without storing a personal pin.
+If the model agrees, the turn continues. It can turn a search into a cart view, or a menu request into a search. Any other disagreement makes Genie ask a question instead of acting. If the model is off, limited or invalid, the local choice continues and the reply says so.
+
+This design limits what the model contributes. In our live test every accepted proposal matched the local choice. See the [evaluation](README.md#what-this-does-not-show).
+
+## Model choice
+
+We use `@cf/openai/gpt-oss-20b` on Cloudflare Workers AI.
+
+| Reason | Detail |
+| --- | --- |
+| Tool calling | It accepts function definitions and returns a structured tool call, which is the only output we need. |
+| Terms | The Cloudflare terms we reviewed on 2026-12-23 allow an app with end users who opt in for themselves. Our earlier Gemini free-tier setup needed each user to be checked as an adult in India, which does not suit public evaluation. |
+| Data handling | Cloudflare states, with listed exceptions, that it does not train on this traffic. Unpaid Gemini traffic can be used to improve Google's products. |
+| Cost | The free plan includes 10,000 neurons a day. Our live requests used about 14 each. |
+| Open weights | The publisher licenses the weights under Apache 2.0, so the same model could be hosted elsewhere. |
+
+Tradeoffs:
+
+- A 20-billion-parameter model is less capable than larger ones. We keep its task small and check every reply.
+- It spends output tokens on reasoning. One of 23 live requests reached the 512-token limit and was refused.
+- The free plan supports only about 45 requests a day under our limits.
+- We did not benchmark it against other models. The choice rests on terms, cost and tool support.
+
+## Safeguards
+
+**Privacy projection.** The server sends only words from a [short public list](backend/app/genie/provider.py), such as "add", "first" or "dikhao", and a few fixed labels about the previous turn. Dish names, diets, allergens, amounts, addresses, cart contents and IDs stay on the server. A message with no listed word is never sent.
+
+**Consent.** AI is off for each login until the customer allows it. The permission belongs to one access token and ends when that token is renewed or signed out, or when the customer withdraws it. Memory of past orders has its own separate switch.
+
+**Deterministic enforcement.** Shared code applies the strictest diet, all allergens and the lowest budget, and refuses closed restaurants. An unknown allergen blocks suggestions until the customer clarifies it. The model cannot change any of this.
+
+**Approval.** A preview creates a random confirmation ID that lasts five minutes and covers one exact cart, price and destination. Any change cancels it. Totals above ₹2,000 need a second, separate approval. For outside MCP clients, the client confirms that its user approved, because the server cannot see that person.
+
+**Quota.** Before each request the server reserves 200 neurons in a permanent ledger.
+
+| Limit | Value |
+| --- | --- |
+| All customers | 6 requests a minute and 9,000 neurons, or 45 requests, in a rolling day |
+| Each account | 2 requests a minute and 12 in a rolling day |
+| Each request | One attempt, 15 seconds, 512 output tokens, no retry |
+
+Uncertain usage pauses new requests. The account review also expires after at most 30 days, and Genie then stays in local mode until it is renewed. Details are in [consent and limits](docs/p11-c-workers-ai.md).
+
+## Sessions
+
+- A login returns an access token for 15 minutes. The website also gets a single-use renewal credential, so a customer can stay signed in for up to two hours. Each renewal replaces it, and only its hash is stored.
+- Both stay in page memory. A refresh or sign-out ends the session. Signing out revokes every token of that account.
+- `POST /api/eval/token` creates a separate evaluation customer for one hour. It returns only a token and cannot be renewed.
+
+## Group orders
+
+A host creates a group and shares a link that expires after 30 minutes. Up to ten signed-in friends add dishes to one basket, and each sees their own subtotal. The combined rules use the strictest diet, every member's allergens and the lowest budget. The host reviews and approves through the same checkout. Members see progress but not the address. See [group ordering](docs/p9-integration.md).
+
+## Memory and suggestions
+
+Past-order memory is off by default and is not saved between sessions. When it is on, Genie can repeat the last or usual delivered order. Today's menu, diet, allergens and budget are checked again, and the order only reaches the cart. **Suggestions for this time** uses the server clock in India, opening hours and simple meal rules, not a model.
+
+## Live updates
+
+- Chat replies and tool traces stream from `POST /api/genie/turn` as server-sent events.
+- Order progress streams from `GET /api/orders/{id}/stream`. The server checks the order every 1.5 seconds and closes the stream after 90 seconds. The page reconnects by itself within fixed limits.
+- Each customer can hold two tracking streams, and the server sixteen.
+- Writes are never repeated automatically. After a lost reply the page reads the saved state.
 
 ## Lifecycles
 
-- Cart starts empty. First add chooses one restaurant. Further edits use the current version and exact dish ID. Final removal releases the restaurant and request restrictions. Successful placement seals the cart and creates its empty successor immediately.
-- Preview prices the whole cart. Consent moves from pending to approved, or pending to first approval to approved above ₹2,000. Expiry or material change voids all approvals. Placement consumes approval atomically. See [contracts](docs/api-contracts.md).
-- Simulated orders follow the graph below. On reads and cancellation lock the order and append all due transitions in order under an injected UTC clock. Base deadlines on the original placement time and a versioned simulation schedule. This avoids background workers. Late polling never extends the cancellation window. A missing ETA must stay unknown even if the simulation advances.
+- A cart belongs to one restaurant. Changing restaurant needs a clear decision. Each edit checks the cart version, so two tabs cannot overwrite each other.
+- A review goes from pending to approved, or through a first approval when two are needed. Placing the order uses it up.
+- An order follows this graph:
 
 ```mermaid
 stateDiagram-v2
@@ -145,10 +162,57 @@ stateDiagram-v2
   Cancelled --> [*]
 ```
 
-Each order stores its own schedule as offsets from placement. ACCEPTED occurs at 15 seconds and PREPARING at 30 seconds in both versions, so cancellation always closes at 15 seconds. Every new order uses the accelerated schedule v2, whatever the account type: DELIVERED occurs at 120 seconds, and OUT_FOR_DELIVERY between 75 and 90 seconds according to the travel share of the estimate. Orders placed before v2 keep their stored v1 deadlines: OUT_FOR_DELIVERY at the longest prep duration and DELIVERED at prep plus simulated travel, where zero travel allows both last events at the same instant. The prep and distance estimate itself is never shortened. The service accepts an injected clock and simulation parameters. Cancellation is terminal and available strictly before acceptance. Repetition returns the cancelled receipt. No refund or actual delivery occurs.
+Each order stores its own schedule. The restaurant accepts at 15 seconds, which ends cancellation. Preparation starts at 30 seconds, delivery starts between 75 and 90 seconds, and the order arrives at 120 seconds. Orders placed before this schedule existed keep their original times. Due steps are saved when someone reads the order, so no background worker is needed. The delivery estimate is separate: preparation time plus distance at 20 km/h.
 
-## Streaming and failure handling
+## Data
 
-Use authenticated fetch POST with text/event-stream. Emit sequenced turn events (progress, tool summary, validated answer, quote, error, done), heartbeats and bounded buffering. Never stream unvalidated tool fragments to execution. Cancel generation on disconnect and reconcile committed mutations by request ID. Resume by fetching saved messages and order state. No automatic replay of writes. Disable proxy buffering. Poll order status only while visible until a live stream is justified.
+```mermaid
+erDiagram
+  USER ||--o| PROFILE : has
+  USER ||--o{ ADDRESS : owns
+  PROFILE ||--o{ PROFILE_ALLERGEN : excludes
+  RESTAURANT ||--o{ DISH : lists
+  DISH ||--o{ DISH_ALLERGEN : declares
+  ALLERGEN ||--o{ DISH_ALLERGEN : labels
+  USER ||--o{ CART : owns
+  RESTAURANT ||--o{ CART : supplies
+  CART ||--o{ CART_ITEM : contains
+  DISH ||--o{ CART_ITEM : identifies
+  CART ||--o{ CONFIRMATION : quotes
+  ADDRESS ||--o{ CONFIRMATION : binds
+  CONFIRMATION ||--o| ORDER : authorizes
+  ORDER ||--|{ ORDER_ITEM : snapshots
+  ORDER ||--|{ STATUS_HISTORY : records
+  USER ||--o{ GROUP_ORDER : hosts
+  USER ||--o| CONVERSATION : has
+  USER ||--o{ SESSION_GRANT : renews
+  USER ||--o{ AI_CONSENT : gives
+  PROVIDER_LEDGER ||--o{ PROVIDER_ATTEMPT : accounts
+```
 
-Return stable public errors, a correlation ID and retry advice. Translate service failures consistently across REST and MCP. Roll back failed transactions. On uncertain writes read by idempotency key. On provider exhaustion keep manual commerce available. See [AI limits](docs/ai-usage-log.md).
+- A conversation keeps the latest 20 turns. Message text is saved only when every word is on a public ordering list.
+- A group order stores its members, dishes and review in one locked row.
+- Attempt records hold numbers and fixed labels, never prompts or replies.
+- Alembic revisions 0001 to 0007 build the schema. A verified import loads the catalog. The app's own login cannot change the schema.
+
+[Schema and indexes](docs/database-design.md) · [Security design](docs/security-design.md) · [API contracts](docs/api-contracts.md) · [Genie guide](docs/genie.md)
+
+## Limits of this design
+
+- One small worker handles three chat turns at once.
+- Rate limits are kept in memory, so they reset on restart. Behind the hosting proxy, separate visitors can share one limit.
+- Chat uses a fixed vocabulary, so unusual wording can be read as a dish search.
+- Free hosting has no uptime guarantee.
+
+## Earlier designs
+
+These are kept for the record and do not describe production.
+
+| Period | Design | Status |
+| --- | --- | --- |
+| 21 to 22 December | One origin for the website and API, with hosting undecided | Replaced by Vercel, Render and Neon |
+| 22 December | Google Gemini through its SDK, used in developer tests | Never enabled on the hosted app. The adapter remains in the code and is not selected in production |
+| 23 to 25 December | Cloudflare requests that streamed their usage counts | Replaced by one complete reply, because the counts disagreed |
+| Before 25 December | Orders that took as long as their estimate | Replaced by the two-minute schedule |
+
+The [decision log](docs/decision-log.md) and [requirements record](docs/requirements-checklist.md) hold the original entries.
