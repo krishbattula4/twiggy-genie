@@ -1,42 +1,36 @@
-import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react'
-import { MapPin, ShieldCheck, Trash2, User } from 'lucide-react'
-import { account, AccountError, CustomerSession, type LoginResult, waitForReady, type Address, type Profile } from './api'
+import { type FormEvent, useEffect, useRef, useState } from 'react'
+import { ShieldCheck, User } from 'lucide-react'
+import { account, AccountError, CustomerSession, dietName, forgetReady, type LoginResult, recentlyReady, waitForReady, type Address, type Profile } from './api'
 import { AllergenPicker } from './components/Allergens'
 import { PasswordField } from './components/PasswordField'
 import { clearStoredMemoryPreference } from './components/PreferenceMemory'
-import { DestinationForm, type DestinationPin } from './components/DestinationForm'
+import { ensurePlace } from './components/DeliveryPlace'
 
 const cities = ['Bengaluru', 'Mumbai', 'Delhi', 'Hyderabad', 'Chennai', 'Pune']
 const diets = ['veg', 'jain', 'eggetarian', 'nonveg']
 export type { Profile }
 export type Session = { token: CustomerSession; profile: Profile }
 
-function failureDetail(error: unknown) {
-  if (error instanceof AccountError) return `HTTP ${error.status}`
-  if (error instanceof Error && error.name === 'TimeoutError') return 'request timed out'
-  return 'connection or response error'
-}
-
 type AccountStage = 'Readiness check' | 'Sign-in' | 'Registration' | 'Profile update'
 
 // Says what to do without stating that the email belongs to someone.
 const ACCOUNT_NOT_CREATED = 'We couldn’t create an account with these details. If you already have one, sign in instead.'
+const SHORTEST = 15
+const waking = (attempt: number) => attempt === 1 ? 'Connecting…' : 'Still waking up. The first visit can take up to a minute…'
 
+/** What happened and what to do next. Nothing here depends on whether an email has an account. */
 function submissionFailure(stage: AccountStage, error: unknown, limited: boolean) {
   const status = error instanceof AccountError ? error.status : 0
-  if (limited) {
-    const detail = stage === 'Readiness check' ? ' Credentials were not submitted.' : ''
-    return `${stage} rate limited (HTTP 429).${detail} Wait before retrying.`
-  }
-  if (stage === 'Readiness check') return `Service is not ready (${failureDetail(error)}). Credentials were not submitted. Please retry.`
-  if (stage === 'Sign-in' && status === 401) return 'Sign-in rejected (HTTP 401). Check your email and password.'
-  if (status === 422) return 'Check your details and try again.'
+  if (limited) return `Too many tries in a short time.${stage === 'Readiness check' ? ' Your details weren’t sent.' : ''} Please wait a minute, then try again.`
+  if (stage === 'Readiness check') return 'Twiggy Genie isn’t answering right now. Your details weren’t sent. Please try again in a moment.'
+  if (stage === 'Sign-in' && (status === 401 || status === 422)) return 'That email and password don’t match. Check both and try again, or create an account if you’re new.'
+  if (status === 422) return 'Something in the form needs another look. Check your email, password and choices, then try again.'
   if (stage === 'Registration') {
     if (status === 409) return ACCOUNT_NOT_CREATED
-    return `Registration could not be confirmed (${failureDetail(error)}). Try signing in if your account was created.`
+    return 'The connection dropped, so we can’t tell whether your account was created. Try signing in first.'
   }
-  if (stage === 'Profile update') return `Profile update could not be confirmed (${failureDetail(error)}). Check your profile before trying again.`
-  return `${stage} failed (${failureDetail(error)}). Please retry.`
+  if (stage === 'Profile update') return 'We couldn’t confirm your changes. Check your connection, then try again.'
+  return 'We couldn’t sign you in. Check your connection, then try again.'
 }
 
 function Preferences({ profile }: { profile?: Profile }) {
@@ -45,15 +39,16 @@ function Preferences({ profile }: { profile?: Profile }) {
       <label>
         City
         <select name="city" required defaultValue={profile?.city ?? ''}>
-          <option disabled value="">Select city</option>
+          <option disabled value="">Choose your city</option>
           {cities.map(city => <option key={city}>{city}</option>)}
         </select>
+        {!profile && <small className="field-hint">You’ll start with a sample delivery address in the middle of your city. Change it any time.</small>}
       </label>
       <label>
         Diet
         <select name="diet" required defaultValue={profile?.diet ?? ''}>
-          <option disabled value="">Select diet</option>
-          {diets.map(diet => <option key={diet}>{diet}</option>)}
+          <option disabled value="">Choose your diet</option>
+          {diets.map(diet => <option key={diet} value={diet}>{dietName(diet)}</option>)}
         </select>
       </label>
       <AllergenPicker profile={profile} />
@@ -65,140 +60,9 @@ function Preferences({ profile }: { profile?: Profile }) {
   )
 }
 
-function SavedAddresses({
-  token,
-  profileCity,
-  refreshKey,
-  onChange,
-}: {
-  token: CustomerSession
-  profileCity: string
-  refreshKey: number
-  onChange?: () => void
-}) {
-  const [list, setList] = useState<Address[]>([])
-  const [busyId, setBusyId] = useState<string | null>(null)
-  const [note, setNote] = useState('')
-  const [adding, setAdding] = useState(false)
-
-  const load = useCallback(async () => {
-    try {
-      const items = await account<Address[]>('/addresses', 'GET', token)
-      setList(items)
-      setNote('')
-    } catch {
-      setNote('Could not load saved addresses.')
-    }
-  }, [token])
-
-  useEffect(() => {
-    void load()
-  }, [load, refreshKey])
-
-  async function setDefault(id: string) {
-    setBusyId(id)
-    setNote('')
-    try {
-      await account<Address>(`/addresses/${encodeURIComponent(id)}/default`, 'PUT', token)
-      await load()
-      onChange?.()
-    } catch {
-      setNote('Could not update default destination.')
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function remove(id: string) {
-    setBusyId(id)
-    setNote('')
-    try {
-      await account(`/addresses/${encodeURIComponent(id)}`, 'DELETE', token)
-      await load()
-      onChange?.()
-    } catch {
-      setNote('Could not remove destination.')
-    } finally {
-      setBusyId(null)
-    }
-  }
-
-  async function save(pin: DestinationPin) {
-    setBusyId('new'); setNote('')
-    try {
-      await account('/addresses', 'POST', token, { city: profileCity, ...pin, make_default: true })
-      setAdding(false)
-      await load(); onChange?.()
-    } catch { setNote('Could not save destination. Refresh before retrying.') }
-    finally { setBusyId(null) }
-  }
-
-  return (
-    <div className="saved-addresses">
-      <h3 className="sub-heading">
-        <MapPin aria-hidden size={15} />
-        <span>Saved destinations</span>
-      </h3>
-      <p className="muted-copy">
-        Choose a saved pin or an explicit city simulation. Add a location or manual pin here or in the cart.
-      </p>
-      <button type="button" className="btn-soft" disabled={busyId !== null} onClick={() => { void (async () => {
-        setBusyId('simulated'); setNote('')
-        try { await account<Address>('/addresses/simulated', 'POST', token); await load(); onChange?.() }
-        catch { setNote('Could not select a simulated destination.') }
-        finally { setBusyId(null) }
-      })() }}>Use simulated {profileCity} destination</button>
-      {!adding && <button type="button" className="btn-soft" disabled={busyId !== null} onClick={() => setAdding(true)}>Add destination</button>}
-      {adding && <fieldset disabled={busyId !== null}><DestinationForm key={profileCity} city={profileCity} onSave={pin => void save(pin)} onCancel={() => setAdding(false)} /></fieldset>}
-      {note && <p className="inline-warn" role="alert">{note}</p>}
-      {!list.length ? (
-        <p className="muted-copy">No saved destinations in {profileCity}.</p>
-      ) : (
-        <ul className="address-list">
-          {list.map(addr => (
-            <li key={addr.id} className={`address-item ${addr.is_default ? 'is-default' : ''}`}>
-              <div>
-                <strong>{addr.address_text ?? 'Simulated destination'}</strong>
-                <p className="muted-copy">
-                  {addr.city}
-                  {addr.is_default ? ' · Default' : ''}
-                  {addr.source === 'user' ? ' · Unverified pin' : ' · Simulated'}
-                </p>
-              </div>
-              <div className="address-actions">
-                {!addr.is_default && addr.city === profileCity && (
-                  <button
-                    type="button"
-                    className="btn-soft"
-                    disabled={busyId !== null}
-                    onClick={() => void setDefault(addr.id)}
-                  >
-                    Set default
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  disabled={busyId !== null}
-                  onClick={() => void remove(addr.id)}
-                  aria-label={`Remove ${addr.address_text ?? 'destination'}`}
-                >
-                  <Trash2 aria-hidden size={14} />
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  )
-}
-
 export function Account({
   session,
   setSession,
-  addressRefresh = 0,
-  onAddressChange,
   notice,
   onNotice,
   signingOut = false,
@@ -206,8 +70,6 @@ export function Account({
 }: {
   session?: Session
   setSession: (session?: Session) => void
-  onAddressChange?: () => void
-  addressRefresh?: number
   notice?: string
   onNotice?: (text: string) => void
   signingOut?: boolean
@@ -218,6 +80,8 @@ export function Account({
   const inFlight = useRef(false)
   const authAttempt = useRef<AbortController | null>(null)
   const form = useRef<HTMLFormElement>(null)
+  const warm = useRef<Promise<void> | undefined>(undefined)
+  const warmTry = useRef(1)
   const [knownEmail, setKnownEmail] = useState('')
   const [progress, setProgress] = useState('')
   const [pendingToken, setPendingToken] = useState<CustomerSession>()
@@ -227,6 +91,21 @@ export function Account({
   const setMessage = onNotice ?? setLocalMessage
 
   useEffect(() => () => authAttempt.current?.abort(), [])
+
+  // Wake a sleeping server while the form is filled in, so signing in doesn't wait for it.
+  useEffect(() => {
+    if (session || recentlyReady()) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      const checking = waitForReady(attempt => {
+        warmTry.current = attempt
+        if (inFlight.current) setProgress(waking(attempt))
+      }, controller.signal).finally(() => { warm.current = undefined })
+      checking.catch(() => undefined)
+      warm.current = checking
+    }, 0)
+    return () => { window.clearTimeout(timer); controller.abort() }
+  }, [session])
 
   useEffect(() => {
     if (!retryAt) return
@@ -242,10 +121,14 @@ export function Account({
     return false
   }
 
-  async function finishSignIn(token: CustomerSession, signal: AbortSignal) {
-    setProgress('Loading your profile…')
+  async function finishSignIn(token: CustomerSession, signal: AbortSignal, isNew = false) {
+    setProgress('Getting things ready…')
     try {
-      const profile = await account<Profile>('/profile', 'GET', token, undefined, signal)
+      const [profile] = await Promise.all([
+        account<Profile>('/profile', 'GET', token, undefined, signal),
+        // The page tries again if this one fails. It never blocks signing in.
+        isNew && account<Address>('/addresses/simulated', 'POST', token, undefined, signal).catch(() => undefined),
+      ])
       signal.throwIfAborted()
       if (!profile || typeof profile.city !== 'string' || typeof profile.diet !== 'string'
           || typeof profile.version !== 'number' || !Array.isArray(profile.allergens)
@@ -260,13 +143,13 @@ export function Account({
       const status = error instanceof AccountError ? error.status : 0
       if (status === 401 || status === 403) {
         setPendingToken(undefined)
-        setMessage(`Sign-in succeeded, but profile access was rejected (${failureDetail(error)}). Sign in again.`)
+        setMessage('We couldn’t open your profile. Please sign in again.')
       } else {
         // The issued token remains in memory. Retrying only this GET avoids a second login POST.
         setPendingToken(token)
         setMessage(rateLimit(error)
-          ? 'Sign-in succeeded, but profile loading was rate limited (HTTP 429). Wait before retrying the profile.'
-          : `Sign-in succeeded, but profile loading failed (${failureDetail(error)}). Retry loading your profile.`)
+          ? 'You’re signed in, but the service is busy. Wait a minute, then choose Try again.'
+          : 'You’re signed in, but your profile didn’t load. Choose Try again.')
       }
     }
   }
@@ -288,6 +171,7 @@ export function Account({
     }
     setBusy(true)
     setMessage('')
+    let created = ''
     let stage: AccountStage = session ? 'Profile update' : 'Readiness check'
     try {
       if (session) {
@@ -295,33 +179,37 @@ export function Account({
         const profile = await account<Profile>('/profile', 'PUT', session.token,
           { ...preferences, version: session.profile.version }, signal)
         signal.throwIfAborted()
+        // A new city needs its own address. The page tries again if this one fails.
+        if (profile.city !== session.profile.city) await ensurePlace(session.token, profile.city).catch(() => undefined)
         setSession({ ...session, profile })
         setMessage(profile.unknown_allergens.length
-          ? 'Profile saved. Ordering stays paused until every allergy is clarified.' : 'Profile saved.')
+          ? 'Profile saved. Ordering stays paused until every allergy is clarified.'
+          : profile.city !== session.profile.city ? `Profile saved. Genie now shows restaurants in ${profile.city}.` : 'Profile saved.')
       } else if (pendingToken) {
         await finishSignIn(pendingToken, signal)
       } else {
         const credentials = { email: field('email'), password: field('password') }
-        await waitForReady((attempt, total) => setProgress(attempt === 1
-          ? 'Checking service and database readiness…'
-          : `Waiting for service and database readiness (check ${attempt} of ${total})…`), signal)
-        signal.throwIfAborted()
+        if (!recentlyReady()) {
+          if (warm.current) {
+            setProgress(waking(warmTry.current))
+            await warm.current
+          } else await waitForReady(attempt => setProgress(waking(attempt)), signal)
+          signal.throwIfAborted()
+        }
         if (register) {
           stage = 'Registration'
           setProgress('Creating your account…')
           await account('/auth/register', 'POST', undefined, { ...credentials, ...preferences }, signal)
           signal.throwIfAborted()
-          setRegister(false)
-          setMessage('Account created. Sign in to continue.')
-        } else {
-          stage = 'Sign-in'
-          setProgress('Signing in…')
-          const login = await account<LoginResult>('/auth/login', 'POST', undefined, credentials, signal)
-          signal.throwIfAborted()
-          const { token } = login
-          if (typeof token !== 'string' || !token || token.length > 2048) throw new Error('Unexpected sign-in response')
-          await finishSignIn(new CustomerSession(login), signal)
+          created = credentials.email
         }
+        stage = 'Sign-in'
+        setProgress('Signing you in…')
+        const login = await account<LoginResult>('/auth/login', 'POST', undefined, credentials, signal)
+        signal.throwIfAborted()
+        const { token } = login
+        if (typeof token !== 'string' || !token || token.length > 2048) throw new Error('Unexpected sign-in response')
+        await finishSignIn(new CustomerSession(login), signal, register)
       }
     } catch (error) {
       if (signal.aborted) return
@@ -329,8 +217,15 @@ export function Account({
       if (session && (status === 401 || status === 409)) {
         clearStoredMemoryPreference()
         session.token.clear()
-        setMessage('Your session or profile changed. Sign in again.')
+        setMessage('Your session ended or your profile was changed elsewhere. Please sign in again.')
+      } else if (created) {
+        // The account exists. Only the automatic sign-in failed, so never send people back to sign-up.
+        setKnownEmail(created)
+        setRegister(false)
+        rateLimit(error)
+        setMessage('Your account is ready. Sign in to start.')
       } else {
+        if (!(error instanceof AccountError) || error.status >= 500) forgetReady()
         setMessage(submissionFailure(stage, error, rateLimit(error)))
       }
     } finally {
@@ -344,9 +239,9 @@ export function Account({
   }
 
   /** Keeps the typed email only, in memory. The password is never carried over. */
-  function signInInstead() {
+  function show(next: 'register' | 'sign-in') {
     setKnownEmail(form.current?.querySelector<HTMLInputElement>('input[name=email]')?.value.trim() ?? '')
-    setRegister(false)
+    setRegister(next === 'register')
     setMessage('')
   }
 
@@ -360,9 +255,9 @@ export function Account({
     setSession(undefined)
     try {
       await session.token.logout()
-      setMessage('Signed out.')
+      setMessage('You’re signed out.')
     } catch {
-      setMessage('Signed out locally. Server revocation could not be confirmed.')
+      setMessage('You’re signed out on this device. We couldn’t reach the server to end your other sessions.')
     } finally {
       inFlight.current = false
       setBusy(false)
@@ -370,7 +265,7 @@ export function Account({
     }
   }
 
-  const mode = session ? 'Your profile' : pendingToken ? 'Finish sign-in' : register ? 'Create account' : 'Sign in'
+  const mode = session ? 'Your profile' : pendingToken ? 'Almost there' : register ? 'Create account' : 'Sign in'
   return (
     <div className={session ? 'account account-signed-in' : 'account'}>
       <div className="section-head">
@@ -378,9 +273,6 @@ export function Account({
           {session ? <User aria-hidden size={18} /> : <ShieldCheck aria-hidden size={18} />}
           <span>{mode}</span>
         </h2>
-        {session && (
-          <span className="badge badge-accent">v{session.profile.version}</span>
-        )}
       </div>
 
       {!session && window.location.hash.startsWith('#group=') && (
@@ -395,25 +287,25 @@ export function Account({
                 Email
                 <input name="email" type="email" autoComplete="username" defaultValue={knownEmail} required />
               </label>
-              <PasswordField register={register} focus={Boolean(knownEmail)} />
+              <PasswordField register={register} shortest={SHORTEST} focus={Boolean(knownEmail)} />
             </>
           )}
           {(session || register) && <Preferences profile={session?.profile} />}
           <div className="account-actions">
             <button type="submit" className="btn-primary">
-              {busy ? 'Working…' : session ? 'Save profile' : pendingToken ? 'Retry profile' : mode}
+              {busy ? 'One moment…' : session ? 'Save profile' : pendingToken ? 'Try again' : mode}
             </button>
             {session ? (
               <button type="button" className="btn-soft" onClick={logout}>Sign out</button>
             ) : pendingToken ? (
-              <button type="button" className="btn-soft" onClick={() => { setPendingToken(undefined); setMessage('Sign in again to continue.') }}>
+              <button type="button" className="btn-soft" onClick={() => { setPendingToken(undefined); setMessage('Please sign in again.') }}>
                 Start over
               </button>
             ) : (
               <button
                 type="button"
                 className="btn-soft"
-                onClick={() => { setKnownEmail(''); setRegister(!register); setMessage('') }}
+                onClick={() => show(register ? 'sign-in' : 'register')}
               >
                 {register ? 'Sign in instead' : 'Create account'}
               </button>
@@ -424,16 +316,9 @@ export function Account({
       {(progress || signingOut) && <p className="muted-copy" role="status">{signingOut ? 'Signing out…' : progress}</p>}
       {message && <p className="account-message" role="alert">{message}</p>}
       {register && !session && message === ACCOUNT_NOT_CREATED && (
-        <button type="button" className="btn-soft" disabled={busy} onClick={signInInstead}>Sign in with this email</button>
+        <button type="button" className="btn-soft" disabled={busy} onClick={() => show('sign-in')}>Sign in with this email</button>
       )}
-      {session && (
-        <SavedAddresses
-          token={session.token}
-          profileCity={session.profile.city}
-          refreshKey={addressRefresh}
-          onChange={onAddressChange}
-        />
-      )}
+      {session && <p className="muted-copy">To protect your account, refreshing or closing this page signs you out. Your cart, addresses and orders are kept.</p>}
     </div>
   )
 }

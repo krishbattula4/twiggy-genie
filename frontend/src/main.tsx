@@ -42,35 +42,35 @@ function Theme() {
 }
 
 function Health() {
-  const [status, setStatus] = useState('Checking API process…')
+  const [status, setStatus] = useState('Connecting…')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const controller = new AbortController()
     const timer = window.setTimeout(() => {
       controller.abort()
-      setStatus('API process unavailable')
+      setStatus('Service unavailable')
     }, 90000)
     checkHealth(controller.signal).then(() => {
-      if (!controller.signal.aborted) setStatus('API process online')
+      if (!controller.signal.aborted) setStatus('Service online')
     }).catch(() => {
-      if (!controller.signal.aborted) setStatus('API process unavailable')
+      if (!controller.signal.aborted) setStatus('Service unavailable')
     }).finally(() => clearTimeout(timer))
     return () => {
       controller.abort()
       clearTimeout(timer)
     }
   }, [attempt])
-  const online = status === 'API process online'
+  const online = status === 'Service online'
   return (
-    <div className="health" title="Process liveness. Database readiness is checked before sign-in or registration.">
-      <span className={`health-dot ${online ? 'is-online' : status.startsWith('Checking') ? 'is-checking' : ''}`} aria-hidden="true" />
+    <div className="health">
+      <span className={`health-dot ${online ? 'is-online' : status.startsWith('Connecting') ? 'is-checking' : ''}`} aria-hidden="true" />
       <span role="status">{status}</span>
-      {status === 'API process unavailable' && (
+      {status === 'Service unavailable' && (
         <button
           type="button"
           className="btn-soft btn-compact"
           onClick={() => {
-            setStatus('Checking API process…')
+            setStatus('Connecting…')
             setAttempt(n => n + 1)
           }}
         >
@@ -83,7 +83,6 @@ function Health() {
 
 function Home() {
   const [session, setSession] = useState<Session>()
-  const [addressRefresh, setAddressRefresh] = useState(0)
   const [authNotice, setAuthNotice] = useState('')
   const [signingOut, setSigningOut] = useState(false)
 
@@ -92,7 +91,7 @@ function Home() {
     session.token.onExpiry = () => {
       clearStoredMemoryPreference()
       setSession(undefined)
-      setAuthNotice('Your session ended. Sign in again to resume tracking.')
+      setAuthNotice('You were signed out to protect your account. Sign in again to continue.')
     }
     return () => { session.token.onExpiry = undefined }
   }, [session])
@@ -108,15 +107,11 @@ function Home() {
     return (
       <Shop
         session={session}
-        addressRefresh={addressRefresh}
-        onAddressChange={() => setAddressRefresh(n => n + 1)}
         accountPanel={
           <Account
             key="form"
             session={session}
             setSession={setSession}
-            addressRefresh={addressRefresh}
-            onAddressChange={() => setAddressRefresh(n => n + 1)}
             notice={authNotice}
             onNotice={setAuthNotice}
             signingOut={signingOut}
@@ -142,7 +137,7 @@ function Home() {
           </div>
         </div>
         <p className="welcome-copy">
-          Your warm, safety-first food concierge. Browse real menus, check listed allergens and review simulated orders with explicit approval.
+          Tell Genie what you’re craving, in English, Hindi or Hinglish. It finds dishes that fit your diet, allergies and budget. Orders are simulated, so nothing is charged.
         </p>
       </section>
 
@@ -169,7 +164,7 @@ function Home() {
           <Workflow aria-hidden size={16} />
           <div>
             <strong>See how Genie works</strong>
-            <span>Follow each tool Genie uses, live, without exposing private details.</span>
+            <span>Follow each step Genie takes, live.</span>
           </div>
         </li>
         <li>

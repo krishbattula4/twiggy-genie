@@ -277,11 +277,7 @@ export function OrderCelebration({ celebration, toast, onView, onDismiss }: {
       <SuccessMark />
       <div>
         <strong>{delivered ? 'Simulated order delivered!' : 'Simulated order placed!'}</strong>
-        <p className="muted-copy">
-          {delivered
-            ? `${celebration.restaurant} order reached the simulated destination.`
-            : `Following simulated updates from ${celebration.restaurant}.`}
-        </p>
+        <p className="muted-copy">{celebration.restaurant}</p>
       </div>
       {toast && <div className="celebration-actions">
         <button type="button" className="btn-soft btn-compact" onClick={onView}>View order</button>

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
+import { savePlace } from './journey'
 
 test('browse, edit cart, recover from budget error and preview without checkout', async ({ page }) => {
   const email = randomUUID() + '@example.org'
@@ -16,24 +17,18 @@ test('browse, edit cart, recover from budget error and preview without checkout'
   await page.getByLabel('Diet').selectOption('veg')
   await page.getByLabel('Default budget').fill('200')
   await click('Create account')
-  await expect(page.getByRole('alert')).toContainText('Account created')
-  await credentials()
-  await click('Sign in')
   await click('Catalog')
   await page.getByRole('button', { name: 'View menu' }).first().click()
   await click('Add Garden')
   await click('Increase Garden')
   await expect(page.getByText('Total ₹200')).toBeVisible()
   await click('Increase Garden')
-  await expect(page.getByText(/Reduce the quantity/)).toBeVisible()
+  await expect(page.getByText(/Reduce the quantity|over your budget/)).toBeVisible()
   await click('Decrease Garden')
   await expect(page.getByText('Total ₹100')).toBeVisible()
-  await page.getByLabel('Destination label').fill('Synthetic test pin')
-  await page.getByLabel('Latitude').fill('0')
-  await page.getByLabel('Longitude').fill('0')
-  await click('Save destination')
-  await click('Preview order')
-  await expect(page.getByText(/Simulated preview/)).toBeVisible()
+  await savePlace(page, page.locator('.cart-panel'), 'Synthetic test pin', [0, 0])
+  await click('Review order')
+  await expect(page.getByText(/Review your order/)).toBeVisible()
   await expect(page.getByRole('button', { name: /checkout|place order/i })).toHaveCount(0)
   await click('Remove')
   await expect(page.getByText('Your cart is empty.')).toBeVisible()

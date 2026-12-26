@@ -173,35 +173,35 @@ export function PreferenceMemory({
         const match = menu?.matches.find(m => m.dish.id === item.dishId)
         const rest = menu?.restaurant
         if (!menu || !match || !rest) {
-          return { ...item, status: 'blocked', reason: 'Dish currently unavailable under current profile filters.' }
+          return { ...item, status: 'blocked', reason: 'Not on the menu right now, or it no longer fits your profile.' }
         }
         if (rest.city && rest.city !== profile.city) {
-          return { ...item, status: 'blocked', reason: `Outside your current city (${profile.city}).`, price: match.dish.price }
+          return { ...item, status: 'blocked', reason: `This restaurant isn’t in ${profile.city}.`, price: match.dish.price }
         }
         if (rest.is_open === false) {
-          return { ...item, status: 'blocked', reason: 'Restaurant is currently closed.', price: match.dish.price }
+          return { ...item, status: 'blocked', reason: 'The restaurant is closed right now.', price: match.dish.price }
         }
         if (match.dish.allergens === null) {
-          return { ...item, status: 'blocked', reason: 'Allergen metadata is incomplete.', price: match.dish.price }
+          return { ...item, status: 'blocked', reason: 'Allergen details are missing.', price: match.dish.price }
         }
         if (match.dish.allergens.some(a => knownAllergens.has(a))) {
-          return { ...item, status: 'blocked', reason: 'Conflicts with your excluded allergens.', price: match.dish.price }
+          return { ...item, status: 'blocked', reason: 'Lists something you avoid.', price: match.dish.price }
         }
         if (profile.budget != null && match.dish.price > profile.budget) {
-          return { ...item, status: 'blocked', reason: `Above saved budget (₹${profile.budget}).`, price: match.dish.price }
+          return { ...item, status: 'blocked', reason: `Above your ₹${profile.budget} budget.`, price: match.dish.price }
         }
         const switching = Boolean(cart?.restaurant && cart.restaurant.id !== rest.id)
         const cap = cart?.constraints ? cart.constraints.max_total_paise : (profile.budget == null ? null : profile.budget * 100)
         if (cap != null && (switching ? 0 : cart?.total_paise ?? 0) + match.dish.price * 100 > cap) {
-          return { ...item, status: 'blocked', reason: 'Would exceed the effective cart budget.', price: match.dish.price }
+          return { ...item, status: 'blocked', reason: 'Adding it would go over your budget.', price: match.dish.price }
         }
         if (!match.orderable) {
-          return { ...item, status: 'blocked', reason: 'Currently not orderable with active constraints.', price: match.dish.price }
+          return { ...item, status: 'blocked', reason: 'Can’t be ordered with your current choices.', price: match.dish.price }
         }
         return {
           ...item,
           status: 'eligible',
-          reason: switching ? 'Adding this dish requires a cart switch.' : 'Revalidated against diet, allergens, availability and budget.',
+          reason: switching ? 'From a different restaurant. We’ll ask before replacing your cart.' : 'Available now and fits your profile.',
           price: match.dish.price,
           liveDish: match.dish,
           liveRestaurant: rest,
@@ -209,7 +209,7 @@ export function PreferenceMemory({
       })
       if (generation.current === requestGeneration) setSuggestions(checked)
     } catch {
-      if (generation.current === requestGeneration) setError('Could not revalidate past-order suggestions.')
+      if (generation.current === requestGeneration) setError('We couldn’t check your past orders. Try again in a moment.')
     } finally {
       if (generation.current === requestGeneration) setLoading(false)
     }
@@ -226,10 +226,9 @@ export function PreferenceMemory({
         <div>
           <h1 className="view-title">Preference memory</h1>
           <p className="muted-copy">
-            Opt-in suggestions here and past orders in Genie, from delivered simulated orders. Personal details stay within Twiggy Genie.
+            Order your favourites again, here or by asking Genie. It’s off until you turn it on, and it stays inside Twiggy Genie.
           </p>
-          {cart?.restaurant && <p className="muted-copy">Current cart · {cart.restaurant.name}</p>}
-        </div>
+                  </div>
         <div className="memory-controls">
           {headerControls}
           {!enabled ? (
@@ -269,9 +268,9 @@ export function PreferenceMemory({
           <span className="empty-icon empty-icon-accent" aria-hidden="true">
             <Sparkles size={24} />
           </span>
-          <h3>Private reorder suggestions</h3>
+          <h3>Your favourites, one tap away</h3>
           <p className="muted-copy">
-            Memory suggestions are off. Enable to compute revalidated reorder ideas from your owned order history. No personal data is sent to external AI providers.
+            Memory suggestions are off. Turn them on to see dishes from your delivered orders, checked again for your diet, allergies and budget. Nothing is sent to an outside AI service.
           </p>
         </div>
       )}
@@ -283,15 +282,15 @@ export function PreferenceMemory({
         </p>
       )}
 
-      {enabled && loading && <p className="muted-copy">Revalidating past dishes against live constraints…</p>}
+      {enabled && loading && <p className="muted-copy">Checking your past dishes…</p>}
 
       {enabled && !loading && !suggestions.length && (
         <div className="empty-state empty-hero">
           <span className="empty-icon" aria-hidden="true">
             <Sparkles size={24} />
           </span>
-          <h3>No eligible past-order records yet</h3>
-          <p className="muted-copy">Complete a simulated order to generate suggestions revalidated against your diet, allergens and budget.</p>
+          <h3>No past orders yet</h3>
+          <p className="muted-copy">Once a simulated order is delivered, its dishes appear here.</p>
         </div>
       )}
 

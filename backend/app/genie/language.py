@@ -12,6 +12,7 @@ from ..models import CITIES
 from .phrases import MIN_PRICE, plain
 from .privacy import personal, private_besides_order
 from .words import (
+    DRINKS,
     FOOD,
     GLUE,
     HINDI,
@@ -20,6 +21,7 @@ from .words import (
     MODIFIERS,
     OFF_TOPIC,
     ROMAN,
+    THIRST,
     TOPICS,
     TRANSLATE,
 )
@@ -134,7 +136,7 @@ def minimize(message):
 
 
 # Everyday words for hunger, mood, meals and replies, and public names of food.
-_ORDINARY = (KNOWN | HINDI | FOOD | MODIFIERS | OFF_TOPIC).union(
+_ORDINARY = (KNOWN | HINDI | FOOD | DRINKS | THIRST | MODIFIERS | OFF_TOPIC).union(
     *TOPICS.values(), "don doesn didn isn aren wasn won couldn wouldn shouldn haven hasn".split()
 )
 

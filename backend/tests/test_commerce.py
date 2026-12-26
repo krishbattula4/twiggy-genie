@@ -2,6 +2,7 @@ import secrets
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from types import SimpleNamespace
+from uuid import UUID
 
 import pytest
 from market_helpers import PREFS, Customer
@@ -14,7 +15,7 @@ from app.commerce.contracts import Receipt
 from app.commerce.orders import ACCELERATED, STEPS, Simulation, track
 from app.commerce.policy import compatible, distance
 from app.db import build_engine
-from app.models import Cart, Confirmation, Dish, Order, OrderItem, Restaurant, StatusEvent
+from app.models import Address, Cart, Confirmation, Dish, Order, OrderItem, Restaurant, StatusEvent
 from fixtures_catalog import synthetic
 from testing import disposable, migrate
 
@@ -284,16 +285,35 @@ def test_eta(buyer, client, market):
     assert user.request("GET", "/cart").json()["eta"]["travel_minutes"] == 0
     code = user.preview().json()["confirmation_id"]
     assert user.consent(code) == "approved"
-    user.request("PUT", "/addresses/" + a["id"], json=pin | {"revision": 1, "lng": 1})
+    renamed = pin | {"revision": 1, "address_text": "Gate 2"}
+    user.request("PUT", "/addresses/" + a["id"], json=renamed)
     assert user.call(place, code) == "quote_changed"
 
 
 def test_outside_catalog_pin_cannot_quote_or_satisfy_deadline(client, market):
     user = Customer(client, market, regular=True)
     pin = {"city": "Pune", "lat": 13, "lng": 77.59, "address_text": "Out of coverage"}
-    saved = user.request("POST", "/addresses", json=pin)
-    assert saved.status_code == 201
-    address = saved.json()
+    # It is refused while the address is being set up, so nobody meets it at checkout.
+    error(user.request("POST", "/addresses", json=pin), "outside_delivery_area")
+    assert user.request("GET", "/addresses").json() == []
+    spot = {key: pin[key] for key in ("city", "lat", "lng")}
+    assert user.request("POST", "/addresses/check", json=spot).json()["deliverable"] is False
+    near = spot | {"lat": 0, "lng": 0}
+    assert user.request("POST", "/addresses/check", json=near).json() == {
+        "deliverable": True, "city": "Pune"
+    }
+    # One saved before that check existed is marked, and still can never be quoted.
+    address = user.request("POST", "/addresses", json=pin | {"lat": 0, "lng": 0}).json()
+    assert address["deliverable"]
+    with market.begin() as db:
+        db.execute(update(Address).where(Address.id == UUID(address["id"])).values(
+            lat=pin["lat"], lng=pin["lng"]
+        ))
+    (listed,) = user.request("GET", "/addresses").json()
+    assert listed["is_default"] and not listed["deliverable"]
+    error(user.request("PUT", "/addresses/" + address["id"], json=pin | {
+        "revision": address["revision"]
+    }), "outside_delivery_area")
     for path in ("/restaurants", "/restaurants/R901/menu"):
         response = user.request("GET", path)
         assert response.status_code == 200

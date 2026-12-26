@@ -18,8 +18,10 @@ from .phrases import MIN_PRICE, plain
 from .privacy import ORDER_NUMBER, seen, sendable_words
 from .words import (
     ALLOWANCE,
+    ANY_DRINK,
     AVOIDANCE,
     BOUNDS,
+    DRINKS,
     FOOD,
     GLUE,
     HINDI,
@@ -32,6 +34,7 @@ from .words import (
     REAL_WORDS,
     REFUSALS,
     ROMAN,
+    THIRST,
     TOPICS,
     TRANSLATE,
     YES,
@@ -41,8 +44,9 @@ WORD = re.compile(r"[\w\u0900-\u097f]+")
 DIETS = frozenset({"veg", "vegetarian", "nonveg", "jain", "eggetarian", "vegan", "halal", "kosher"})
 _TOPIC_WORDS = frozenset().union(*TOPICS.values())
 _RECOGNISED = (
-    KNOWN | FOOD | VOCAB | MODIFIERS | OFF_TOPIC | _TOPIC_WORDS | AVOIDANCE | ALLOWANCE | DIETS
-    | set(INDEX) | set(WORDS) | set(ORDINALS) | set(NUMBERS) | set(TRANSLATE.values())
+    KNOWN | FOOD | DRINKS | THIRST | VOCAB | MODIFIERS | OFF_TOPIC | _TOPIC_WORDS | AVOIDANCE
+    | ALLOWANCE | DIETS | set(INDEX) | set(WORDS) | set(ORDINALS) | set(NUMBERS)
+    | set(TRANSLATE.values())
     | {city.casefold() for city in CITIES}
     | {"middle", "number", "option", "hundred", "sau", "limit", "message", "track", "status",
        "usual", "regular", "place", "review", "preview", "nutrition", "healthy", "healthiest",
@@ -52,7 +56,7 @@ _RECOGNISED = (
 # are no target either: they add nothing, and a correct word would be changed for no gain.
 _REPAIRABLE = sorted(
     w for w in KNOWN - GLUE - MEANINGS["thanks"] | FOOD | set(INDEX)
-    | {"suggest", "restaurant", "options"}
+    | {"suggest", "restaurant", "options", "beverage", "beverages", "thirsty"}
     if len(w) > 2 and w not in YES and not label(w)
 )
 # A customer's own words that ask for a cart change. Describing a situation is not one of them.
@@ -106,6 +110,57 @@ _UNWANTED = re.compile(
     rf"(?:(?:\s*,\s*| )(?:or|and|aur|ya) ({_FOODS})\b(?! ))?"
     rf"|\b({_FOODS}) (?:nahi|nahin|mat|ke alawa|ke siva|ke sivay|chhod ke|chhodkar)\b"
 )
+
+_THIRST_HINDI = {w for w in THIRST if w[0] == "p"}
+_SIPPED = "|".join(sorted(DRINKS | THIRST, key=len, reverse=True))
+# "I don't drink", "no coffee" and "chai nahi" ask for nothing to drink.
+_NO_DRINK = re.compile(
+    r"\b(?:no|not|dont|never|cannot|without|bina|avoid|hate)"
+    r"(?: (?:a|an|any|the|some|want|need|like|really|to|have|more))*"
+    rf"(?: (?:{_SIPPED}))+\b"
+    rf"|\b(?:{_SIPPED})(?: ke)? (?:nahi|nahin|mat|mana|bina|alawa|siva)\b"
+)
+# Tea here is the time of day or what the food goes with, not the thing to find.
+_WITH_TEA = re.compile(
+    r"\b(?:tea|chai)[ -]?time\b|\bteatime\b|\b(?:tea|chai|coffee) ke saa?th\b"
+    r"|\bwith (?:my |the |some |a )?(?:evening |morning )?(?:cup of )?(?:tea|chai|coffee)\b"
+)
+_FULL_MEAL = re.compile(
+    r"\b(?:full|proper|complete|whole|poora|pura) (?:meals?|khana|khaana|food)\b"
+    r"|\b(?:bhar ?pet|pet ?bhar(?: ke| kar)?)\b(?: (?:khana|khaana|food))?"
+    r"|\b(?:very|really|super|so) hungry\b|\bstarving\b|\bfamished\b"
+    r"|\b(?:bahut|bohot|zor ki|zoron ki) (?:zyada )?bhoo?kh?\b"
+)
+# "Coffee cake" is a cake and "pani puri" a snack.
+_MADE_WITH = frozenset(
+    "cake cakes brownie brownies custard kulfi icecream ice cream cookie cookies puri poori halwa "
+    "waffle waffles pancake pancakes pudding toast chestnut पूरी".split()
+)
+
+
+def _drinks(text, words, unwanted, has):
+    """What to look for on the menus when a message asks for a drink. Empty when it does not."""
+    refused = {w for match in _NO_DRINK.finditer(text) for w in WORD.findall(match[0])} | unwanted
+    asked = [
+        w for i, w in enumerate(words)
+        if w in DRINKS | THIRST and w not in refused and not set(words[i + 1:i + 2]) & _MADE_WITH
+    ]
+    if not asked or "soup" in words and not set(asked) & DRINKS:  # Soup is drunk too, in Hindi.
+        return ()
+    names = [w.rstrip("s") if w != "chaas" else w for w in asked if w in DRINKS]
+    names = [{"milkshake": "shake", "pani": "water"}.get(w, w) for w in names]
+    warm = "hot" in has or bool({"warm", "garam"} & set(words))
+    served = "cold" if "cool" in has or "cold" in words else "hot" if warm else ""
+    return tuple(dict.fromkeys((*names, *ANY_DRINK[served])))[:4]
+
+
+def is_drink(name):
+    """Whether a dish on a menu is something to drink, by its name."""
+    words = WORD.findall(name.casefold())
+    return any(
+        w in DRINKS and not set(words[i + 1:]) & (FOOD - DRINKS - {"combo"})
+        for i, w in enumerate(words)
+    )
 
 
 @lru_cache(maxsize=2048)
@@ -222,6 +277,8 @@ class Message:
     allergens: tuple = ()
     unwanted: frozenset = frozenset()  # Foods named only to say no to them.
     dish: str = ""
+    drinks: tuple = ()  # What to search for when something to drink is wanted.
+    full: bool = False  # A full meal rather than a snack.
     unknown: tuple = ()
     question: bool = False
     asking: bool = False  # Wants an answer, so it may never change a cart.
@@ -238,7 +295,7 @@ class Message:
     def sendable(self):
         """Public words for Cloudflare, or None when this message must stay here."""
         limited = self.allergens or any(w in CLARIFY for w in self.words)
-        if set(self.words) & DIETS or limited and set(self.words) & AVOIDANCE:
+        if self.full or set(self.words) & DIETS or limited and set(self.words) & AVOIDANCE:
             return None
         typed = frozenset(WORD.findall(tidy(self.raw, mend=False)))
         return sendable_words(self.raw, self.text, self.kinds, typed)
@@ -292,7 +349,9 @@ def _diet_doubt(text, words, unknown):
 
 def message(raw):
     text = tidy(raw)
-    said = MIN_PRICE.sub(" ", text)
+    said, full = _FULL_MEAL.subn("meal", MIN_PRICE.sub(" ", text))
+    if not set(WORD.findall(said)) & (FOOD - DRINKS):  # "Samosa with chai" names both.
+        said = _WITH_TEA.sub("snack", said)
     uncounted = BUDGET.sub(" ", re.sub(r"\d+\s*(?:mins?|minutes?)\b", " ", said))
     words = [TRANSLATE.get(w, w) for w in WORD.findall(said)]
     counted = [TRANSLATE.get(w, w) for w in WORD.findall(uncounted)]
@@ -349,7 +408,8 @@ def message(raw):
         raw=raw, text=text, words=words, has=has, kinds=kinds,
         index=ordinals[0] if len(set(ordinals)) == 1 else ordinals[-1] if ordinals else None,
         indexes=len(set(ordinals)), count=count, exact_count=exact,
-        unwanted=refused_food,
+        unwanted=refused_food, full=bool(full),
+        drinks=_drinks(said, words, refused_food, has),
         stray=bool(_STRAY.search(uncounted)),
         slips=tuple(w for w in unknown if near_to(w, REFUSALS)),
         diet_doubt=_diet_doubt(text, words, unknown),
@@ -358,7 +418,9 @@ def message(raw):
             set(words) & {"kya", "kaun", "kaunsa", "kab", "kaise", "kahan"}
         ),
         asking=asking,
-        hindi=any(w in HINDI for w in words) or bool(re.search(r"[\u0900-\u097f]", raw)),
+        hindi=any(w in HINDI or w in _THIRST_HINDI for w in words) or bool(
+            re.search(r"[\u0900-\u097f]", raw)
+        ),
         negative="negative" in has,
     )
 
@@ -370,11 +432,12 @@ class Wish:
     cuisine: str = ""
     min_spice: int | None = None
     max_spice: int | None = None
-    meal: str = ""  # A meal period, "brunch", or "now".
+    meal: str = ""  # A meal period, "brunch", "full" for a full meal, or "now".
     order: str = "fit"  # fit, price, eta or rating
     others: bool = False  # Leave out what is already on screen.
     cheaper: bool = False
     untracked: bool = False  # Asked for a taste or mood the menus do not record.
+    served: bool = False  # Asked for something hot or cold, which menus do not record either.
     unverified: str = ""  # The word for it, when it could be taken as a fact about the food.
     inferred: bool = False  # The cuisine was the model's idea, not the customer's words.
     open: bool = False  # No preference at all, so a question goes with the suggestions.
@@ -415,8 +478,8 @@ def wish(m, scene):
         (n for n in ("brunch", "breakfast", "lunch", "evening_snack", "dinner", "late_night")
          if m.any(n)), "",
     )
-    if not meal and m.any("now"):
-        meal = "now"
+    if not meal and (m.full or m.any("now")):
+        meal = "full" if m.full else "now"
     order = "price" if m.any("cheap", "costly") else "eta" if m.any("fast") else (
         "rating" if m.any("rated") else "fit"
     )
@@ -432,6 +495,7 @@ def wish(m, scene):
         others=others,
         cheaper=bool(scene.cards) and m.any("costly") or m.said("cheaper"),
         untracked=taste,
+        served=not m.any("weather") and (m.any("cool") or m.said("warm", "warming", "garam")),
         unverified=next((w for w in m.words if w in MEANINGS["light"]), ""),
     )
     return result if result != Wish() else None

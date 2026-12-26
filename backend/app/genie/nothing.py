@@ -5,6 +5,8 @@ when other dishes were left out for an allergen. When the service gives no reaso
 search tells "not on any menu" from "closed" and "not at that spice level". It is never shown.
 """
 
+from collections import Counter
+
 from .words import FOOD, MODIFIERS
 
 # Asked for in this message only. None of them is a diet, an allergy or a spending limit.
@@ -29,6 +31,8 @@ def listed(names, joint="and"):
 def subject(args):
     """What was looked for. Only public food words are repeated: anything else may be private."""
     words = args.get("query", "").split()
+    if words == ["ice", "cream"]:
+        return "ice cream"
     if words and all({w, w + "s"} & (FOOD | MODIFIERS) for w in words):
         return " ".join(words)
     return "" if words else args.get("cuisine", "")
@@ -100,6 +104,21 @@ async def explain(chat, args, results):
             "without them.",
             f"Is chat mein pehle bola tha, isliye abhi bhi: {listed(kept)}. Delete chat se nayi "
             "shuruaat hoti hai.",
+        )
+    await instead(chat)
+
+
+async def instead(chat):
+    """End with real choices: the cuisines open now that fit every current limit."""
+    page = await chat.search(**chat.memory.get("limits", {}), limit=30)
+    counts = Counter(match.restaurant.cuisine for match in page.matches) if page else {}
+    if counts:
+        kinds = [name for name, _ in sorted(counts.items(), key=lambda x: (-x[1], x[0]))[:4]]
+        return await chat.say(
+            f"Open now within your limits: {listed(kinds)}. Which one would you like, or another "
+            "dish?",
+            f"Abhi khula hai aur aapki limits mein: {listed(kinds, 'aur')}. Inmein se kya chahiye, "
+            "ya koi aur dish?",
         )
     await chat.say(
         "Which other dish or cuisine should I look for?", "Kaunsi doosri dish ya cuisine dekhoon?"

@@ -25,6 +25,7 @@ import {
   type Page,
 } from '../api'
 import { CartSwitchDialog } from './CartSwitchDialog'
+import { placeName } from './DeliveryPlace'
 import { FoodPhoto } from './FoodPhoto'
 import { OrderCelebration, OrderProgress, type Celebration } from './OrderProgress'
 import { OrdersSkeleton } from './Skeletons'
@@ -33,7 +34,7 @@ const STEPS = ['PLACED', 'ACCEPTED', 'PREPARING', 'OUT_FOR_DELIVERY', 'DELIVERED
 const TERMINAL = new Set(['DELIVERED', 'CANCELLED'])
 const PAGE_SIZE = 20
 
-const STEP_LABELS: Record<string, string> = {
+export const STEP_LABELS: Record<string, string> = {
   PLACED: 'Placed',
   ACCEPTED: 'Accepted',
   PREPARING: 'Preparing',
@@ -145,6 +146,7 @@ export function OrderTracker({
   const [visible, setVisible] = useState(document.visibilityState === 'visible')
   const [now, setNow] = useState(serverNow)
   const [celebration, setCelebration] = useState<Celebration | null>(null)
+  const celebrated = useRef(0)
 
   const shouldTrack = visible && (!hidden || followInChat)
   const onOrdersLoadedRef = useRef(onOrdersLoaded)
@@ -195,11 +197,14 @@ export function OrderTracker({
 
   useEffect(() => {
     if (!celebration) return
+    // Seen on this page once, so it does not follow the customer to the next one.
+    if (!hidden) celebrated.current = celebration.at
+    else if (celebrated.current === celebration.at) { setCelebration(null); return }
     const timer = window.setTimeout(() => {
       setCelebration(current => (current?.at === celebration.at ? null : current))
-    }, 8000)
+    }, hidden && celebration.kind === 'placed' ? 4000 : 8000) // The chat already shows a new order.
     return () => window.clearTimeout(timer)
-  }, [celebration])
+  }, [celebration, hidden])
 
   useEffect(() => { onOrdersLoadedRef.current?.(orders) }, [orders])
   useEffect(() => {
@@ -505,7 +510,7 @@ export function OrderTracker({
         }
         if (drops >= DROP_RETRIES) {
           setStreamState('error')
-          setError('Live tracking disconnected. Click refresh to reconnect.')
+          setError('Live updates stopped. Choose Refresh to reconnect.')
           return
         }
         drops += 1
@@ -648,7 +653,7 @@ export function OrderTracker({
       } else {
         setReorderNotice({
           kind: 'warn',
-          text: err instanceof AccountError ? err.message : 'Unable to revalidate this order right now.',
+          text: err instanceof AccountError ? err.message : 'We couldn’t check this order against today’s menu. Try again in a moment.',
         })
       }
     } finally {
@@ -760,7 +765,7 @@ export function OrderTracker({
           {headerControls}
         </div>
       </div>
-      <p className="muted-copy">Simulated progress follows live server updates. No GPS tracking.</p>
+      <p className="muted-copy">Orders are simulated. Progress updates live, and there’s no real rider or GPS.</p>
 
       {error && (
         <p className="inline-alert" role="alert">
@@ -779,7 +784,7 @@ export function OrderTracker({
           <h3>No simulated orders yet</h3>
           <p className="muted-copy">Add dishes to your cart and place a simulated order to follow its progress here.</p>
           <div className="empty-actions">
-            {onBrowse && <button type="button" className="btn-primary" onClick={onBrowse}>Browse catalog</button>}
+            {onBrowse && <button type="button" className="btn-primary" onClick={onBrowse}>Browse menus</button>}
             {onGoToChat && <button type="button" className="btn-soft" onClick={onGoToChat}>Ask Genie</button>}
           </div>
         </div>
@@ -908,7 +913,7 @@ export function OrderTracker({
                       <Radio aria-hidden size={12} />
                       <span>
                         {streamState === 'live'
-                          ? 'SSE live'
+                          ? 'Live'
                           : streamState === 'reconnecting' || streamState === 'waiting'
                             ? 'Reconnecting…'
                             : streamState === 'connecting'
@@ -1023,11 +1028,11 @@ export function OrderTracker({
                 <div className="tracker-summary">
                   <p className="tracker-dest-line">
                     <MapPin aria-hidden size={14} />
-                    <span>{current.destination?.address_text ?? 'Simulated destination'}{current.destination?.city ? ` · ${current.destination.city}` : ''}</span>
+                    <span>{placeName(current.destination ?? {})}</span>
                   </p>
                   <div className="tracker-totals tabular">
                     <span>Items {formatRupees((current.cart.total_paise ?? 0) - (current.cart.additional_fees_paise ?? 0))}</span>
-                    <span>Additional fees {formatRupees(current.cart.additional_fees_paise ?? 0)} (simulated)</span>
+                    <span>Fees {formatRupees(current.cart.additional_fees_paise ?? 0)} (simulated)</span>
                     <strong>Total {formatRupees(current.cart.total_paise ?? 0)}</strong>
                   </div>
                   {current.status === 'PLACED' && (
@@ -1035,7 +1040,7 @@ export function OrderTracker({
                       <p className="muted-copy">
                         {cancelSeconds > 0
                           ? `Cancel available for about ${cancelSeconds}s`
-                          : 'Cancellation window may have ended. Status is checked by the server.'}
+                          : 'It may be too late to cancel. We’ll check when you try.'}
                       </p>
                       <button
                         type="button"

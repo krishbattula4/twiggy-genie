@@ -44,8 +44,8 @@ export async function register(page: Page, budget: string): Promise<Login> {
   await page.getByLabel('Diet').selectOption('veg')
   await page.getByLabel('Default budget').fill(budget)
   await button(page, 'Create account').click()
-  await expect(page.getByRole('alert')).toContainText('Account created')
-  await signIn(page, login)
+  // Creating an account signs the customer in, with a sample delivery address.
+  await expect(page.getByLabel('Message Genie')).toBeEnabled()
   return login
 }
 
@@ -88,11 +88,29 @@ export async function addFromCatalog(page: Page, dish: string) {
   await button(page, `Add ${dish}`).click()
 }
 
+/** Each tool call of one reply, as the chip lists them. */
+export const toolCalls = async (turn: Locator) => (await turn.locator('.tool-chip').getAttribute('title'))!.split('\n')
+
+/** Save a spot by its coordinates through the one address sheet. */
+export async function savePlace(page: Page, from: Locator, name: string, at: [number, number]) {
+  await from.locator('.place-pill').first().click()
+  const sheet = page.getByRole('dialog', { name: 'Where should we deliver?' })
+  await sheet.getByText('Enter map coordinates instead').click()
+  await sheet.getByLabel('Latitude').fill(String(at[0]))
+  await sheet.getByLabel('Longitude').fill(String(at[1]))
+  await button(sheet, 'Check this spot').click()
+  await sheet.getByLabel('Name this address').fill(name)
+  await button(sheet, 'Save and deliver here').click()
+  await expect(sheet).toHaveCount(0)
+  await expect(from.locator('.place-pill').first()).toHaveText(name)
+}
+
 /** One reply may search a few times. Every call must be the expected tool, succeed and be counted. */
 export async function toolsRan(turn: Locator, tool: string, most = 3) {
-  const chips = turn.locator('.tool-chip')
-  await expect(chips.first()).toBeVisible()
-  const calls = await chips.allTextContents()
+  const chip = turn.locator('.tool-chip')
+  await expect(chip).toBeVisible()
+  const calls = await toolCalls(turn)
+  await expect(chip).toHaveText(new RegExp(`^${calls.length} steps? · \\d+ ms$`))
   expect(calls.length).toBeLessThanOrEqual(most)
   for (const call of calls) expect(call.trim()).toMatch(new RegExp(`^${tool} · ok · \\d+`))
   return calls.length

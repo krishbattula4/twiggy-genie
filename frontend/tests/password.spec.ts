@@ -11,26 +11,31 @@ test('password can be shown and hidden on registration and sign-in', async ({ pa
     // Each form starts hidden, even if the last one was left visible.
     await expect(field).toHaveAttribute('type', 'password')
     await expect(field).toHaveAttribute('autocomplete', register ? 'new-password' : 'current-password')
-    await expect(field).toHaveAttribute('minlength', '15')
+    // The rule is explained before anything is sent, and only where a password is chosen.
+    await expect(page.getByText('At least 15 characters.', { exact: false })).toHaveCount(register ? 1 : 0)
     await page.getByLabel('Email').fill(login.email)
     await field.fill('too short')
     await click('Show password')
     await expect(field).toHaveAttribute('type', 'text')
     await expect(field).toHaveValue('too short')
+    if (register) await expect(page.getByText('9 of at least 15 characters')).toBeVisible()
     await expect(field).toHaveAttribute('spellcheck', 'false')
     if (register) {
       await click('Sign in instead')
       await expect(field).toHaveAttribute('type', 'password')
       await click('Create account')
-      await page.getByLabel('Email').fill(login.email)
+      await expect(page.getByLabel('Email')).toHaveValue(login.email)
       await field.fill('too short')
       await page.getByLabel('City').selectOption('Pune')
       await page.getByLabel('Diet').selectOption('veg')
     }
     // Validation still refuses a short password and the toggle never submits the form.
-    await page.locator('form.account-form button[type=submit]').click()
-    expect(await field.evaluate(node => (node as HTMLInputElement).matches(':invalid'))).toBe(true)
+    if (register) {
+      await page.locator('form.account-form button[type=submit]').click()
+      expect(await field.evaluate(node => (node as HTMLInputElement).validationMessage)).toContain('You have 9 so far')
+    }
     await field.fill(login.password)
+    if (register) await expect(page.getByText('Long enough.')).toBeVisible()
     if (register) await click('Show password')
     // Keyboard: the toggle follows the field and works with Space.
     await field.focus()
@@ -50,12 +55,13 @@ test('password can be shown and hidden on registration and sign-in', async ({ pa
     }
     if (register) {
       await click('Create account')
-      await expect(page.getByRole('alert')).toContainText('Account created')
+      await expect(page.getByLabel('Message Genie')).toBeEnabled()
+      await page.reload()
     } else {
       // Sending the form hides it again, whatever the server answers.
       await page.route('**/api/auth/login', route => route.fulfill({ status: 401, json: { error: 'x', message: 'x' } }))
       await click('Sign in')
-      await expect(page.getByRole('alert')).toContainText('Sign-in rejected')
+      await expect(page.getByRole('alert')).toContainText('That email and password don’t match.')
       await expect(field).toHaveAttribute('type', 'password')
       await expect(field).toHaveValue(login.password)
       await page.unroute('**/api/auth/login')

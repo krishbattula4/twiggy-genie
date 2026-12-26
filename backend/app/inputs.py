@@ -77,6 +77,12 @@ class Registration(Preferences, Credentials):
     pass
 
 
+def numeric(value):
+    if type(value) not in (int, float) or len(str(value)) > 32:
+        raise ValueError("Numeric coordinate required")
+    return Decimal(str(value))
+
+
 class AddressInput(City):
     address_text: str = Field(min_length=1, max_length=300)
     lat: Decimal = Field(ge=-90, le=90, allow_inf_nan=False)
@@ -87,12 +93,16 @@ class AddressInput(City):
     def validate_address(cls, value):
         return clean(value)
 
-    @field_validator("lat", "lng", mode="before")
-    @classmethod
-    def numeric(cls, value):
-        if type(value) not in (int, float) or len(str(value)) > 32:
-            raise ValueError("Numeric coordinate required")
-        return Decimal(str(value))
+    _numeric = field_validator("lat", "lng", mode="before")(numeric)
+
+
+class Spot(City):
+    """A place to check. Nothing about it is stored."""
+
+    lat: Decimal = Field(ge=-90, le=90, allow_inf_nan=False)
+    lng: Decimal = Field(ge=-180, le=180, allow_inf_nan=False)
+
+    _numeric = field_validator("lat", "lng", mode="before")(numeric)
 
 
 class AddressEdit(AddressInput):

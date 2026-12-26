@@ -145,6 +145,19 @@ Only the first scores say anything about new sentences: about two in three right
 
 Run it from `backend` with `python -m evaluation.discovery`, or with `--sealed holdout` for a sealed set. `tests/test_discovery.py` runs the same checks on an invented catalog.
 
+## Kinds of food and help with the order
+
+**Status: local branch, not deployed.** A customer asked for something cold to drink and got ordinary dishes. Genie had no idea of a drink as a kind of food, so it fell back to general suggestions.
+
+- **Drinks, desserts, snacks and meals** are now read as kinds of food in English, Hindi and Hinglish. The catalog has no drinks in any city. Genie looks, says so, and names the kinds of food that are open within the customer's limits. It never offers food as a drink.
+- **Hot, cold, light and filling** are not recorded in the menus. Genie still suggests dishes and says that it cannot verify the word.
+- **Changing the chat budget:** "make my budget 500" replaces the amount set in the chat, and "no limit" removes it. A budget saved in the profile still applies.
+- **Choosing by quality:** "add the cheapest one" picks from the options on screen.
+- **Help:** delivery time, delivery area, cancelling, clearing the cart and changing the address get an answer instead of a food search.
+- **Refusals** say what was wrong: a rule that cannot be lifted, or a personal detail.
+
+**Effect on the live check.** These changes touch the reader, the assistant, the words that may be sent and the messages that reach the model. Drink, help and budget messages no longer do. The live check below tests commit `7ccf5cf`. Its result does not automatically apply to this version.
+
 ## Live check
 
 [Twelve fixed prompts](../backend/evaluation/conversation/live_gate.json) decide whether `GENIE_RECOVERY` can be proposed for production. They were chosen because local code is unsure about them, so they are not a random sample. Two were reworded on 2026-12-26, before any live request, because the stricter privacy rule kept the first wording local. Their wanted results did not change.

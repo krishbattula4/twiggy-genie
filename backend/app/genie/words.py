@@ -43,6 +43,10 @@ ROMAN = {
     "allergie": "allergy", "alergies": "allergies", "allergc": "allergic",
     "परेशानी": "pareshani", "दिक्कत": "dikkat", "तकलीफ": "taklif", "समस्या": "samasya",
     "मांस": "meat", "माँस": "meat",
+    # Drinks.
+    "पीना": "peena", "पीने": "peene", "प्यास": "pyaas", "प्यासा": "pyaasa", "प्यासी": "pyaasi",
+    "पानी": "pani", "जूस": "juice", "शरबत": "sharbat", "शर्बत": "sharbat", "छाछ": "chaas",
+    "शिकंजी": "shikanji", "ड्रिंक": "drink", "ड्रिंक्स": "drinks",
     # Common foods.
     "चिकन": "chicken", "मुर्गा": "chicken", "मटन": "mutton", "पनीर": "paneer", "बिरयानी": "biryani",
     "बिरियानी": "biryani", "डोसा": "dosa", "इडली": "idli", "सांभर": "sambar", "चावल": "rice",
@@ -140,8 +144,7 @@ MEANINGS = {name: _set(text) for name, text in {
     "breakfast": "breakfast nashta naashta nashte naashte morning subah",
     "brunch": "brunch",
     "lunch": "lunch lunchtime dopahar afternoon noon",
-    "evening_snack": "snack snacks snacking shaam sham evening chai tea teatime munch munchies "
-                     "nibble nibbles",
+    "evening_snack": "snack snacks snacking shaam sham evening munch munchies nibble nibbles",
     "dinner": "dinner dinnertime supper tonight night raat",
     "late_night": "midnight",
     "cheap": "cheap cheaper cheapest sasta saste sasti affordable economical inexpensive lowest",
@@ -256,6 +259,24 @@ FOOD = _set(
     "ladoo barfi rasgulla josh rogan coastal grilled combo bowl bowls chinese indian north south "
     "seafood italian mexican thai japanese korean continental lebanese arabic american vietnamese "
     "punjabi gujarati bengali rajasthani maharashtrian mughlai kerala goan andhra kashmiri"
+)
+# Things to drink. Kept apart from food, so that nobody who is thirsty is shown a curry. None of
+# these is in `SENDABLE`: a message about drinks is always read here.
+DRINKS = _set(
+    "tea chai coffee lassi juice juices shake shakes milkshake milkshakes smoothie smoothies soda "
+    "cola coke lemonade sharbat shikanji chaas buttermilk mocktail mocktails water pani thandai "
+    "kadha"
+)
+THIRST = _set(
+    "drink drinks drinking beverage beverages thirst thirsty peena peene pyaas pyas pyaasa pyaasi "
+    "pyasa pyasi"
+)
+# What a menu is searched for when no drink is named.
+ANY_DRINK = {"": ("tea", "coffee", "juice", "lassi"), "hot": ("tea", "chai", "coffee"),
+             "cold": ("juice", "lassi", "soda", "shake")}
+SNACKS = _set(
+    "chaat puri vada pav dabeli bhel roll rolls samosa samosas pakora pakoras kebab kebabs momo "
+    "momos sandwich sandwiches fries nachos chips dhokla chikki popcorn cutlet cutlets"
 )
 # Joined to a neighbouring dish these are part of its name ("fried rice"). Alone they are not.
 MODIFIERS = _set(

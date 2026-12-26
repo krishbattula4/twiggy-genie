@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { MapPin, ShieldCheck } from 'lucide-react'
 import { formatEta, formatRupees, type Preview } from '../api'
 import { ConfirmDialog } from './ConfirmDialog'
+import { placeName } from './DeliveryPlace'
 
 /** One reviewed quote. The key is reused on retry so an uncertain response cannot order twice. */
 export type Checkout = { quote: Preview; key: string; challenge?: string; uncertain?: boolean }
@@ -35,27 +36,27 @@ export function CheckoutReview({ checkout, busy, onApprove, onRefresh, onDismiss
 
   return (
     <article ref={cardRef} className="quote-card checkout-review" aria-label="Checkout review">
-      <h3>Simulated preview · {total}</h3>
+      <h3>Review your order · {total}</h3>
       <ul className="review-lines">
         {quote.cart.lines.map(line => (
           <li key={line.dish.id} className="tabular checkout-line">
             <span>{line.quantity} × {line.dish.name}</span><span>{formatRupees(line.subtotal_paise)}</span>
           </li>
         ))}
-        <li className="tabular checkout-line"><span>Additional fees (simulated)</span><span>{formatRupees(fees)}</span></li>
+        <li className="tabular checkout-line"><span>Fees (simulated)</span><span>{formatRupees(fees)}</span></li>
       </ul>
       <p className="review-dest">
         <MapPin aria-hidden size={14} />
-        <span>{quote.destination.address_text ?? 'Simulated destination'} · {quote.destination.city}</span>
+        <span>{placeName(quote.destination)}</span>
       </p>
-      <p className="muted-copy tabular">{formatEta(quote.cart.eta)}. Live tracking is a faster simulation of about 2 minutes.</p>
+      <p className="muted-copy tabular">{formatEta(quote.cart.eta)}. This demo speeds it up to about 2 minutes.</p>
       {twoStep && (
         <div className="approval-meter" aria-hidden="true">
           {Array.from({ length: quote.approvals_required }, (_, i) => <span key={i} className={i < stage ? 'is-active' : ''} />)}
         </div>
       )}
       <p className="muted-copy tabular">
-        {quote.approvals_required} approval(s) required.{' '}
+        {twoStep && 'Orders above ₹2,000 need your approval twice. '}
         {expired ? 'This review has expired.' : `Review expires in ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}.`}
       </p>
       {uncertain && (

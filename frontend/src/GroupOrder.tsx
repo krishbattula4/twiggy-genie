@@ -4,6 +4,7 @@ import { account, AccountError, type CustomerSession, type Dish, formatEta, form
 import { AllergyNotice } from './components/Allergens'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { placeName } from './components/DeliveryPlace'
 import { DietBadge } from './components/FoodCard'
 import { FoodPhoto } from './components/FoodPhoto'
 import { OrderCelebration, OrderProgress, type Celebration, type TrackedOrder } from './components/OrderProgress'
@@ -50,7 +51,7 @@ const GROUP_MESSAGES: Record<string, string> = {
   different_restaurant: 'The group is already ordering from another restaurant.',
   group_locked: 'The host is checking out, so dishes cannot change now.',
   group_limit: 'This group is full, or you already host ten active groups.',
-  destination_missing: 'Choose a delivery destination first.',
+  destination_missing: 'Choose a delivery address first.',
 }
 
 function explain(error: unknown) {
@@ -537,7 +538,7 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
             if (own.restaurant && own.lines.length) setReplaceCart(own)
             else await command('preview')
           })}>Review and check out</button>
-          <p className="muted-copy">{!count ? 'Add a dish to check out.' : !hasDestination ? 'Choose a destination to check out.' : 'Reviewing locks the basket. Nothing is ordered until you confirm.'}</p>
+          <p className="muted-copy">{!count ? 'Add a dish to check out.' : !hasDestination ? 'Choose a delivery address to check out.' : 'Reviewing locks the basket. Nothing is ordered until you confirm.'}</p>
         </> : <p className="group-wait">The host checks out for everyone. Changes appear here within seconds.</p>)}
         {view.state === 'LOCKED' && !view.owner && <p className="group-wait"><Lock aria-hidden size={14} /> The host is reviewing the order. The basket is locked.</p>}
       </article>
@@ -558,8 +559,8 @@ export function GroupOrder({ hidden, token, profile, cart, destination, hasDesti
           ))}
             <li className="tabular checkout-line"><strong>Total</strong><strong>{formatRupees(review.quote.cart.total_paise)}</strong></li>
           </ul>
-          <p className="muted-copy tabular">{formatEta(review.quote.cart.eta)}. Live tracking is a faster simulation of about 2 minutes.</p>
-          <p className="muted-copy">Delivers to {review.quote.destination.address_text ?? 'a simulated destination'} · {review.quote.destination.city}</p>
+          <p className="muted-copy tabular">{formatEta(review.quote.cart.eta)}. This demo speeds it up to about 2 minutes.</p>
+          <p className="muted-copy">Delivers to {placeName(review.quote.destination)}</p>
           <p className="muted-copy tabular">{review.quote.approvals_required > 1 && `Orders above ₹2,000 need two approvals. ${second ? 'First approval recorded. ' : ''}`}{left ? `Review expires in ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}.` : 'This review has expired. Unlock the basket and review again.'}</p>
           <button type="button" className="btn-primary group-checkout" disabled={busy || !left} onClick={() => second ? setSecondOpen(true) : void perform(() => command('confirm'))}>
             {second ? 'Confirm again' : 'Confirm simulated order'} · {formatRupees(review.quote.cart.total_paise)}

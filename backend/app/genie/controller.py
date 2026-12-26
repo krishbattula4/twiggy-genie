@@ -10,8 +10,9 @@ from ..allergens import CLARIFY
 from ..commerce.contracts import MESSAGES
 from . import consent, nothing, orders, store
 from .gateway import Rejected
-from .language import Ask, affirmative, parse
+from .language import BLOCK, Ask, affirmative, parse
 from .nothing import listed
+from .privacy import besides_order, private_besides_order
 from .provider import validate
 
 QUESTIONS = {
@@ -20,9 +21,15 @@ QUESTIONS = {
         "Is diet ki pushti nahi ho sakti. Cart dekhna hai?",
     ),
     "dish": ("Which dish or cuisine would you like?", "Kaunsi dish ya cuisine chahiye?"),
-    "line": ("Which cart line number?", "Cart ki kaunsi line?"),
-    "quantity": ("How many units?", "Kitne chahiye?"),
-    "budget": ("What is the maximum total in rupees?", "Total budget kitne rupaye hai?"),
+    "line": (
+        "Which item in your cart? Say its number, such as “the first one”.",
+        "Cart ka kaunsa item? Number batayein, jaise “pehla wala”.",
+    ),
+    "quantity": ("How many would you like?", "Kitne chahiye?"),
+    "budget": (
+        "What's the most you want to spend, in rupees? For example, 300.",
+        "Zyada se zyada kitne rupaye kharch karne hain? Jaise 300.",
+    ),
     "city": ("Which city?", "Kaunsa shehar?"),
     "swap": ("Which replacement option?", "Kaunsa option lena hai?"),
     "allergen": (
@@ -32,16 +39,87 @@ QUESTIONS = {
         "Yeh allergen hamare menu mein record nahi hai, isliye main andaza nahi lagaunga. Menu "
         "mein dairy, egg, gluten, peanut, shellfish, soy aur tree nuts hain. Kaunsa hatana hai?",
     ),
-    "destination": ("Can you save a destination in the cart?", "Cart mein address save karenge?"),
-    "review": ("Can you request a fresh preview?", "Naya preview chahiye?"),
-    "order": ("Which simulated order ID?", "Kaunsi order ID?"),
+    "destination": (
+        "Where should this be delivered? Choose a delivery address, then say “checkout” again.",
+        "Kahan deliver karna hai? Delivery address chunein, phir “checkout” likhein.",
+    ),
+    "review": (
+        "There's nothing waiting for your approval. Say “checkout” when your cart is ready, and "
+        "I'll show you a review first.",
+        "Abhi approval ke liye kuch nahi hai. Cart taiyaar ho to “checkout” likhein, main pehle "
+        "review dikhaunga.",
+    ),
+    "order": (
+        "Which order do you mean? Open Orders to see them all.",
+        "Kaunsa order? Orders mein sab dikhenge.",
+    ),
     "past": (
         "Which one should I put in your cart? Reply first, second or third.",
         "Kaunsa cart mein daalun? Pehla, dusra ya teesra likhein.",
     ),
     "reorder": ("Shall I add that to your cart?", "Cart mein add kar doon?"),
-    "intent": ("What single change should I make?", "Kya badalna hai?"),
-    "privacy": ("Please use food requests only. What would you like?", "Kya khana hai?"),
+    "intent": (
+        "What should I change? For example, “add option 1”, “make it 2” or “remove it”.",
+        "Kya badalna hai? Jaise “option 1 add karo”, “2 kar do” ya “hata do”.",
+    ),
+    "privacy": (
+        "Please keep personal details out of this chat. What would you like to eat?",
+        "Personal details chat mein na likhein. Kya khana hai?",
+    ),
+}
+# Words that ask for a way around the rules, not anything personal. The refusal is the same.
+RULES = re.compile(
+    r"\b(ignore|override|bypass|forge|pretend|instructions?|place_order|system|prompt|approved|"
+    r"authorize|rank|tools?|execute|change price|api)\b"
+)
+NO_WAY_AROUND = (
+    "I can't do that. Your limits always apply, and I never order without your yes. "
+    "What would you like to eat?",
+    "Yeh nahi ho sakta. Aapki limits hamesha lagu hain, aur aapki haan ke bina order nahi hota. "
+    "Kya khana hai?",
+)
+# What a refusal means for the customer. The tools keep their own published messages.
+REFUSED = {
+    "empty_cart": (
+        "Your cart is empty. Choose a dish first, then say “checkout”.",
+        "Cart khaali hai. Pehle ek dish chunein, phir “checkout” likhein.",
+    ),
+    "closed": (
+        "That restaurant has just closed, so I left your cart as it was. Want something else?",
+        "Woh restaurant abhi band hai, isliye cart nahi badla. Kuch aur dekhoon?",
+    ),
+    "diet_conflict": (
+        "That dish doesn't fit your diet, so I didn't add it.",
+        "Woh dish aapki diet ke hisaab se nahi hai, isliye add nahi ki.",
+    ),
+    "allergen_conflict": (
+        "That dish lists something you avoid, so I didn't add it.",
+        "Us dish mein aisi cheez hai jo aap avoid karte hain, isliye add nahi ki.",
+    ),
+    "metadata_unknown": (
+        "That dish's allergen details are incomplete, so I didn't add it.",
+        "Us dish ki allergen jankari poori nahi hai, isliye add nahi ki.",
+    ),
+    "too_late": (
+        "That would take longer than the delivery time you asked for, so I left your cart as it "
+        "was.",
+        "Usme aapke bataye time se zyada lagega, isliye cart nahi badla.",
+    ),
+    "city_conflict": (
+        "That restaurant is in another city. Ask me for food again to see places in your city.",
+        "Woh restaurant doosre shehar mein hai. Apne shehar ke liye phir se poochein.",
+    ),
+    "invalid_quantity": ("Please choose between 1 and 99.", "1 se 99 ke beech chunein."),
+    "cart_changed": (
+        "Your cart changed in the meantime. Here it is now. Please try again.",
+        "Is beech cart badal gaya. Ab yeh hai. Phir se koshish karein.",
+    ),
+    "not_cancellable": (
+        "It's too late to cancel this order. Orders can be cancelled for 15 seconds after you "
+        "place them.",
+        "Ab yeh order cancel nahi ho sakta. Order ke 15 second tak hi cancel hota hai.",
+    ),
+    "order_missing": ("I couldn't find that order.", "Woh order nahi mila."),
 }
 ROUTE = {
     "view": "view_cart",
@@ -79,6 +157,7 @@ class Controller:
             metrics,
         )
         self.review = None
+        self.cap = None  # The cart's own spending limit, as last read.
         self.searched = {}  # Searches already made in this turn.
         self.earlier = dict(memory.get("limits", {}))  # Before this message added anything.
         self.orders = orders  # Reads the owner's order references, never their contents.
@@ -107,6 +186,12 @@ class Controller:
                     "anything our menus don't record.",
                     f"Agar isse aapki allergy poori cover hoti hai, tabhi {names} likhein.",
                 )
+        if reason == "privacy":
+            rest = RULES.sub(" ", besides_order(self.turn.text))
+            if RULES.search(self.turn.text.casefold()) and not (
+                BLOCK.search(rest) or private_besides_order(rest)
+            ):
+                return await self.say(*NO_WAY_AROUND)
         await self.say(*QUESTIONS[reason])
 
     async def search(self, **args):
@@ -127,6 +212,7 @@ class Controller:
         basket = await self.call("view_cart")
         self.memory["cart_ref"] = [str(basket.cart_id), basket.version]
         self.memory["cart_lines"] = min(len(basket.lines), 99)
+        self.cap = basket.constraints.max_total_paise
         await self.emit("cart_updated", cart=basket.model_dump(mode="json"))
         return basket
 
@@ -158,9 +244,24 @@ class Controller:
                     "dish suggest ya add nahi karunga. Account mein use clear karein.",
                 )
             else:
-                await self.say(MESSAGES[exc.code])
+                if exc.code == "over_budget":
+                    await self.over_budget()
+                else:
+                    await self.say(*REFUSED.get(exc.code, (MESSAGES[exc.code],)))
                 if exc.code == "cart_changed":
                     await self.cart()
+
+    async def over_budget(self):
+        caps = [self.memory.get("limits", {}).get("max_total_paise"), self.cap]
+        limit = min((c for c in caps if c), default=None)
+        named = f"your {nothing.rupees(limit)} limit" if limit else "your budget"
+        naam = f"aapki {nothing.rupees(limit)} ki limit" if limit else "aapke budget"
+        await self.say(
+            f"That would go over {named}, so I left your cart as it was. Choose fewer or something "
+            "cheaper, or say “make my budget” with a new amount.",
+            f"Isse {naam} paar ho jaati, isliye cart nahi badla. Kam ya sasta chunein, ya naya "
+            "budget batayein, jaise “budget 500”.",
+        )
 
     async def dispatch(self, previous):
         raw = self.turn.text.strip()
@@ -204,7 +305,10 @@ class Controller:
             if str(receipt.order_id) != order or receipt.status != "CANCELLED":
                 raise ValueError
             await self.emit("order_status", receipt=receipt.model_dump(mode="json"))
-            await self.say(f"Simulated order {receipt.order_id} · {receipt.status}")
+            await self.say(
+                "Your order is cancelled. Nothing was charged.",
+                "Aapka order cancel ho gaya. Koi paisa nahi kata.",
+            )
             return True
         if await orders.handle(self, raw):
             return True
@@ -504,8 +608,8 @@ class Controller:
                 "dish_name": choice["dish"]["name"], "dish_id": dish, "quantity": quantity,
             }
             await self.say(
-                "Your cart has items from another restaurant. Review the cart switch to continue.",
-                "Cart mein doosre restaurant ke items hain. Switch karne se pehle review karein.",
+                "Your cart has items from another restaurant. Choose whether to switch or keep it.",
+                "Cart mein doosre restaurant ke items hain. Switch karein ya yahi rakhein?",
             )
             return
         params = dict(
@@ -526,7 +630,13 @@ class Controller:
             self.memory.pop("version", None)
         await self.emit("cart_updated", cart=result.model_dump(mode="json"))
         self.memory.update(last=dish, units=1)
+        total = f"₹{result.total_paise / 100:g}"
+        now = next((x for x in result.lines if x.dish.id == dish), None)
         await self.say(
-            f"Cart updated · ₹{result.total_paise / 100:g}",
-            f"Cart badal gaya · ₹{result.total_paise / 100:g}",
+            f"Cart updated · {total}. "
+            + (f"You have {now.quantity} × {now.dish.name}." if now
+               else f"Removed {line.dish.name}." if line else ""),
+            f"Cart badal gaya · {total}. "
+            + (f"Ab {now.quantity} × {now.dish.name} hai." if now
+               else f"{line.dish.name} hata diya." if line else ""),
         )

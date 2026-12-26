@@ -1,0 +1,150 @@
+"""Ordinary requests about the order itself: changing a budget, taking "the cheapest one", or asking
+for help. Only fixed words and the customer's own numbers are used. Nothing here finds food."""
+
+import re
+
+from .language import BUDGET, plain
+from .words import FOOD, MEANINGS
+
+# "Increase the budget to 500", "budget badha ke 500": filler between the word and the amount.
+_FILLER = (
+    r"(?:is|to|of|ko|now|at|ab|for|this|the|a|my|chat|should|be|up|kar|karo|ke|se|ka|badh\w*|badao)"
+)
+_BUDGET_TO = re.compile(
+    rf"\b(?:budget|limit)\b(?:\s+{_FILLER})*\s+(?:₹|rs\.?)?\s*(\d{{2,6}})\b(?!\s*(?:min|%|\.\d))"
+)
+_ABOUT_BUDGET = re.compile(r"\b(?:budget|limit|spend|kharch\w*)\b")
+_NO_BUDGET = re.compile(
+    r"^(?:(?:ok|okay|please|pls|i|have|want|there|is|mera|meri)\s+)*"
+    r"(?:(?:no|remove|clear|drop|delete|lift|cancel)\s+(?:(?:the|my|any|this|price|spending|upper)"
+    r"\s+)*(?:budget|limit)|(?:budget|limit)\s+(?:hata\w*|nahi|nahin|mat\s+rakho))"
+    r"(?:\s+(?:now|please|hai|do|please|anymore|any\s+more))*\W*$"
+)
+_ADDING = frozenset(
+    "add daal daalo dal dalo daaldo jodo jod order take buy mangao mangwao lelo lena".split()
+)
+_WANTING = MEANINGS["pick"] | {"want", "need", "chahiye", "dedo", "dena", "le"}
+_LOWEST = frozenset("cheapest lowest".split())
+_SOONEST = frozenset("fastest quickest soonest".split())
+_BEST = frozenset("best top highest".split())
+_ADDRESS = re.compile(
+    r"^(?:please |can i |i want to |i need to |mujhe )?"
+    r"(?:change|update|set|edit|add|choose|mera|my)"
+    r"(?: (?:my|the|a|an|new|delivery|mera))* address"
+    r"(?: (?:badl\w*|change|add|karo|karna|kar|do|hai|please))*\W*$"
+)
+_ORDER_NOW = re.compile(
+    r"^(?:please |ok(?:ay)? |now |chalo |ab )*(?:place |confirm |complete )?"
+    r"(?:my |the |this |it |yeh )*"
+    r"order(?: (?:it|this|now|please|place|kar|karo|kardo|karna|krdo|do|de|dijiye|dedo|hai|abhi))*"
+    r"\W*$"
+)
+_HELP = (
+    ("human", re.compile(
+        r"\b(?:human|agent|representative|customer (?:care|service|support)|support team|helpline"
+        r"|complain\w*|complaint|shikayat)\b|\btalk to (?:someone|somebody|a person)\b"
+    )),
+    ("area", re.compile(
+        r"\b(?:where|which (?:areas?|cities|city|places?)|kahan(?: kahan)?) (?:do|can|all do) ?"
+        r"(?:you|u|aap)? ?deliver\b|\bdelivery areas?\b|\bdeliver to (?:me|my)\b"
+        r"|\bkahan(?: kahan)? (?:deliver|delivery)\b"
+    )),
+    ("group", re.compile(
+        r"\b(?:order|orders|ordering) (?:for|with) (?:my |some |the )?"
+        r"(?:friends?|colleagues|team|office|roommates?|classmates)\b"
+        r"|\bdosto\w* ke (?:saath|liye)\b"
+    )),
+    ("unhappy", re.compile(
+        r"^(?:this|it|that|yeh|ye) (?:is|was|isn t|isnt)?\s*(?:very |so |really |not )?"
+        r"(?:bad|terrible|awful|useless|horrible|bekar|bekaar|wrong|working|good)(?: hai)?\W*$"
+    )),
+)
+
+
+def help_topic(m):
+    """A help answer for a question no menu can answer, or an empty string."""
+    if set(m.words) & FOOD or m.index is not None:
+        return ""
+    text = " ".join(re.sub(r"[^\w\s]", " ", m.raw.casefold()).split())
+    return next((name for name, pattern in _HELP if pattern.search(text)), "")
+
+
+def changes_address(raw):
+    return bool(_ADDRESS.search(" ".join(raw.casefold().split())))
+
+
+def orders_now(m):
+    """"Order kar do" with dishes in the cart: ready to see the review."""
+    text = " ".join(m.raw.casefold().split())
+    return bool(_ORDER_NOW.search(text)) and len(text.split()) > 1
+
+
+def tidy_budget(text):
+    """"Budget to 500" becomes the form every other budget already has."""
+    return _BUDGET_TO.sub(r"budget \1", text)
+
+
+def _setting_aside(m):
+    return m.negative or m.said("ignore", "forget", "anyway", "matter", "above", "over", "why")
+
+
+def stated_budget(m):
+    """The one amount this message names as the most to spend, in paise, or None."""
+    found = list(BUDGET.finditer(plain(m.text)))
+    if len(found) != 1 or _setting_aside(m) or re.search(
+        r"\b(?:each|per|around|roughly|approx|about|every|minimum|atleast|at least)\b", m.text
+    ):
+        return None
+    value = int(found[0][2] or found[0][3] or found[0][4])
+    if not 1 <= value <= 100000:
+        return None
+    return value * 100 - int(found[0][1] in ("under", "below", "less than"))
+
+
+def only_budget(m):
+    """The whole message is about how much to spend."""
+    return bool(_ABOUT_BUDGET.search(m.raw.casefold())) and not (
+        m.dish or m.drinks or m.unknown or m.allergens or m.asking or m.index is not None
+        or m.any("eat", "hunger", "suggest", "sweet", "spicy", "mild", "breakfast", "brunch",
+                 "lunch", "evening_snack", "dinner", "left", "howmuch", "remove", "swap")
+    )
+
+
+def no_budget(m):
+    return bool(_NO_BUDGET.search(" ".join(m.raw.casefold().split())))
+
+
+def chosen(m, cards):
+    """The option meant by "add the cheapest one", counted from 1. The options are on screen."""
+    words = set(m.words)
+    if len(cards) < 2 or m.index is not None or m.indexes or m.dish or m.unknown or m.asking or (
+        m.negative or m.any("suggest", "hunger", "swap", "remove", "hesitate")
+        or words & (MEANINGS["eat"] - {"order"})
+    ):
+        return None
+    pointed = m.said("one", "wala", "wali", "option", "of")
+    if not (words & _ADDING or pointed and words & _WANTING):
+        return None
+    dishes = [card["dish"] for card in cards]
+    if words & _LOWEST or words & MEANINGS["cheap"] and m.said("sabse", "most", "wala", "wali"):
+        values = [dish["price"] for dish in dishes]
+    elif words & _SOONEST or words & MEANINGS["fast"] and m.said("sabse", "wala", "wali"):
+        values = [(card.get("eta") or {}).get("total_minutes") for card in cards]
+        if None in values:
+            return None
+    elif words & _BEST:
+        values = [-(dish.get("rating") or 0) for dish in dishes]
+    else:
+        return None
+    return values.index(min(values)) + 1
+
+
+_TIMING = re.compile(
+    r"(?:how long|how much time|kitna time|kitni der|when|kab)\b[\w\s]*\b"
+    r"(?:take|takes|arrive|come|reach|lagega|lagegi|aayega|aaega|ayega|pahunchega)\W*"
+)
+
+
+def timing(m):
+    """"How long will it take?" asks about delivery. It is not a wish for quick food."""
+    return bool(_TIMING.fullmatch(m.text))

@@ -25,6 +25,17 @@ def digest(value):
     ).hexdigest()
 
 
+def city_points(db: Session, city: str) -> tuple:
+    """Where the city's restaurants are. Delivery coverage is measured from these."""
+    query = (
+        select(Restaurant.id, Restaurant.lat, Restaurant.lng)
+        .where(Restaurant.city == city)
+        .order_by(Restaurant.id)
+        .limit(120)
+    )
+    return tuple(tuple(row) for row in db.execute(query))
+
+
 class Context:
     def __init__(self, db: Session, owner: User, *, write=True, clock=utc):
         self.db = db
@@ -74,13 +85,7 @@ class Context:
     def point(self, address: Address | None):
         if not address:
             return None, "missing"
-        query = (
-            select(Restaurant.id, Restaurant.lat, Restaurant.lng)
-            .where(Restaurant.city == address.city)
-            .order_by(Restaurant.id)
-            .limit(120)
-        )
-        points = tuple(tuple(row) for row in self.db.execute(query))
+        points = city_points(self.db, address.city)
         if address.source == "user":
             pin = (address.lat, address.lng)
             if not within_catalog_coverage(points, pin):

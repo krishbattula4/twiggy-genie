@@ -2,7 +2,7 @@
 
 This guide describes the current app. The hosted app uses Cloudflare Workers AI for customers who allow it. A local copy keeps AI off. Text about Google Gemini is under [Earlier Gemini setup](#earlier-gemini-setup) and is historical. See [Architecture](../ARCHITECTURE.md) for the overview.
 
-A signed-in customer can search, select an option, change a quantity, substitute a dish and review a simulated purchase. Open the chat above the catalog. Start with “Suggest mild vegetarian food under ₹650”, select an option, then try “set quantity to three”. Save a destination using the account or cart UI. Ask for a preview, inspect the lines and approve each displayed stage separately. Track or cancel the owned order using its receipt. Cancellation closes 15 seconds after placement. This short window is practical for the immediate UI action and difficult after reading a long receipt.
+A signed-in customer can search, select an option, change a quantity, substitute a dish and review a simulated purchase. Open the chat above the catalog. Start with “Suggest mild vegetarian food under ₹650”, select an option, then try “set quantity to three”. A new account starts with a sample address in its city. The address button at the top of the chat, catalog and cart changes it. Ask for a preview, inspect the lines and approve each displayed stage separately. Track or cancel the owned order using its receipt. Cancellation closes 15 seconds after placement. This short window is practical for the immediate UI action and difficult after reading a long receipt.
 
 ## Interpretation and execution
 
@@ -75,6 +75,9 @@ A closed list of English, Hindi and Hinglish words recognizes these requests bef
 Limitations:
 
 - The vocabulary is fixed, so unusual phrasings can still become a dish search.
+- The catalog has no drinks. Genie says so and names the kinds of food that are open within the customer's limits. It does not offer food as a drink.
+- "Make my budget 500" and "no limit" change only the limit set in this chat. A budget saved in the profile still applies.
+- Genie never takes an address in chat. It points to the address button.
 - "Mera order cancel karo" asks for an order ID. So does "cancel my order" for an order placed outside chat, until its status is asked for.
 - Changes such as "reorder my last order without peanuts" are not applied. The customer edits the cart.
 - "Usual" considers the 20 newest orders. Memory turns off after a refresh or sign-out.
@@ -82,7 +85,7 @@ Limitations:
 
 ## P7 workspace and privacy
 
-Cart and MCP trace open independently from their summary buttons; Catalog, Orders, Memory and Account have dedicated views. Cart previews lead to Review with Genie for explicit simulated checkout approval. Manage saved destinations in Account or add another from a nonempty cart; changing a destination requires a fresh review.
+The cart and the MCP steps open independently from their summary buttons; Catalog, Orders, Memory and Account have dedicated views. Cart previews lead to Review with Genie for explicit simulated checkout approval. **Where should we deliver?** opens from the address button in the chat, catalog, cart, group page and Account. It checks a spot before saving it and offers the sample address when location is blocked. Changing the address requires a fresh review.
 
 Memory is off by default. Enabling it computes suggestions from owned order history, revalidates current filters and keeps consent only for this signed-in component lifetime. Clear excludes older history; Disable removes suggestions. Nothing is stored in browser storage except theme. Refresh/sign-out resets memory consent. The same consent covers [past orders in chat](#order-status-and-past-orders-in-chat). Only the latest 20 orders and first 50 eligible menu items are considered; unavailable candidates stay blocked.
 

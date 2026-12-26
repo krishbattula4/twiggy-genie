@@ -26,6 +26,22 @@ Open points:
 - Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
 - The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
 
+### P14.1 product experience, 2026-12-26 (local branch, not deployed)
+
+The owner approved local work only. No model request, migration or production change was made.
+
+| Check | Result |
+| --- | --- |
+| Backend tests, mocked provider | 929 passed and 1 skipped in each of three modes: better reading on, both settings off, and both on |
+| Browser tests | 80 passed on the final interface. One later backend fix, for "how long will it take" after an order, is covered by backend tests |
+| New customer walk | Sign-up to a cancelled order, at 390 and 320 pixels wide and on a desktop screen |
+| Contrast, target size and sideways scrolling | 68 checks over six pages, five screen sizes and both themes, no fault. Planted faults were found |
+| Interrupted and invalid input | Dropped sign-up, chat reply and address check, double press, bad email and bad coordinates each gave a clear next step |
+| Official intents, offline | 32 of 40 with better reading on and off, 0 violations |
+| Everyday requests without a model | 105 of 115 sealed (106 before), 169 of 179 development, 0 violations |
+| README demo prompts | The 19 messages ran in all six cities with a vegetarian profile and a peanut allergy |
+| Speed, production builds with 250 ms added to each request | Sign-up to first chat 2.3 s to 1.4 s, sign-in 1.4 s to 0.9 s, chat reply unchanged at 0.9 s |
+
 ### P13-E.5 privacy, allergy and budget corrections, 2026-12-26 (local branch, not deployed)
 
 The owner turned `GENIE_UNDERSTANDING` on in production and approved this local work. No model request was made.

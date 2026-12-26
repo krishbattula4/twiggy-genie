@@ -358,7 +358,9 @@ def test_changed_quote(http, buyer, change):
     elif change == "address":
         assert (
             buyer.request(
-                "PUT", "/addresses/" + addr["id"], json=address | {"revision": 1, "lat": 1}
+                "PUT", "/addresses/" + addr["id"], json=address | {
+                    "revision": 1, "address_text": "Gate 2"
+                }
             ).status_code
             == 200
         )

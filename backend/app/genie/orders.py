@@ -250,8 +250,8 @@ async def reorder(ctx, order_id, refs, agreed=None):
             "items": {line.dish.id: line.quantity for line in lines},
         }
         return await ctx.say(
-            "Your cart has items from another restaurant. Review the cart switch to continue.",
-            "Cart mein doosre restaurant ke items hain. Switch karne se pehle review karein.",
+            "Your cart has items from another restaurant. Choose whether to switch or keep it.",
+            "Cart mein doosre restaurant ke items hain. Switch karein ya yahi rakhein?",
         )
     # What the customer agrees to. Anything different by the time they answer is asked again.
     offer = {

@@ -30,14 +30,14 @@ export function DietBadge({ vegType, jain }: { vegType: string; jain: boolean })
 function SpiceMeter({ level }: { level: number }) {
   const clamped = Math.max(0, Math.min(5, Math.round(level)))
   return (
-    <span className="spice-pill" aria-label={`Catalog spice ${clamped} of 5${clamped === 0 ? "; meaning unverified" : ""}`}>
+    <span className="spice-pill" aria-label={`Catalog spice ${clamped} of 5${clamped === 0 ? "; not rated" : ""}`}>
       <Flame aria-hidden size={12} />
       <span className="spice-dots" aria-hidden="true">
         {[1, 2, 3, 4, 5].map(dot => (
           <i key={dot} className={dot <= clamped ? 'is-lit' : ''} />
         ))}
       </span>
-      <span className="spice-text">Spice {clamped}/5{clamped === 0 ? " · unverified" : ""}</span>
+      <span className="spice-text">Spice {clamped}/5{clamped === 0 ? "" : ""}</span>
     </span>
   )
 }
@@ -109,7 +109,7 @@ export function FoodCard({
             <p className={`allergen-line ${unknownAllergens ? 'allergen-unknown' : ''}`}>
               {unknownAllergens && <AlertTriangle aria-hidden size={12} />}
               <span>
-                Allergens: {unknownAllergens ? 'incomplete (verify)' : allergens.length ? allergens.join(', ') : 'none listed'}
+                Allergens: {unknownAllergens ? 'details missing' : allergens.length ? allergens.join(', ') : 'none listed'}
               </span>
             </p>
           </div>
@@ -170,7 +170,7 @@ export function FoodCard({
         <p className={`allergen-line ${unknownAllergens ? 'allergen-unknown' : ''}`}>
           {unknownAllergens && <AlertTriangle aria-hidden size={12} />}
           <span>
-            Listed allergens — {unknownAllergens ? 'incomplete metadata (verify)' : allergens.length ? allergens.join(', ') : 'none listed'}
+            Listed allergens: {unknownAllergens ? 'details missing' : allergens.length ? allergens.join(', ') : 'none listed'}
           </span>
         </p>
 

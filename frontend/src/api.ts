@@ -131,6 +131,11 @@ function retryAfter(response: Response): number {
 
 // Allow Render and the database to wake before sending credentials. Only the
 // read-only readiness endpoint is retried. Each probe includes the response body.
+let readyAt = 0
+/** A check made while the form was being filled in does not need repeating. */
+export const recentlyReady = () => Date.now() - readyAt < 180000
+export const forgetReady = () => { readyAt = 0 }
+
 export async function waitForReady(onAttempt: (attempt: number, total: number) => void, signal: AbortSignal): Promise<void> {
   const total = 3
   for (let attempt = 1; attempt <= total; attempt++) {
@@ -143,6 +148,7 @@ export async function waitForReady(onAttempt: (attempt: number, total: number) =
       })
       if (!response.ok) throw new AccountError(response.status, undefined, retryAfter(response))
       if ((await response.json())?.status !== 'ready') throw new AccountError(503)
+      readyAt = Date.now()
       return
     } catch (error) {
       signal.throwIfAborted()
@@ -174,6 +180,8 @@ export type Address = {
   lng: number | null
   is_default: boolean
   coordinates_verified: boolean
+  /** False for an address saved before coverage was checked during setup. */
+  deliverable?: boolean
 }
 
 export type Dish = {
@@ -293,12 +301,19 @@ export type TraceEntry = {
 export const formatRupees = (paise: number) =>
   '₹' + (paise / 100).toLocaleString('en-IN')
 
+/** An amount ending in .99 is how the server keeps "under ₹150". */
+export const formatLimit = (paise: number) =>
+  paise % 100 === 99 ? `under ${formatRupees(paise + 1)}` : `up to ${formatRupees(paise)}`
+
 export const formatEta = (value?: Estimate | null) =>
   value?.total_minutes == null
     ? value?.destination_type === 'outside_catalog_coverage'
-      ? 'ETA unavailable · pin outside catalog coverage'
-      : 'ETA unavailable'
-    : `Estimated real-world delivery ${value.total_minutes} min`
+      ? 'Outside the delivery area'
+      : 'Add an address for delivery time'
+    : `About ${value.total_minutes} min (estimate)`
+
+const DIETS: Record<string, string> = { veg: 'Vegetarian', jain: 'Jain', eggetarian: 'Eggetarian', nonveg: 'Non-vegetarian' }
+export const dietName = (diet: string) => DIETS[diet] ?? diet
 
 export function account<T>(path: '/genie', method: 'GET' | 'DELETE', token: CustomerSession, body?: object): Promise<T>
 export function account<T>(path: '/genie/cart-switch', method: 'POST', token: CustomerSession, body: object): Promise<T>

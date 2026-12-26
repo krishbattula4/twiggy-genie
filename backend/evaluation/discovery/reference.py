@@ -8,7 +8,7 @@ cuisine or its restaurant.
 import math
 
 ALLERGENS = ("peanut", "tree_nut", "soy", "dairy", "egg", "gluten", "shellfish")
-SWEETS = ("jamun", "brownie", "kheer")
+SWEETS = ("jamun", "brownie")
 DIETS = ("nonveg", "eggetarian", "veg", "jain")
 
 

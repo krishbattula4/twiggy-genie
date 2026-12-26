@@ -62,7 +62,8 @@ STORIES = [
         dict(food="dosa", allergens={"dairy"}), dict(food="rice", allergens={"dairy"})]),
     (["chicken under 300", "rice", "rice under 500", "biryani 200 tak"], [
         dict(food="chicken", most=299.99), dict(food="rice", most=299.99),
-        dict(food="rice", most=299.99), dict(food="biryani", most=200)]),
+        # The newest amount the customer states is the one that counts.
+        dict(food="rice", most=499.99), dict(food="biryani", most=200)]),
     (["i am allergic to egg", "chicken", "also no soy", "something with chicken"], [
         dict(allergens={"egg"}), dict(food="chicken", allergens={"egg"}),
         dict(allergens={"egg", "soy"}), dict(food="chicken", allergens={"egg", "soy"})]),

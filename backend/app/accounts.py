@@ -11,6 +11,9 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from .allergens import label, vocabulary
+from .commerce.context import city_points
+from .commerce.contracts import Conflict
+from .commerce.policy import within_catalog_coverage
 from .inputs import (
     AddressCreate,
     AddressEdit,
@@ -18,8 +21,9 @@ from .inputs import (
     Preferences,
     ProfileEdit,
     Registration,
+    Spot,
 )
-from .models import Address, Cart, Profile, ProfileAllergen, SessionGrant, User
+from .models import CITIES, Address, Cart, Profile, ProfileAllergen, SessionGrant, User
 from .security import (
     DB,
     HASH_SLOTS,
@@ -252,7 +256,19 @@ def edit_profile(payload: ProfileEdit, owner: Member, db: DB):
     return result
 
 
-def address_info(row: Address):
+def reachable(db: Session, city: str, lat, lng):
+    """Whether the city's restaurants deliver to this point, by the same rule checkout uses."""
+    return within_catalog_coverage(city_points(db, city), (lat, lng))
+
+
+def require_reachable(db: Session, values):
+    """Say so while the address is being set up, not later at checkout."""
+    points = city_points(db, values.city)
+    if points and not within_catalog_coverage(points, (values.lat, values.lng)):
+        raise Conflict("outside_delivery_area")
+
+
+def address_info(db: Session, row: Address):
     return {
         "id": row.id,
         "revision": row.revision,
@@ -263,6 +279,8 @@ def address_info(row: Address):
         "lng": row.lng,
         "is_default": row.is_default,
         "coordinates_verified": False,
+        # False marks an address saved before coverage was checked during setup.
+        "deliverable": row.source == "simulated" or reachable(db, row.city, row.lat, row.lng),
     }
 
 
@@ -287,12 +305,22 @@ def clear_default(db: Session, owner: User):
 
 @router.get("/addresses")
 def addresses(owner: Owner, db: DB):
-    return [address_info(row) for row in db.scalars(owned(owner).order_by(Address.created_at))]
+    return [address_info(db, row) for row in db.scalars(owned(owner).order_by(Address.created_at))]
 
 
 @router.get("/addresses/{address_id}")
 def address(address_id: UUID, owner: Owner, db: DB):
-    return address_info(find(db, owner, address_id))
+    return address_info(db, find(db, owner, address_id))
+
+
+@router.post("/addresses/check")
+def check_spot(payload: Spot, owner: Member, db: DB):
+    """Answer "do you deliver here?" before anything is saved. The point itself is not kept."""
+    if reachable(db, payload.city, payload.lat, payload.lng):
+        return {"deliverable": True, "city": payload.city}
+    others = (name for name in CITIES if name != payload.city)
+    city = next((c for c in others if reachable(db, c, payload.lat, payload.lng)), None)
+    return {"deliverable": False, "city": city}
 
 
 @router.post("/addresses", status_code=201)
@@ -300,16 +328,30 @@ def create_address(payload: AddressCreate, owner: Member, db: DB):
     profile = locked_profile(db, owner)
     if payload.city != profile.city:
         raise HTTPException(422)
+    require_reachable(db, payload)
     current = db.scalar(owned(owner).where(Address.is_default))
-    if payload.make_default and current:
+    default = payload.make_default or current is None
+    # Saving "Home" again moves Home. It never leaves two addresses with one name.
+    name = payload.address_text.casefold()
+    row = next((
+        a for a in db.scalars(owned(owner).where(
+            Address.city == payload.city, Address.source == "user",
+        ).order_by(Address.created_at)) if a.address_text.casefold() == name
+    ), None)
+    if default and current and current is not row:
         clear_default(db, owner)
-    row = Address(
-        **payload.model_dump(exclude={"make_default"}), user_id=owner.id, source="user",
-        is_default=payload.make_default or current is None,
-    )
-    db.add(row)
+    if row is None:
+        row = Address(
+            **payload.model_dump(exclude={"make_default"}), user_id=owner.id, source="user",
+            is_default=default,
+        )
+        db.add(row)
+    else:
+        row.address_text, row.lat, row.lng = payload.address_text, payload.lat, payload.lng
+        row.is_default = default or row.is_default
+        row.revision += 1
     db.commit()
-    return address_info(row)
+    return address_info(db, row)
 
 
 @router.post("/addresses/simulated", status_code=201)
@@ -329,7 +371,7 @@ def simulated_address(owner: Member, db: DB):
         row.is_default = True
         row.revision += 1
     db.commit()
-    return address_info(row)
+    return address_info(db, row)
 
 
 @router.put("/addresses/{address_id}")
@@ -342,11 +384,12 @@ def edit_address(address_id: UUID, payload: AddressEdit, owner: Member, db: DB):
         raise HTTPException(422)
     if row.source != "user":
         raise HTTPException(422)
+    require_reachable(db, payload)
     row.city, row.address_text = payload.city, payload.address_text
     row.lat, row.lng = payload.lat, payload.lng
     row.revision += 1
     db.commit()
-    return address_info(row)
+    return address_info(db, row)
 
 
 @router.put("/addresses/{address_id}/default")
@@ -360,7 +403,7 @@ def choose_default(address_id: UUID, owner: Member, db: DB):
         row.is_default = True
         row.revision += 1
         db.commit()
-    return address_info(row)
+    return address_info(db, row)
 
 
 @router.delete("/addresses/{address_id}", status_code=204)

@@ -2,7 +2,7 @@ import { mkdirSync } from 'node:fs'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { toolsRan } from './journey'
+import { savePlace, toolsRan } from './journey'
 
 const shotDir = path.resolve('..', '.cache', 'p7-screenshots')
 
@@ -21,9 +21,7 @@ async function signUpAndSignIn(page: import('@playwright/test').Page, budget?: s
   await page.getByLabel('Diet').selectOption('veg')
   if (budget) await page.getByLabel('Default budget').fill(budget)
   await click('Create account')
-  await expect(page.getByRole('alert')).toContainText('Account created')
-  await credentials()
-  await click('Sign in')
+  await expect(page.getByLabel('Message Genie')).toBeEnabled()
 }
 
 test('P7 desktop: chat-first collapsed workspace, independent cart/trace panels, clean dedicated views and screenshots', async ({ page }) => {
@@ -63,7 +61,7 @@ test('P7 desktop: chat-first collapsed workspace, independent cart/trace panels,
   await expect(chat.getByRole('button', { name: 'Choose option 1', exact: true })).toBeVisible()
   await expect(chat.getByLabel('Message Genie')).toBeEnabled()
   const calls = await toolsRan(chat.locator('.chat-turn').last(), 'search_restaurants')
-  await expect(traceToggle).toContainText(new RegExp(`${calls}/${calls} ok · \\d+ ms`))
+  await expect(traceToggle).toContainText(new RegExp(`${calls} steps? · \\d+ ms`))
   await expect(traceToggle).toHaveAttribute('aria-expanded', 'false')
 
   // Capture spacious chat with collapsed side panels & real execution summary pill
@@ -74,16 +72,11 @@ test('P7 desktop: chat-first collapsed workspace, independent cart/trace panels,
   // Choosing option 1 adds to cart and auto-reveals Cart while MCP trace stays collapsed
   await page.getByRole('button', { name: 'Choose option 1', exact: true }).click()
   await expect(page.getByText('Total ₹100', { exact: true })).toBeVisible()
-  await expect(page.getByText('₹350 remaining')).toBeVisible()
+  await expect(page.getByText('₹350 left')).toBeVisible()
   await expect(cartToggle).toContainText(/Cart · 1 · ₹100/)
   await expect(traceToggle).toHaveAttribute('aria-expanded', 'false')
 
-  await page.getByLabel('Destination label').fill('P7 Demo Pin')
-  await expect(page.getByLabel('Destination label')).toBeFocused()
-  await page.getByLabel('Latitude').fill('0')
-  await page.getByLabel('Longitude').fill('0')
-  await page.getByRole('button', { name: 'Save destination', exact: true }).click()
-  await expect(page.getByLabel('Destination label')).toHaveCount(0)
+  await savePlace(page, page.locator('.cart-panel'), 'P7 Demo Pin', [0, 0])
 
   // Independently open MCP trace panel and expand a real row
   await traceToggle.click()
@@ -126,29 +119,31 @@ test('P7 desktop: chat-first collapsed workspace, independent cart/trace panels,
   // Return to Genie chat and place a simulated order
   await page.getByRole('button', { name: 'Genie chat', exact: true }).click()
   await page.getByRole('button', { name: 'Review with Genie', exact: true }).click()
-  await expect(chat.getByText(/P7 Demo Pin/)).toBeVisible()
+  await expect(chat.locator('.review-card').getByText('P7 Demo Pin')).toBeVisible()
   // A saved-destination mutation invalidates the visible approval even at the same cart version.
   await page.getByRole('button', { name: 'Account & profile', exact: true }).click()
-  await page.getByRole('button', { name: 'Remove P7 Demo Pin' }).click()
-  await expect(page.getByText('No saved destinations in Pune.')).toBeVisible()
+  const places = page.getByRole('region', { name: 'Delivery address' })
+  await places.locator('.place-pill').click()
+  const sheet = page.getByRole('dialog', { name: 'Where should we deliver?' })
+  await sheet.getByRole('button', { name: 'Remove P7 Demo Pin' }).click()
+  await expect(sheet.getByText('P7 Demo Pin')).toHaveCount(0)
+  await sheet.getByRole('button', { name: 'Close delivery address' }).click()
+  // There is always somewhere to deliver to.
+  await expect(places.locator('.place-pill')).toHaveText('Pune centre (sample)')
   await page.getByRole('button', { name: 'Genie chat', exact: true }).click()
-  await expect(page.getByRole('button', { name: 'Confirm simulation · ₹100', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Place simulated order · ₹100', exact: true })).toHaveCount(0)
   await cartToggle.click()
-  await page.getByLabel('Destination label').fill('P7 Replacement Pin')
-  await page.getByLabel('Latitude').fill('0')
-  await page.getByLabel('Longitude').fill('0')
-  await page.getByRole('button', { name: 'Save destination', exact: true }).click()
-  await expect(page.getByLabel('Destination label')).toHaveCount(0)
+  await savePlace(page, page.locator('.cart-panel'), 'P7 Replacement Pin', [0, 0])
   await page.getByRole('button', { name: 'Review with Genie', exact: true }).click()
-  await expect(chat.getByText(/P7 Replacement Pin/)).toBeVisible()
-  await page.getByRole('button', { name: 'Confirm simulation · ₹100', exact: true }).click()
-  await expect(chat.getByText('Simulation · PLACED')).toBeVisible()
+  await expect(chat.locator('.review-card').getByText('P7 Replacement Pin')).toBeVisible()
+  await page.getByRole('button', { name: 'Place simulated order · ₹100', exact: true }).click()
+  await expect(chat.getByText('Placed (simulated)')).toBeVisible()
 
   // Dedicated Orders view: NO side panels
   await page.getByRole('button', { name: /Orders/ }).click()
   const tracker = page.getByRole('region', { name: 'Orders and live tracking' })
   await expect(tracker).toBeVisible()
-  await expect(tracker.getByText(/SSE live|Complete/)).toBeVisible()
+  await expect(tracker.getByText(/^(Live|Complete)$/)).toBeVisible()
   await expect(page.getByRole('complementary')).toHaveCount(0)
   await page.waitForTimeout(180)
   await page.screenshot({ path: path.join(shotDir, 'desktop-orders-light.png'), fullPage: false })
@@ -163,11 +158,11 @@ test('P7 desktop: chat-first collapsed workspace, independent cart/trace panels,
   await expect(page.getByRole('complementary')).toHaveCount(0)
   await memory.getByRole('button', { name: 'Enable suggestions' }).click()
   expect(await page.evaluate(() => Object.keys(localStorage).sort())).toEqual(['theme'])
-  await expect(memory.getByText(/No eligible past-order records yet/)).toBeVisible()
+  await expect(memory.getByText(/No past orders yet/)).toBeVisible()
   await page.waitForTimeout(150)
   await page.screenshot({ path: path.join(shotDir, 'desktop-memory-light.png'), fullPage: false })
   await memory.getByRole('button', { name: 'Clear' }).click()
-  await expect(memory.getByText(/No eligible past-order records yet/)).toBeVisible()
+  await expect(memory.getByText(/No past orders yet/)).toBeVisible()
   await memory.getByRole('button', { name: 'Disable' }).click()
   await expect(memory.getByText(/Memory suggestions are off/)).toBeVisible()
 
@@ -246,8 +241,13 @@ test('P7 mobile: single bottom nav, pinned composer, independent drawers and no 
   await expect(cartDialog.getByRole('button', { name: 'Clear cart', exact: true })).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(closeCart).toBeFocused()
-  await cartDialog.getByLabel('Destination label').fill('Mobile editable draft')
-  await expect(cartDialog.getByLabel('Destination label')).toBeFocused()
+  // The address sheet opens over the cart and hands focus back to it.
+  const pill = cartDialog.locator('.place-pill')
+  await pill.click()
+  await expect(page.getByRole('heading', { name: 'Where should we deliver?' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(pill).toBeFocused()
+  await expect(cartDialog).toBeVisible()
   await page.waitForTimeout(240)
   await page.screenshot({ path: path.join(shotDir, 'mobile-cart-drawer.png'), fullPage: false })
   await page.keyboard.press('Escape')

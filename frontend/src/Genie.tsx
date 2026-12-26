@@ -13,11 +13,13 @@ import {
   Square,
   Trash2,
   Truck,
+  Workflow,
 } from 'lucide-react'
 import {
   account,
   type CustomerSession,
   formatEta,
+  formatLimit,
   serverNow,
   formatRupees,
   type Cart,
@@ -26,15 +28,16 @@ import {
   type Preview,
   type TraceEntry,
 } from './api'
-import { AI_LABEL, AiAssist, aiStatus, NOTICE, type AiState } from './components/AiAssist'
+import { AiAssist, aiStatus, NOTICE, type AiState } from './components/AiAssist'
 import { ChoiceStrip } from './components/ChoiceStrip'
 import { FoodCard } from './components/FoodCard'
 import { GenieMascot } from './components/GenieMascot'
 import { VoiceControls } from './components/VoiceControls'
 import { ConfirmDialog } from './components/ConfirmDialog'
+import { placeName } from './components/DeliveryPlace'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
 import { OrderProgress } from './components/OrderProgress'
-import type { TrackingStatus } from './components/OrderTracker'
+import { STEP_LABELS, type TrackingStatus } from './components/OrderTracker'
 import type { PastOrderMemory } from './components/PreferenceMemory'
 
 export type HistoryRecord = {
@@ -137,6 +140,7 @@ export function Genie({
   tracking,
   memory,
   onEnableMemory,
+  onChoosePlace,
   contextVersion,
   hidden = false,
   headerControls,
@@ -156,6 +160,7 @@ export function Genie({
   tracking?: TrackingStatus
   memory?: PastOrderMemory
   onEnableMemory?: () => void
+  onChoosePlace?: () => void
   hidden?: boolean
   headerControls?: ReactNode
   notice?: ReactNode
@@ -231,7 +236,7 @@ export function Genie({
   }, [until])
 
   async function changeConsent() {
-    if (!data || busy) return
+    if (!data || busy) return false
     setBusy(true)
     setError('')
     try {
@@ -246,8 +251,10 @@ export function Genie({
         })
       }
       setData(await load())
+      return true
     } catch {
-      setError('Could not verify your AI preference. Refresh to check its status.')
+      setError('We couldn’t confirm that change. Refresh the chat to check whether AI is on.')
+      return false
     } finally {
       setBusy(false)
     }
@@ -258,7 +265,7 @@ export function Genie({
     account<State>('/genie', 'GET', token).then(value => {
       if (active) setData(value)
     }).catch(() => {
-      if (active) setError('Conversation unavailable.')
+      if (active) setError('Your chat didn’t load. Choose Refresh at the top to try again.')
     })
     return () => {
       active = false
@@ -386,7 +393,7 @@ export function Genie({
       setPending(undefined)
       if (clear) traceCallbackRef.current?.([], false)
     } catch {
-      setError('Unable to sync. Refresh or sign in again.')
+      setError('We couldn’t refresh your chat. Try again, or sign in again.')
     } finally {
       setBusy(false)
     }
@@ -426,11 +433,11 @@ export function Genie({
           setPending(current => current && !fresh.history.some(item => item.request_id === current.id) ? { ...current, unrecorded: true } : undefined)
           setEvents([])
           onCart(current)
-          setError('Conversation and cart synced. Check orders before resubmitting an interrupted request.')
+          setError('You’re up to date. If you were placing an order, check Orders before trying again.')
         }
         setData(fresh)
       } catch {
-        if (active) setError('Unable to refresh the turn. Use Refresh conversation.')
+        if (active) setError('We couldn’t check that reply. Choose Refresh at the top.')
       }
     }, 2000)
     return () => { active = false; window.clearTimeout(timer) }
@@ -508,7 +515,7 @@ export function Genie({
             setEvents(old => [...old, e.text])
           }
           if (e.type === 'tool_started') {
-            const label = e.label || e.name || 'Running tool'
+            const label = e.label || 'Working on it'
             setEvents(old => [...old, label + '…'])
             if (e.name && e.elapsed_ms != null) {
               startMap.set(e.name, e.elapsed_ms)
@@ -526,7 +533,6 @@ export function Genie({
             traceCallbackRef.current?.([...liveTraces], true)
           }
           if (e.type === 'tool_finished' || e.type === 'tool_failed') {
-            setEvents(old => [...old, `${e.name} · ${e.outcome} · ${e.ms} ms`])
             const runningIdx = liveTraces.findIndex(item => item.running && item.name === e.name)
             const startedMs = startMap.get(e.name) ?? (e.elapsed_ms != null ? Math.max(0, e.elapsed_ms - e.ms) : undefined)
             const finished: TraceEntry = {
@@ -570,7 +576,7 @@ export function Genie({
       // Keep existing history and the submitted text visible until recovery.
       setData(current => current ? { ...current, busy: true } : current)
       setEvents([])
-      setError(controller.signal.aborted ? 'Stopped waiting for this turn. Checking conversation, cart and orders before retrying.' : 'Stream interrupted. Checking conversation, cart and orders before retrying.')
+      setError(controller.signal.aborted ? 'Stopped. Checking your cart and orders so nothing is repeated…' : 'The connection dropped. Checking your cart and orders so nothing is repeated…')
       traceCallbackRef.current?.(liveTraces, false)
     } finally {
       stop.current = null
@@ -644,10 +650,7 @@ export function Genie({
             <GenieMascot size={30} active={busy} mood={busy ? 'thinking' : receipt?.status === 'PLACED' ? 'happy' : 'idle'} />
             <div className="genie-title-line">
               <h1 className="genie-heading">Genie</h1>
-              <span className={`mode-dot-label ${aiStatus(data) === 'ready' ? 'is-ai' : ''}`}>
-                <i aria-hidden="true" />
-                <span>{AI_LABEL[aiStatus(data)]}</span>
-              </span>
+              <AiAssist data={data} busy={busy} lapsed={lapsed} hidden={hidden} onChange={changeConsent} />
             </div>
           </div>
           <div className="genie-icon-actions">
@@ -682,7 +685,6 @@ export function Genie({
         )}
       </div>
       {notice}
-      <AiAssist data={data} busy={busy} lapsed={lapsed} onChange={() => void changeConsent()} />
       {deleteOpen && !hidden && <ConfirmDialog title="Delete chat" message="Delete this chat and its pending review? Your cart stays." confirmLabel="Delete chat" onCancel={() => setDeleteOpen(false)} onConfirm={() => { setDeleteOpen(false); void recover(true) }} />}
       {switchOpen && proposal && !hidden && <CartSwitchDialog
         from={proposal.from_restaurant} count={proposal.item_count}
@@ -748,29 +750,15 @@ export function Genie({
                   <GenieMascot size={22} />
                 </span>
                 <div className="bubble-content">
-                  <p className="bubble-text">{item.replies.slice(1).join(' ') || item.error || (item.pending ? data?.busy && data.history.at(-1)?.request_id === item.request_id ? 'Awaiting reply…' : 'Reply was not recorded.' : 'Completed.')}</p>
-                  {!item.pending && !item.error && item.attempts && <p className="bubble-mode">{turnMode(item)}</p>}
-                  {item.tools.length > 0 && (
-                    <div className="bubble-tools">
-                      {item.tools.map((call, i) => (
-                        onInspectTrace ? (
-                          <button
-                            key={i}
-                            type="button"
-                            className={`tool-chip ${call.outcome === 'ok' ? 'is-ok' : 'is-error'}`}
-                            onClick={onInspectTrace}
-                            title="Inspect real MCP execution trace"
-                          >
-                            {call.name} · {call.outcome} · {call.ms} ms
-                          </button>
-                        ) : (
-                          <span key={i} className={`tool-chip ${call.outcome === 'ok' ? 'is-ok' : 'is-error'}`}>
-                            {call.name} · {call.outcome} · {call.ms} ms
-                          </span>
-                        )
-                      ))}
-                    </div>
-                  )}
+                  <p className="bubble-text">{item.replies.slice(1).join(' ') || item.error || (item.pending ? data?.busy && data.history.at(-1)?.request_id === item.request_id ? 'Working on it…' : 'This reply was interrupted.' : 'Done.')}</p>
+                  {(item.tools.length > 0 || !item.pending && !item.error && item.attempts) && <p className="bubble-mode">
+                    {!item.pending && !item.error && item.attempts && <span>{turnMode(item)}</span>}
+                    {item.tools.length > 0 && <button type="button" className="tool-chip" onClick={onInspectTrace}
+                      title={item.tools.map(call => `${call.name} · ${call.outcome} · ${call.ms} ms`).join('\n')}>
+                      <Workflow aria-hidden size={12} />
+                      <span>{item.tools.length} step{item.tools.length === 1 ? '' : 's'} · {item.tools.reduce((sum, call) => sum + call.ms, 0)} ms</span>
+                    </button>}
+                  </p>}
                 </div>
               </div>
               {item.request_id === cardsTurn ? recommendations : !!item.cards?.length && (
@@ -782,6 +770,12 @@ export function Genie({
               )}
             </article>
           ))}
+
+          {onChoosePlace && !pending && data?.history.at(-1)?.clarification === 'destination' && (
+            <button type="button" className="btn-soft chat-place" disabled={busy || data.busy} onClick={onChoosePlace}>
+              <MapPin aria-hidden size={15} /><span>Choose delivery address</span>
+            </button>
+          )}
 
           {!memory && onEnableMemory && !pending && data?.history.at(-1)?.clarification === 'memory' && (
             <div className="consent-card">
@@ -796,7 +790,7 @@ export function Genie({
           )}
 
           {pending && !data?.history.some(item => item.request_id === pending.id) && (
-            <div className="bubble-user-row" data-turn={pending.id}><span className="bubble bubble-user">{pending.text}{pending.unrecorded && <small className="muted-copy"> · Submission was not recorded</small>}</span></div>
+            <div className="bubble-user-row" data-turn={pending.id}><span className="bubble bubble-user">{pending.text}{pending.unrecorded && <small className="muted-copy"> · This message wasn’t received</small>}</span></div>
           )}
 
           {events.length > 0 && (
@@ -820,7 +814,7 @@ export function Genie({
               <div className="section-head">
                 <h2 className="panel-heading">
                   {liveReceipt.status === 'CANCELLED' ? <Ban aria-hidden size={18} /> : <CheckCircle2 aria-hidden size={18} />}
-                  <span>Simulation · {liveReceipt.status.replaceAll('_', ' ')}</span>
+                  <span>{STEP_LABELS[liveReceipt.status] ?? 'Your order'} (simulated)</span>
                 </h2>
                 <span className="muted-code" title={liveReceipt.order_id}>
                   Order ref. {liveReceipt.order_id.slice(0, 8)}&hellip;
@@ -851,7 +845,7 @@ export function Genie({
               <button type="button" className="btn-danger-outline btn-compact" disabled={busy || data?.busy || liveReceipt?.status !== 'PLACED'} onClick={() => send('cancel ' + chatOrderId)}>
                 Cancel order
               </button>
-              {placed && <span className="muted-copy">{Math.max(0, Math.ceil((Date.parse(liveReceipt.placed_at) + 15000 - serverNow()) / 1000))}s estimated cancel window</span>}
+              {placed && <span className="muted-copy">{Math.max(0, Math.ceil((Date.parse(liveReceipt.placed_at) + 15000 - serverNow()) / 1000))}s left to cancel</span>}
             </div>
           )}
 
@@ -862,7 +856,7 @@ export function Genie({
                   <ShieldCheck aria-hidden size={18} />
                   <span>Review · approval {review.stage} of {review.quote.approvals_required}</span>
                 </h2>
-                <span className="badge badge-warn">Consent required</span>
+                <span className="badge badge-warn">Needs your OK</span>
               </div>
               <div className="approval-meter" aria-hidden="true">
                 {Array.from({ length: review.quote.approvals_required }).map((_, idx) => (
@@ -872,12 +866,12 @@ export function Genie({
               <Summary cart={review.quote.cart} />
               <p className="review-dest">
                 <MapPin aria-hidden size={14} />
-                <span>{review.quote.destination.address_text ?? 'Simulated destination'} · {review.quote.destination.city}</span>
+                <span>{placeName(review.quote.destination)}</span>
               </p>
-              <p className="muted-copy tabular">Expires {new Date(review.quote.expires_at).toLocaleTimeString()}</p>
+              <p className="muted-copy tabular">Prices held until {new Date(review.quote.expires_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</p>
               <div className="review-actions">
                 <button type="button" className="btn-primary" disabled={busy} onClick={() => send('yes')}>
-                  {review.stage === 2 ? 'Confirm again' : 'Confirm simulation'} · {formatRupees(review.quote.cart.total_paise)}
+                  {review.stage === 2 ? 'Confirm again' : 'Place simulated order'} · {formatRupees(review.quote.cart.total_paise)}
                 </button>
                 <button type="button" className="btn-soft" disabled={busy} onClick={() => send('no')}>Dismiss</button>
               </div>
@@ -885,7 +879,7 @@ export function Genie({
           )}
 
           {review && cart && !valid && (
-            <p className="inline-warn">Request a fresh review before confirming.</p>
+            <p className="inline-warn">This review has ended because something changed. Ask Genie to review the order again.</p>
           )}
         </div>
       </div>
@@ -895,7 +889,7 @@ export function Genie({
           <ArrowDown aria-hidden size={14} /><span>Jump to latest</span>{unseen && <span className="jump-new">New</span>}
         </button>}
         <div className="composer-inner">
-          {data?.active_budget_paise != null && <p className="muted-copy tabular">Genie request limit {formatRupees(data.active_budget_paise)} · saved profile and cart limits also apply.</p>}
+          {data?.active_budget_paise != null && <p className="muted-copy tabular budget-line">Looking {formatLimit(data.active_budget_paise)}. Say “no limit” to lift it.</p>}
           {switchNotice && <p className="muted-copy" role="status">{switchNotice}</p>}
           {error && (
             <p className="inline-alert" role="alert">
@@ -903,7 +897,7 @@ export function Genie({
               <span>{error}</span>
             </p>
           )}
-          {data?.busy && <p className="muted-copy">Turn in progress. Refresh shortly.</p>}
+          {data?.busy && <p className="muted-copy">Still working on your last message…</p>}
 
           <fieldset disabled={data?.busy || !data} className="genie-fieldset">
             <form className="composer" onSubmit={e => { e.preventDefault(); void send(input) }}>
@@ -948,8 +942,7 @@ export function Genie({
                 <span>{voiceStatus}</span>
               ) : (
                 <>
-                  <span className="hide-xs">Keep personal details &amp; secrets out of chat. Voice fills draft only.</span>
-                  <span className="show-xs">Draft voice · No secrets</span>
+                  <span>Keep personal details out of chat.</span>
                 </>
               )}
             </p>

@@ -32,6 +32,7 @@ MESSAGES = {
     "eta_unknown": "Select an owned destination within the city's catalog coverage.",
     "too_late": "The simulated estimate exceeds the time limit.",
     "destination_missing": "Select an active delivery destination.",
+    "outside_delivery_area": "This spot is outside the area this city's restaurants deliver to.",
     "empty_cart": "Add an item before requesting a preview.",
     "different_restaurant": "Clear the existing cart first or keep its restaurant.",
     "invalid_quantity": "Use a whole number from 1 through 99.",

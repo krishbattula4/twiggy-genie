@@ -52,10 +52,11 @@ async def show(ctx, review):
         raise Rejected("confirmation_expired")
     await ctx.emit("second_approval_required" if second else "review_required", **data)
     await ctx.say(
-        "Please confirm this amount again."
+        "This order is above ₹2,000, so please confirm the amount once more."
         if second
-        else "Review the simulated order. Confirm to continue.",
-        "Rakam dobara confirm karein." if second else "Order dekh kar haan boliye.",
+        else "Here is your order. Check it, then confirm to place it.",
+        "Order ₹2,000 se upar hai, isliye rakam dobara confirm karein."
+        if second else "Yeh aapka order hai. Dekh kar “haan” boliye.",
     )
 
 
@@ -64,7 +65,10 @@ async def approve(ctx, previous):
         raise Ask("review")
     if not public(previous):
         ctx.state("EXPIRED")
-        await ctx.say("Preview expired. Review the new quote.")
+        await ctx.say(
+            "That review ran out of time. Here is a fresh one.",
+            "Us review ka time khatam ho gaya. Yeh naya review hai.",
+        )
         return await preview(ctx)
     ctx.state("PLACING")
     quote = previous["quote"]
@@ -77,7 +81,10 @@ async def approve(ctx, previous):
     except Rejected as error:
         if error.code in {"confirmation_expired", "quote_changed", "cart_changed"}:
             ctx.state("EXPIRED")
-            await ctx.say("The order details changed. A new review is required.")
+            await ctx.say(
+                "Something in the order changed, so please check it again.",
+                "Order mein kuch badla hai, isliye phir se dekhein.",
+            )
             return await preview(ctx)
         if (
             error.code == "second_approval_required"
@@ -98,5 +105,8 @@ async def approve(ctx, previous):
     ctx.state("PLACED")
     ctx.memory["order"] = str(receipt.order_id)
     await ctx.emit("order_placed", receipt=receipt.model_dump(mode="json"))
-    await ctx.say("Simulated order placed. Cancellation closes after 15 seconds.")
+    await ctx.say(
+        "Simulated order placed. You can cancel it for the next 15 seconds.",
+        "Simulated order ho gaya. Agle 15 second tak cancel kar sakte hain.",
+    )
     await ctx.cart()

@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 test('Vite proxies the browser health request to FastAPI', async ({ page }) => {
   await page.goto('/')
-  await expect(page.getByRole('status')).toHaveText('API process online')
+  await expect(page.getByRole('status')).toHaveText('Service online')
   const health = await page.request.get('/api/health')
   expect(health.status()).toBe(200)
   expect(await health.json()).toEqual({ status: 'ok' })
@@ -13,7 +13,7 @@ test('system theme, keyboard access and saved choice', async ({ page }) => {
   await page.route('**/api/health', r => r.fulfill({ json: { status: 'ok' } }))
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Meet Genie' })).toBeVisible()
-  await expect(page.getByRole('status')).toHaveText('API process online')
+  await expect(page.getByRole('status')).toHaveText('Service online')
   await expect(page.locator('html')).toHaveCSS('color-scheme', 'dark')
   await page.keyboard.press('Tab')
   await expect(page.getByText('Skip to content')).toBeFocused()
@@ -31,10 +31,10 @@ test('mobile recovery from API failure', async ({ page }) => {
   await page.goto('/')
   await expect(page.locator('.health-dot')).toHaveClass(/is-checking/)
   release()
-  await expect(page.getByRole('status')).toHaveText('API process unavailable')
+  await expect(page.getByRole('status')).toHaveText('Service unavailable')
   await page.route('**/api/health', r => r.fulfill({ json: { status: 'ok' } }))
   await page.getByRole('button', { name: 'Retry' }).click()
-  await expect(page.getByRole('status')).toHaveText('API process online')
+  await expect(page.getByRole('status')).toHaveText('Service online')
   expect(await page.evaluate(() => document.body.scrollWidth)).toBeLessThanOrEqual(360)
 })
 
@@ -75,6 +75,6 @@ test('signed-out registration scrolls above the footer at the CI viewport', asyn
       return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
     })).toBe(true)
     await submit.click()
-    await expect(page.getByRole('alert')).toContainText('Account created')
+    await expect(page.getByLabel('Message Genie')).toBeEnabled()
   }
 })

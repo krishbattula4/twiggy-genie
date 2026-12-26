@@ -61,7 +61,7 @@ export function TracePanel({
     <div className={`trace-panel ${compact ? 'trace-compact' : ''}`}>
       <div className="section-head">
         {hideTitle ? (
-          <span className="muted-copy">Execution timeline</span>
+          <span className="muted-copy">What Genie did, step by step</span>
         ) : (
           <h2 className="panel-heading">
             <Workflow aria-hidden size={16} />
@@ -243,7 +243,7 @@ export function TracePanel({
 
       <p className="privacy-footnote">
         <ShieldCheck aria-hidden size={13} />
-        <span>Redacted trace: raw arguments, thoughts and approval handles stay server-side.</span>
+        <span>Every tool call Genie made, with its real timing. Private details are left out.</span>
       </p>
     </div>
   )

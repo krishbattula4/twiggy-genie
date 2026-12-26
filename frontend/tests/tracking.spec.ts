@@ -51,11 +51,10 @@ function watchStreams(page: Page) {
 
 async function placeFromCart(page: Page) {
   await addFromCatalog(page, 'Garden')
-  await button(page, 'Use simulated Pune destination').click()
-  await button(page, 'Preview order').click()
+  await button(page, 'Review order').click()
   await button(page, 'Place simulated order · ₹100').click()
   const tracker = page.getByRole('region', { name: 'Orders and live tracking' })
-  await expect(tracker.getByText('SSE live')).toBeVisible()
+  await expect(tracker.getByText('Live', { exact: true })).toBeVisible()
   return tracker
 }
 
@@ -72,16 +71,12 @@ test('hidden connection drops and a session renewal still end in a delivery cele
     page.on('response', r => { if (r.url().endsWith('/api/auth/renew') && r.ok()) renewals++ })
     await page.setViewportSize(DESKTOP)
     await register(page, '500')
-    await button(page, 'Account & profile').click()
-    await button(page, 'Use simulated Pune destination').click()
-    await expect(page.getByText('Simulated destination', { exact: true })).toBeVisible()
-    await button(page, 'Genie chat').click()
     await page.getByLabel('Message Genie').fill('show veg food')
     await button(page, 'Send').click()
     await button(page, 'Choose option 1').click()
     await expect(page.getByText('Total ₹100', { exact: true })).toBeVisible()
     await button(page, 'Review with Genie').click()
-    await button(page, 'Confirm simulation · ₹100').click()
+    await button(page, 'Place simulated order · ₹100').click()
     await page.setViewportSize(MOBILE)
     const receipt = page.getByRole('region', { name: 'Genie chat' }).getByRole('article', { name: 'Live simulated order' })
     await expect(receipt.getByText('Live tracking connected')).toBeVisible()
@@ -138,7 +133,7 @@ test('a refused stream waits for Retry-After, reconnects by itself and still sho
     // A customer pressing Refresh cannot jump the server's wait either.
     const asked = streams.requests.length
     await button(tracker, 'Refresh').click()
-    await expect(tracker.getByText('SSE live')).toBeVisible({ timeout: 40000 })
+    await expect(tracker.getByText('Live', { exact: true })).toBeVisible({ timeout: 40000 })
     expect(streams.requests[asked] - refused.at).toBeGreaterThanOrEqual(refused.retryAfter * 1000 - 50)
     // Reduced motion keeps the pictures, the message and the live update, without movement.
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -170,7 +165,7 @@ test('a third tab waits without closing the other two and every tab reaches deli
     if (i === 1) await expect.poll(() => Date.now() - tabs[0].streams.requests.at(-1)!, { timeout: 15000, intervals: [50] }).toBeLessThan(500)
     await tab.getByRole('button', { name: /^Orders/ }).click()
     tabs.push({ page: tab, streams, tracker: tab.getByRole('region', { name: 'Orders and live tracking' }) })
-    if (i === 0) await expect(tabs[1].tracker.getByText('SSE live')).toBeVisible()
+    if (i === 0) await expect(tabs[1].tracker.getByText('Live', { exact: true })).toBeVisible()
   }
   const [first, second, third] = tabs
   await expect.poll(() => third.streams.attempts.length).toBeGreaterThan(0)
@@ -180,7 +175,7 @@ test('a third tab waits without closing the other two and every tab reaches deli
   const opened = first.streams.requests.length
   await page.waitForTimeout(2500)
   expect(first.streams.requests.length).toBe(opened)
-  await expect(first.tracker.getByText('SSE live')).toBeVisible()
+  await expect(first.tracker.getByText('Live', { exact: true })).toBeVisible()
   expect(second.streams.attempts.every(a => a.status === 200)).toBe(true)
 
   setSimulator(121)

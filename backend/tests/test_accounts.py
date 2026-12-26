@@ -363,7 +363,17 @@ def test_regular_simulated_city_destination_and_atomic_default_selection(client)
     assert client.get(path + "/" + simulated["id"], headers=other).status_code == 404
     new = client.post(path, headers=owner, json=PIN | {"make_default": True}).json()
     assert new["is_default"] and new["source"] == "user"
-    assert sum(row["is_default"] for row in client.get(path, headers=owner).json()) == 1
+    # Saving a name again moves that address. It never adds a second one.
+    assert new["id"] == manual["id"]
+    rows = client.get(path, headers=owner).json()
+    assert len(rows) == 2 and sum(row["is_default"] for row in rows) == 1
+    moved = client.post(path, headers=owner, json=PIN | {
+        "address_text": PIN["address_text"].upper(), "lat": 1.5
+    }).json()
+    assert moved["id"] == manual["id"] and moved["is_default"] and float(moved["lat"]) == 1.5
+    other_name = client.post(path, headers=owner, json=PIN | {"address_text": "Office"}).json()
+    assert other_name["id"] != manual["id"] and not other_name["is_default"]
+    assert client.post(path + "/check", headers=other, json=PIN).status_code == 422
 
 
 @pytest.mark.parametrize(

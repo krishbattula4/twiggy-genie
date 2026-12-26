@@ -24,7 +24,8 @@ Send JSON to the same origin. Protected requests use `Authorization: Bearer <tok
 | PUT /api/profile | Regular bearer, full preferences and current version | 200 with updated profile. A city change clears the default address |
 | GET /api/addresses | Either bearer | 200 with active owned addresses |
 | GET /api/addresses/{id} | Either bearer | 200 with one active owned address |
-| POST /api/addresses | Regular bearer, city, address_text, lat and lng, optional make_default | 201 with address. Becomes default if none exists or explicitly requested |
+| POST /api/addresses | Regular bearer, city, address_text, lat and lng, optional make_default | 201 with address. Becomes default if none exists or explicitly requested. The same address text in the same city updates the saved address. 409 with `outside_delivery_area` when the spot is outside the delivery area |
+| POST /api/addresses/check | Regular bearer, city, lat and lng | Says whether the spot can be served. Saves nothing |
 | POST /api/addresses/simulated | Regular bearer, no body | 201 with existing or new owned simulated city destination, selected as default |
 | PUT /api/addresses/{id} | Regular bearer, same fields and current revision | 200 with updated address |
 | PUT /api/addresses/{id}/default | Regular bearer, no body | 200 with selected address. Revises both affected defaults |
@@ -33,7 +34,7 @@ Send JSON to the same origin. Protected requests use `Authorization: Bearer <tok
 
 Preferences require city, diet and allergens. Cities are Bengaluru, Mumbai, Delhi, Hyderabad, Chennai and Pune. Diet is veg, jain, eggetarian or nonveg. Supply up to 32 nonblank allergen terms of up to 64 characters each. Exact duplicates after trimming collapse. Original terms remain available alongside the canonical and unresolved lists. Budget is an optional whole number of rupees from 1 through 100,000. Omitted or null clears the default cap. Clarify spending before future purchases. Never infer permission from a missing cap.
 
-User addresses require nonblank text up to 300 characters, profile city, and numeric latitude and longitude in ±90 and ±180 degrees respectively. Address results include id, revision, city, address_text, lat, lng, is_default, source and coordinates_verified. Coordinates are user-supplied and unverified. The simulated record contains null text and coordinates and uses the catalog medoid. An evaluation token provisions its simulated destination automatically. Regular users can explicitly select a city simulation or save their own pin after granting browser location permission or entering coordinates manually. Coverage is checked by shared commerce services.
+User addresses require nonblank text up to 300 characters, profile city, and numeric latitude and longitude in ±90 and ±180 degrees respectively. Address results include id, revision, city, address_text, lat, lng, is_default, source, coordinates_verified and deliverable. `deliverable` is false for an address saved earlier that is outside the delivery area. Coordinates are user-supplied and unverified. The simulated record contains null text and coordinates and uses the catalog medoid. An evaluation token provisions its simulated destination automatically. Regular users can explicitly select a city simulation or save their own pin after granting browser location permission or entering coordinates manually. Coverage is checked by shared commerce services.
 
 Errors return a short code such as `{"error":"unauthorized"}`. Expect 401 for a failed login or invalid token, 403 for insufficient scope, 404 for an unknown or foreign resource, 409 for duplicate registration or a revision conflict, 413 for oversized bodies, 422 for validation, 429 for rate limits and 503 for database failures.
 

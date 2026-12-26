@@ -1,7 +1,7 @@
 import { mkdirSync } from 'node:fs'
 import path from 'node:path'
 import { expect, test } from '@playwright/test'
-import { addFromCatalog, advance, button, capture, DESKTOP, left, MOBILE, moves, register, setSimulator, reach, settle, shots, WIDE } from './journey'
+import { addFromCatalog, advance, button, capture, DESKTOP, left, MOBILE, moves, register, setSimulator, reach, settle, shots, toolCalls, toolsRan, WIDE } from './journey'
 
 test.beforeAll(() => { mkdirSync(shots, { recursive: true }) })
 test.beforeEach(() => setSimulator(0))
@@ -17,7 +17,7 @@ test('customer checks out from the cart and follows a real order to delivery wit
 
   await button(page, 'Orders').click()
   const tracker = page.getByRole('region', { name: 'Orders and live tracking' })
-  await button(tracker, 'Browse catalog').click()
+  await button(tracker, 'Browse menus').click()
   await addFromCatalog(page, 'Garden')
   await capture(page, '01-food-cards', page.locator('.food-card').first(), [DESKTOP])
   // Labels stay readable whatever the photograph behind them.
@@ -51,8 +51,7 @@ test('customer checks out from the cart and follows a real order to delivery wit
   await expect.poll(() => card.evaluate(n => getComputedStyle(n).transform)).toBe('matrix(1, 0, 0, 1, 0, -3)')
   expect(await card.evaluate(n => getComputedStyle(n).boxShadow)).not.toBe(flat)
 
-  await button(page, 'Use simulated Pune destination').click()
-  await button(page, 'Preview order').click()
+  await button(page, 'Review order').click()
   const review = page.getByRole('article', { name: 'Checkout review' })
   const place = button(review, 'Place simulated order · ₹100')
   await expect(place).toBeInViewport()
@@ -68,7 +67,7 @@ test('customer checks out from the cart and follows a real order to delivery wit
   await expect(page.getByText('Total ₹100', { exact: true })).toBeVisible()
 
   // An expired review cannot be approved and is replaced in place.
-  await button(page, 'Preview order').click()
+  await button(page, 'Review order').click()
   await expect(place).toBeEnabled()
   await advance(page, 301)
   await expect(review.getByText('This review has expired.', { exact: false })).toBeVisible()
@@ -152,7 +151,7 @@ test('customer checks out from the cart and follows a real order to delivery wit
   await button(tracker, 'View cart').click()
   const drawer = page.getByRole('dialog', { name: 'Cart', exact: true })
   await expect(drawer.getByText('Total ₹100', { exact: true })).toBeVisible()
-  await button(drawer, 'Preview order').click()
+  await button(drawer, 'Review order').click()
   await expect(button(drawer, 'Place simulated order · ₹100')).toBeEnabled()
   await page.keyboard.press('Escape')
   await button(page, 'Memory').click()
@@ -174,10 +173,9 @@ test('orders above ₹2,000 need a second approval and a lost reply never orders
     await button(drawer, 'Increase Spiced').click()
     await expect(drawer.locator('.qty-value')).toHaveText(String(quantity))
   }
-  await button(drawer, 'Use simulated Pune destination').click()
-  await button(drawer, 'Preview order').click()
+  await button(drawer, 'Review order').click()
   const review = drawer.getByRole('article', { name: 'Checkout review' })
-  await expect(review).toContainText('2 approval(s) required')
+  await expect(review).toContainText('need your approval twice')
   await button(review, 'Approve ₹2,100 · step 1 of 2').click()
   const second = page.getByRole('dialog', { name: 'Confirm this amount again' })
   await expect(second).toContainText('above ₹2,000')
@@ -211,16 +209,12 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   test.setTimeout(120000)
   await page.setViewportSize(DESKTOP)
   await register(page, '500')
-  await button(page, 'Account & profile').click()
-  await button(page, 'Use simulated Pune destination').click()
-  await expect(page.getByText('Simulated destination', { exact: true })).toBeVisible()
-  await button(page, 'Genie chat').click()
   await page.getByLabel('Message Genie').fill('show veg food')
   await button(page, 'Send').click()
   await button(page, 'Choose option 1').click()
   await expect(page.getByText('Total ₹100', { exact: true })).toBeVisible()
   await button(page, 'Review with Genie').click()
-  await button(page, 'Confirm simulation · ₹100').click()
+  await button(page, 'Place simulated order · ₹100').click()
   const placed = Date.now()
   const chat = page.getByRole('region', { name: 'Genie chat' })
   const receipt = chat.getByRole('article', { name: 'Live simulated order' })
@@ -262,7 +256,7 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   await button(page, 'Genie chat').click()
   await ask('mera order kahan hai')
   await expect(reply).toContainText('Demo % Kitchen ka order deliver ho chuka hai')
-  await expect(chat.locator('.chat-turn').last().locator('.tool-chip')).toHaveText(/^track_order · ok/)
+  await toolsRan(chat.locator('.chat-turn').last(), 'track_order', 1)
   await ask('reorder my last order')
   await expect(reply).toContainText('Past-order memory is off')
   await expect(chat.locator('.chat-turn').last().locator('.tool-chip')).toHaveCount(0)
@@ -279,13 +273,13 @@ test('Genie orders show the same progress in chat and announce delivery there', 
   await expect(reply).toContainText('Added 1 × Garden from Demo % Kitchen')
   await expect.poll(() => chat.locator('.chat-turn').last().evaluate(node =>
     Math.abs(node.getBoundingClientRect().top - document.querySelector('.conversation')!.getBoundingClientRect().top))).toBeLessThan(24)
-  await expect(chat.locator('.chat-turn').last().locator('.tool-chip')).toHaveCount(4)
+  expect(await toolCalls(chat.locator('.chat-turn').last())).toHaveLength(4)
   await capture(page, '15-genie-reordered', reply)
   await page.setViewportSize(DESKTOP)
   await expect(page.getByLabel('Cart', { exact: true }).getByText('Total ₹100', { exact: true })).toBeVisible()
-  await expect(button(chat, 'Confirm simulation · ₹100')).toHaveCount(0)
+  await expect(button(chat, 'Place simulated order · ₹100')).toHaveCount(0)
   await ask('checkout')
-  await expect(button(chat, 'Confirm simulation · ₹100')).toBeVisible()
+  await expect(button(chat, 'Place simulated order · ₹100')).toBeVisible()
   await button(page, 'Orders').click()
   await expect(button(page, 'Delivered (1)')).toBeVisible()
   // The Memory page shares the same consent, and turning it off there applies to the chat.
@@ -304,13 +298,12 @@ test('an older order that is not selected still reaches delivery and celebrates 
   for (let i = 0; i < 2; i++) {
     if (i === 0) {
       await addFromCatalog(page, 'Garden')
-      await button(page, 'Use simulated Pune destination').click()
     } else {
       // The catalog keeps the menu that was open.
       await button(page, 'Catalog').click()
       await button(page, 'Add Garden').click()
     }
-    await button(page, 'Preview order').click()
+    await button(page, 'Review order').click()
     await button(page, 'Place simulated order · ₹100').click()
     placed.push(Date.now())
     await expect(tracker.locator('.order-celebration')).toContainText('Simulated order placed!')

@@ -424,7 +424,7 @@ def test_a_suggestion_makes_few_searches_and_each_one_asks_something_new(
     talk = Talk(Shopper(market[0], "Mumbai", allergens=["egg"]))
     out = talk.say(text)
     asked = [tuple(sorted((k, str(v)) for k, v in args.items())) for _, args in out.calls]
-    assert out.cards and len(asked) == len(set(asked)) <= 3
+    assert out.cards and len(asked) == len(set(asked)) <= 4
     assert {name for name, _ in out.calls} == {"search_restaurants"}
     for _, args in out.calls:  # Every search carries the limits. None is dropped to find more.
         assert args.items() >= limits(talk).items()
