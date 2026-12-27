@@ -9,6 +9,8 @@ person, place, contact or amount words, and nothing from the private catalog.
 ROMAN = {
     "चलता": "chalta", "चलती": "chalti", "चलते": "chalte", "चलेगा": "chalega", "चलेगी": "chalegi",
     "पसंद": "pasand", "ज़रूर": "zaroor", "भेजना": "bhejna", "भेज": "bhej", "भेजो": "bhejo",
+    "साउथ": "south", "नॉर्थ": "north", "sauth": "south", "कैलोरी": "calories",
+    "vala": "wala", "vali": "wali", "vale": "wale", "reting": "rating",
     "चटनी": "chutney", "डालना": "dalna", "डलवा": "dalwa", "सूजन": "swelling", "साँस": "saans",
     "फर्क": "fark", "अंतर": "antar", "मतलब": "matlab", "मेरे": "mere", "बड़ा": "bada",
     "लोगों": "logon", "लोगो": "logo", "सब": "sab", "हरा": "hara", "हरे": "hare", "हरी": "hari",
@@ -243,7 +245,8 @@ MEANINGS = {name: _set(text) for name, text in {
 }.items()}
 # Words that only hold a sentence together.
 GLUE = _set(
-    "book booked bhaiya didi kindly current currently list item items pakka dijiye dijiyega "
+    "waise btw fyi tho though book booked bhaiya didi kindly current currently list item "
+    "items pakka dijiye dijiyega "
     "jo usse uski usko uske jagah karu karun karoon kare karein "
     "a an the i am im me my mine we us our you your he she they their of to for from with on in at "
     "by up down over so too very really quite bit little kinda sort kind and or but if then than "

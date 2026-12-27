@@ -20,6 +20,7 @@ from .commerce.checkout import external_placement, preview
 from .commerce.context import transaction
 from .commerce.contracts import (
     MESSAGES,
+    Also,
     Basket,
     Change,
     Conflict,
@@ -57,6 +58,7 @@ class Edit(Replace):
     quantity: int = Field(default=1, ge=0, le=99)
     operation: Literal["add", "set", "remove"] = "add"
     replace_dish_id: DishID | None = None
+    also: Also = Field(default_factory=list)
 
 
 class Placement(Input):
@@ -86,7 +88,7 @@ def menu(ctx, args: Menu):
 def edit(ctx, args: Edit):
     cart = ActiveCart(ctx)
     options = dict(expected_version=args.expected_version, idempotency_key=args.idempotency_key)
-    if args.replace_dish_id and args.operation != "add":
+    if (args.replace_dish_id or args.also) and args.operation != "add":
         raise Conflict("invalid_arguments")
     if args.operation == "remove":
         return cart.edit(Write(**options), args.dish_id)
@@ -101,6 +103,7 @@ def edit(ctx, args: Edit):
             dish_id=args.dish_id,
             quantity=args.quantity,
             replace_dish_id=args.replace_dish_id,
+            also=args.also,
             limits=args.limits,
             **options,
         )
@@ -165,7 +168,10 @@ TOOLS = {
         "Add or increment a dish by 1 by default. Set replace_dish_id with operation add to "
         "atomically swap an existing same-restaurant line, set an absolute quantity (zero "
         "removes), or remove the line. Positive edits retain stricter limits and validate the "
-        "final basket. On conflict refresh view_cart. Use an idempotency key to retry writes.",
+        "final basket. With operation add, also takes up to four more dishes of the same "
+        "restaurant: "
+        "all are added or none. On conflict refresh view_cart. Use an idempotency key to "
+        "retry writes.",
     ),
     "view_cart": Binding(
         Input,

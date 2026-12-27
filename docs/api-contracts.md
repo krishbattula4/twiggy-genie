@@ -2,7 +2,7 @@
 
 ## P6
 
-The cart item addition command accepts an optional replace_dish_id. It removes the entire specified line and adds the requested units of dish_id in one transaction. Ordinary add payloads retain their original replay fingerprints. The authenticated MCP adapter exposes this field on add_to_cart. See [wire semantics](mcp-client-guide.md).
+The cart item addition command accepts an optional replace_dish_id. It removes the entire specified line and adds the requested units of dish_id in one transaction. It also accepts an optional also list of up to four more dishes, each with dish_id and quantity 1–99, from the same restaurant. All are added in one transaction or none is. A repeated dish, or also together with replace_dish_id, is refused as invalid_arguments. Ordinary add payloads retain their original replay fingerprints. The authenticated MCP adapter exposes this field on add_to_cart. See [wire semantics](mcp-client-guide.md).
 
 Authenticated GET and DELETE /api/genie read and clear a conversation. POST /api/genie/turn streams request-scoped events. See [payloads, revisions and reconnection](genie.md#persistence-and-streaming).
 

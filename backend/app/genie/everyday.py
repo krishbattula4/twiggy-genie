@@ -50,6 +50,16 @@ _ORDER_NOW = re.compile(
     r"(?:[ ,]*(?:pakka|final|confirm|please))?"
     r"\W*$"
 )
+_LIKED = re.compile(  # "Looks good, order it"
+    r"^(?:(?:ok(?:ay)?|it|this|that|all|everything|yeh|sab|looks?|sounds?|seems?|is|s|so|very) )*"
+    r"(?:good|great|fine|perfect|nice|ok|okay|theek|thik|sahi|ach?ch?h?a)(?: (?:hai|to me|now))?"
+    r"[ ,.!-]+(?:(?:so|then|and|to|toh|ab|now|just|go ahead and|please|let s|let's) )*"
+)
+_REVIEW = re.compile(  # "Take me to the review". Reviews of a restaurant are something else.
+    r"\b(?:see|show|open|bring|take|go to|check|pull|get|give|dikha\w*|the|my|to)"
+    r"\b(?: \w+){0,3} (?:review|(?:final|order|bill) summary)\b|\breview (?:kar\w*"
+    r"|dikha\w*|do|my|the|it|please)\b|^review\W*$"
+)
 _NEXT = re.compile(
     r"\bwhat(?:'s| is|s)? (?:next|now)\b|\bnext step\b|\bnow what\b"
     r"|\bwhat (?:do|should|shall) (?:i|we) do(?: next| now)?\W*$"
@@ -112,6 +122,8 @@ def changes_address(raw):
 def orders_now(m):
     """"Order kar do" with dishes in the cart: ready to see the review."""
     text = " ".join(romanised(m.raw).casefold().split())
+    if not m.asking and (rest := _LIKED.sub("", text)) != text:
+        return bool(_ORDER_NOW.search(rest))
     return bool(_ORDER_NOW.search(text)) and len(text.split()) > 1
 
 
@@ -151,6 +163,20 @@ def only_budget(m):
         m.dish or m.drinks or m.unknown or m.allergens or m.asking or m.index is not None
         or m.any("eat", "hunger", "suggest", "sweet", "spicy", "mild", "breakfast", "brunch",
                  "lunch", "evening_snack", "dinner", "left", "howmuch", "remove", "swap")
+    )
+
+
+_JUST_THE_PRICE = frozenset(
+    "ok okay i im my we our need want it that this them these those ones one but only just keep "
+    "make show me please hi hai ho chahiye chaiye ke ka ki andar tak bas mein me to toh is should "
+    "be all have can spend budget limit price max maximum rupees rs sirf mera hona dikhao".split()
+)
+
+
+def narrows(m):
+    """Only a price is added to what was just asked for: "under 250", "300 ke andar hi chahiye"."""
+    return stated_budget(m) is not None and not (m.dish or m.asking or m.index is not None) and (
+        set(re.findall(r"[^\W\d]+", BUDGET.sub(" ", plain(m.text)))) <= _JUST_THE_PRICE
     )
 
 
@@ -198,3 +224,10 @@ _TIMING = re.compile(
 def timing(m):
     """"How long will it take?" asks about delivery. It is not a wish for quick food."""
     return bool(_TIMING.fullmatch(m.text))
+
+
+def wants_review(m):
+    text = " ".join(romanised(m.raw).casefold().replace("don't", "dont").split())
+    return bool(_REVIEW.search(text)) and not re.search(
+        r"\breviews\b|\b(?:dont|not|never|no)(?: \w+){0,3} review\b", text
+    )

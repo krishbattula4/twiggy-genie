@@ -18,7 +18,7 @@ Call tools/list for complete JSON Schemas. The [bindings](../backend/app/mcp_too
 |---|---|---|---|
 | search_restaurants | none | Filters | Results |
 | get_menu | restaurant_id, R plus three digits | Filters, availability ignored | Results |
-| add_to_cart | dish_id, D plus four digits | quantity integer default 1, operation add by default, set or remove, optional replace_dish_id for add, limits, expected_version, idempotency_key | Basket |
+| add_to_cart | dish_id, D plus four digits | quantity integer default 1, operation add by default, set or remove, optional replace_dish_id for add, optional also (up to four more dishes, all or none) for add, limits, expected_version, idempotency_key | Basket |
 | view_cart | none | none | Basket |
 | preview_order | none | address_id UUID, limits, expected_version, idempotency_key | Quote |
 | place_order | confirmation_id, 43 URL-safe characters | second_challenge, idempotency_key | Receipt |

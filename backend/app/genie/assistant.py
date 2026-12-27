@@ -23,7 +23,8 @@ from ..p9.time_aware import (
 )
 from . import advisor, consent, everyday, nothing, orders, remarks, store
 from .commands import command
-from .controller import Controller, pick, singular
+from .controller import pick, singular
+from .discuss import Discussing
 from .exchange import Traded, exchange
 from .gateway import Rejected
 from .language import (
@@ -40,6 +41,7 @@ from .language import (
 from .mentions import HARMLESS, WANTED, put_away, warned, welcomed
 from .nothing import listed
 from .phrases import no_allergies
+from .picks import mentioned
 from .privacy import besides_order, private_besides_order, stays_here
 from .reader import (
     DIETS,
@@ -63,6 +65,7 @@ from .reader import (
     topic,
 )
 from .reader import wish as preferences
+from .times import without_times
 from .words import (
     AVOIDANCE,
     DRINKS,
@@ -303,7 +306,13 @@ def _plan(operation, index=None, quantity=None, *, mild=False, words=""):
     return Plan(operation, index, quantity, {}, "", False, mild, words)
 
 
-class Assistant(Controller):
+_SICKENS = re.compile(  # "Mushrooms make me sick"
+    r"\b\w+ (?:makes?|gives?) (?:me|us|him|her|them|my \w+) (?:\w+ )?"
+    rf"(?:{'|'.join(sorted(HARM))})\b"
+)
+
+
+class Assistant(Discussing):
     def __init__(self, turn, memory, emit, provider, metrics, orders=None):
         # One model path per turn. With recovery, only unclear messages are asked about. Without
         # it, clear requests keep the earlier check in `carry_out` and unclear ones stay local.
@@ -342,6 +351,7 @@ class Assistant(Controller):
             raw, m = await self.answered(raw, m)
         if m is None:
             return
+        raw, m = self.accepted(raw, m, previous)
         stopped = None
         try:
             if await self.prelude(raw, previous):
@@ -350,6 +360,8 @@ class Assistant(Controller):
             if ask.args[0] != "order":
                 raise
             stopped = ask  # "Cancel" or "track" without an order: maybe about the cart.
+        if not stopped and await self.discuss(raw, m, previous):
+            return
         if not stopped and everyday.help_topic(m) == "diets":
             return await self.do_talk(Reading("talk", True, "diets"), m, None, None)
         if m.diet_doubt:
@@ -360,13 +372,21 @@ class Assistant(Controller):
             return await self.do_talk(Reading("talk", True, "allergen_stays"), m, None, None)
         if everyday.no_budget(m):
             return await self.rebudget(None)
-        if number := everyday.chosen(m, self.memory.get("cards", [])):
-            raw = f"add {m.count} of option {number}" if m.exact_count else f"add option {number}"
-            m = message(raw)
-        limited = m.allergens or m.stray or set(m.words) & DIETS or any(
+        said = set(m.words) | set(raw.casefold().split())  # Tidying rewrites "kiwi se allergy".
+        limited = m.allergens or m.stray or set(m.words) & DIETS or said & HARM or any(
             int(max(found[1:], key=len)) > 12 for found in BUDGET.findall(m.text)
         )  # "Bump it up to 4" counts plates. A limit is always read before anything else.
-        if self.memory.get("cards") and not limited and (plain := command(raw, m.unknown)):
+        chosen = None
+        self.swapping = self.memory.get("pending") == "swap"
+        if not limited:
+            raw, m, chosen = self.resolve(raw, m, bool(previous))
+        if not chosen and (number := everyday.chosen(m, self.memory.get("cards", []))):
+            raw = f"add {m.count} of option {number}" if m.count else f"add option {number}"
+            m = message(raw)
+        untimed = without_times(raw.casefold())[0] if m.timed else raw
+        if self.memory.get("cards") and not limited and not chosen and (
+            plain := command(untimed, m.unknown)
+        ):
             raw, hindi = plain, m.hindi  # "Chuck in number 2 as well mate"
             m = message(raw)
             m.hindi = hindi
@@ -434,7 +454,18 @@ class Assistant(Controller):
         ):
             self.memory["need_budget"] = True  # "Rice, 90 is all I have"
             raise Ask("budget")
+        if chosen:
+            return await self.take(chosen)
+        if await self.heard_allergy(m) or await self.scheduled(m, plan):
+            return
+        if await self.what_now(m, scene.lines or previous):
+            return
+        self.eaten(m)
         self.unwanted = m.unwanted
+        if len(mentioned(m.text, self.names())) > 1 and not (self.traded or m.asking) and (
+            plan and plan.operation in {"add", "set"} or m.any("pick") and not m.negative
+        ):
+            raise Ask("dish")  # Two options were named, and not in a way that is clear.
         if m.stray and not (
             self.traded or editing or m.index is not None or plan or m.asking or m.drinks
             or set(m.words) & OFF_TOPIC or everyday.timing(m)
@@ -464,7 +495,10 @@ class Assistant(Controller):
                 if set(m.dish.split()) & FOOD
                 else Reading("suggest", True, wish=wanted or OPEN), m, scene, None,
             )
-        if scene.lines and (everyday.orders_now(m) or not previous and everyday.next_step(m)):
+        if scene.lines and (
+            everyday.orders_now(m) or everyday.wants_review(m)
+            or not previous and everyday.next_step(m)
+        ):
             return await self.do_review(None, m, scene, plan)  # Only ever a review, never an order.
         if scene.lines and not previous:
             if remarks.finished(m):
@@ -474,6 +508,15 @@ class Assistant(Controller):
                 raise Ask("quantity")
             if remarks.recalls(m):
                 return await self.do_cart(Reading("cart", True, "total"), m, scene, plan)
+        kind, phrase = cuisine_named(m.text)
+        self.sought = phrase if kind else " ".join(w for w in m.dish.split() if w in FOOD)
+        if not (scene.lines or previous) and scene.cards and everyday.narrows(m) and (
+            sought := self.memory.get("sought")
+        ):  # "Noodles", then "under 250": still noodles.
+            hindi, m, self.sought = m.hindi, message(sought), sought
+            m.hindi = hindi
+            self.memory.pop("pending", None)
+            return await self.do_search(Reading("search", True, sought), m, scene, None)
         if plan and self.settled(plan, m, scene):
             if avoiding(m) and plan.operation == "search" and not plan.query:
                 await self.keep_out(m)  # Say it was heard before showing what is left.
@@ -481,6 +524,10 @@ class Assistant(Controller):
         reading = read(m, scene)
         if avoiding(m) and m.index is None:
             food = " ".join(w for w in m.dish.split() if not label(w))
+            if not set(food.split()) & FOOD and not m.any("suggest", "hunger") and (
+                set(m.words) & (HARM | {"i", "me", "my", "mujhe", "main", "we"})
+            ):
+                food = ""  # "I can't have dairy btw" names no dish.
             wanted = preferences(m, scene)
             reading = Reading("search", True, food, wish=wanted or Wish()) if food else Reading(
                 "suggest", True, "avoid", wish=wanted or OPEN
@@ -804,6 +851,8 @@ class Assistant(Controller):
         card = self.card(m)
         self.memory["edit"] = "add"
         self.memory["pending"] = "dish"
+        self.look_at(card["dish"]["id"])
+        self.memory["offer"] = {"dish": card["dish"]["id"], "count": reading.count}
         number = self.memory["cards"].index(card) + 1
         name = card["dish"]["name"]
         await self.emit("clarification_required", reason="dish")
@@ -820,6 +869,7 @@ class Assistant(Controller):
     async def do_card(self, reading, m, scene, plan):
         card = self.card(m)
         dish, place = card["dish"], card["restaurant"]
+        self.look_at(dish["id"])
         listed = ", ".join(a.replace("_", " ") for a in dish["allergens"] or [])
         await self.say(
             f"{dish['name']} from {place['name']} is ₹{dish['price']}, spice level "
@@ -835,6 +885,7 @@ class Assistant(Controller):
     async def do_cards_cheapest(self, reading, m, scene, plan):
         cards = self.memory["cards"]
         low = min(card["dish"]["price"] for card in cards)
+        self.look_at(next(c["dish"]["id"] for c in cards if c["dish"]["price"] == low))
         names = " and ".join(c["dish"]["name"] for c in cards if c["dish"]["price"] == low)
         await self.say(
             f"Of the options shown, {names} costs least at ₹{low}.",
@@ -897,6 +948,9 @@ class Assistant(Controller):
         self.intent = "add"
         cards = self.memory.get("cards", [])
         number = cards.index(self.card(m)) + 1
+        if self.swapping:  # Replacements are on screen, so this picks one of them.
+            self.intent = self.memory["edit"] = self.memory["last_op"] = "swap"
+            return await self.edit(_plan("swap", number, reading.count), "swap")
         self.memory["edit"] = self.memory["last_op"] = "add"
         await self.edit(_plan("add", number, reading.count), None)
 
@@ -1325,6 +1379,7 @@ class Assistant(Controller):
         return bool(
             not m.allergens and (m.unknown or set(m.words) & THIRST) and set(m.words) & HARM
             and not EXCLUSION.search(m.text)
+            or not m.allergens and _SICKENS.search(m.text)
         )
 
     async def doubt(self, about=None, m=None):

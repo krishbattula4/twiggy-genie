@@ -7,6 +7,7 @@ from uuid import uuid4
 from ..commerce.checkout import approvals_required
 from .gateway import Rejected
 from .language import Ask
+from .nothing import listed
 from .store import public
 
 
@@ -16,12 +17,28 @@ async def preview(ctx, basket=None):
         basket = await ctx.cart()
     if not basket.lines:
         raise Rejected("empty_cart")
-    quote = await ctx.call(
-        "preview_order",
-        expected_version=basket.version,
-        idempotency_key=ctx.key("preview"),
-        limits=ctx.memory.get("limits", {}),
-    )
+    limits = ctx.memory.get("limits", {})
+    try:
+        quote = await ctx.call(
+            "preview_order",
+            expected_version=basket.version,
+            idempotency_key=ctx.key("preview"),
+            limits=limits,
+        )
+    except Rejected as error:
+        avoided = set(limits.get("allergens", [])) | set(basket.constraints.allergens)
+        bad = [x for x in basket.lines if avoided & set(x.dish.allergens or [])]
+        if error.code != "allergen_conflict" or not bad:
+            raise
+        # Say which dish it is, so that "remove it" means that one.
+        ctx.memory.update(last=bad[0].dish.id, focus=bad[0].dish.id)
+        found = listed(sorted(avoided & set(bad[0].dish.allergens)))
+        return await ctx.say(
+            f"I can't review this order: {bad[0].dish.name} lists {found}, which you avoid. "
+            "Say “remove it” or “swap it”.",
+            f"Yeh order review nahi ho sakta: {bad[0].dish.name} mein {found} listed hai, jo aap "
+            "avoid karte hain. “Hatao” ya “badlo” likhein.",
+        )
     if (
         quote.cart.cart_id != basket.cart_id
         or quote.cart.version != basket.version

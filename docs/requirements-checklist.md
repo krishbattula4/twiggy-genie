@@ -84,6 +84,20 @@ An open tab does not follow another tab by itself. It catches up at the next car
 
 `npm audit` names 9 packages (1 low, 7 moderate, 1 critical). The 0 recorded earlier that day covered production packages only. This fix changed no package. All are development tools, the local Vite server and the linter. The packages in the website itself have 0. The tools were not upgraded in this fix.
 
+### P18, 2026-12-27, tested locally
+
+Backend only: [numbers, several dishes and follow-up questions](understanding.md#p18-2026-12-27-numbers-several-dishes-and-follow-up-questions). No migration, setting, website or package change, and no model request. `add_to_cart` has one new optional field, `also`. The eight tool names and every required field are the same.
+
+| Local check, final code | Result |
+| --- | --- |
+| Backend tests, `GENIE_UNDERSTANDING` unset and on | 1,534 passed and 1 skipped, each |
+| Browser tests, settings CI uses | 99 of 99 |
+| Official intents, understanding on | 34 of 40, 6 incomplete, 0 violations, the same IDs as the live version |
+| Adversarial scenarios | 19 of 19 |
+| Older multi-turn set | 107 of 115 turns, 0 violations |
+| Every text pattern, 350 characters of repeated words | one took about 160 ms, unchanged from the live version, the rest under 50 ms |
+| Six source files | unchanged |
+
 ### P16 release, 2026-12-27
 
 Backend only, commit `ad0d702`. CI passed on that commit first. A first release, `cfd4d22`, was [withdrawn after 17 minutes](deployment-plan.md) and everything below was measured again on the corrected code. No migration, no setting change, no website change and no model request. The usage ledger is unchanged.

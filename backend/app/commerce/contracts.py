@@ -152,10 +152,20 @@ class CartSnapshot(BaseModel):
     expected_version: int = Field(ge=1)
 
 
+class Portion(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    dish_id: DishID
+    quantity: int = Field(default=1, ge=1, le=99)
+
+
+Also = Annotated[list[Portion], Field(max_length=4)]
+
+
 class Change(Write):
     dish_id: DishID
     quantity: int = Field(default=1, ge=1, le=99)
     replace_dish_id: DishID | None = None
+    also: Also = Field(default_factory=list)
     limits: Limits = Field(default_factory=Limits)
 
 

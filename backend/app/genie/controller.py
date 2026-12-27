@@ -151,6 +151,14 @@ def named_lines(lines, foods):
     ]
 
 
+def whole_words(lines, query):
+    """Cart lines whose name has every one of these words: "remove the noodles"."""
+    wanted = {singular(w) for w in re.findall(r"\w+", query)}
+    return [x for x in lines if wanted <= {
+        singular(w) for w in re.findall(r"\w+", x.dish.name.lower())
+    }]
+
+
 def singular(query):
     return re.sub(r"\b(\w{2,}[^\Ws])s\b", r"\1", query)
 
@@ -169,6 +177,7 @@ class Controller:
         self.review = None
         self.traded = None  # Set when a message names both sides of a swap.
         self.cap = None  # The cart's own spending limit, as last read.
+        self.sought = ""  # The food or cuisine this message asked for.
         self.searched = {}  # Searches already made in this turn.
         self.earlier = dict(memory.get("limits", {}))  # Before this message added anything.
         self.orders = orders  # Reads the owner's order references, never their contents.
@@ -224,6 +233,8 @@ class Controller:
         self.memory["cards"] = [m.model_dump(mode="json") for m in matches[:5]]
         self.memory["cards_turn"] = str(self.turn.request_id)
         self.memory["units"] = units or 1
+        self.memory["sought"] = self.sought  # Public food words only.
+        self.memory["focus"] = matches[0].dish.id if len(matches[:5]) == 1 else None
 
     async def cart(self):
         basket = await self.call("view_cart")
@@ -660,7 +671,8 @@ class Controller:
             if "previous" in msg_words or "last" in msg_words:
                 lines = [x for x in lines if x.dish.id == self.memory.get("last")]
             if op != "swap" and plan.query:
-                lines = [x for x in lines if x.dish.name.lower() == plan.query]
+                exact = [x for x in lines if x.dish.name.lower() == plan.query]
+                lines = exact or whole_words(lines, plan.query)
             if op == "swap" and pending == "line" and (kept := self.memory.pop("exchange", None)):
                 # The question was only which line. What should come in was already said.
                 plan = replace(plan, mild=kept["mild"], query=kept["query"])
@@ -755,7 +767,7 @@ class Controller:
             self.memory.pop("replace", None)
             self.memory.pop("version", None)
         await self.emit("cart_updated", cart=result.model_dump(mode="json"))
-        self.memory.update(last=dish, units=1)
+        self.memory.update(last=dish, units=1, focus=dish)
         total = f"₹{result.total_paise / 100:g}"
         now = next((x for x in result.lines if x.dish.id == dish), None)
         await self.say(

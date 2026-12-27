@@ -391,3 +391,12 @@ Cart speed, 2026-12-27: the owner noticed the lag while testing the live website
 network, the server and the page, found that the website itself was waiting, and changed only the website. Its first test for past-order
 suggestions failed because its own stand-in for the order list did not match the real address. The owner approved the push and a
 website deployment after CI. AI was simulated in these tests, with no model request.
+
+P18, 2026-12-27: the owner asked for a better agent, approved a plan and added rules for several dishes at once and for unlisted
+allergens. Claude Code wrote and tested the change. Two separate assistants wrote the sealed messages and conversations. The first scores
+missed the target for conversations and are the ones reported. While correcting the causes, Claude Code made three mistakes that the
+existing tests or a comparison with the live version caught: praise added a dish, "top rated" added a dish, and "pehla wala do kar do"
+added one plate instead of two. All three are corrected and tested. Its
+own review before the commit found a fourth and worse one: an allergy said beside "give me ten minutes" was dropped. It was corrected, together
+with an older gap of the same kind, and everything was tested again. It also ran some browser tests without their clock and the official intents without the production setting, and
+repeated both properly. No model request, migration or setting change. The owner approved the commit, the push and a backend deployment after CI.

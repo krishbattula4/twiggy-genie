@@ -70,7 +70,7 @@ def test_atomic_swap_race_scope_replays_and_bounds(http, buyer):
     source = dict(dish_id="D9001", quantity=99, idempotency_key="old-add")
     call(buyer, "add_to_cart", **source)
     with buyer.engine.connect() as conn:
-        legacy = Change(**source).model_dump(mode="json", exclude={"replace_dish_id"})
+        legacy = Change(**source).model_dump(mode="json", exclude={"replace_dish_id", "also"})
         assert conn.scalar(
             select(Replay.digest).where(Replay.user_id == buyer.uid, Replay.key == "old-add")
         ) == digest(["D9001", legacy])

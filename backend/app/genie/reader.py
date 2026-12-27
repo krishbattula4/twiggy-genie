@@ -17,6 +17,7 @@ from .language import BUDGET, EXCLUSION, INDEX, VOCAB, WORDS
 from .mentions import HARMLESS
 from .phrases import MIN_PRICE, plain
 from .privacy import ORDER_NUMBER, seen, sendable_words
+from .times import without_times
 from .words import (
     ALLOWANCE,
     ANY_DRINK,
@@ -330,6 +331,7 @@ class Message:
     count: int | None = None
     stray: bool = False  # A number too large for a count, with nothing to say what it is.
     slips: tuple = ()  # Unknown words one slip away from a refusal, a bound or a diet.
+    timed: bool = False  # A clock time was named. It was taken out and never counts dishes.
     diet_doubt: bool = False  # A diet was named, but not one clear diet that menus record.
     exact_count: bool = False  # "to three", "only one": a target, not a change.
     allergens: tuple = ()
@@ -443,8 +445,13 @@ def _diet_doubt(text, words, unknown):
     )
 
 
+_ASIDE = re.compile(r"[ ,]*\b(?:btw|by the way|fyi|waise)\b(?:[ ,]*(?=\S)|(?=\W*$))")
+
+
 def message(raw):
-    text = tidy(raw)
+    tidied = tidy(raw)
+    # "By the way" says nothing by itself, and must not hide the budget or limit beside it.
+    text, timed = without_times(" ".join(_ASIDE.sub(" ", tidied).split()) or tidied)
     said, full = _FULL_MEAL.subn("meal", MIN_PRICE.sub(" ", text))
     if not set(WORD.findall(said)) & (FOOD - DRINKS):  # "Samosa with chai" names both.
         said = _WITH_TEA.sub("snack", said)
@@ -501,7 +508,7 @@ def message(raw):
         "kaun", "kab", "kaise", "should", "shall",
     } or first in {"do", "did"} and opening[1:] and opening[1] in {"you", "i", "we"}
     return Message(
-        raw=raw, text=text, words=words, has=has, kinds=kinds,
+        raw=raw, text=text, words=words, has=has, kinds=kinds, timed=timed,
         index=ordinals[0] if len(set(ordinals)) == 1 else ordinals[-1] if ordinals else None,
         indexes=len(set(ordinals)), count=count, exact_count=exact,
         unwanted=refused_food, full=bool(full),
@@ -676,7 +683,7 @@ def read(m, scene):
         and plain and m.index is None
     ):
         return Reading("past", True, "usual" if m.said("usual", "regular") else "last")
-    if m.said("budget") and m.any("left", "howmuch"):
+    if m.said("budget") and m.any("left", "howmuch") or m.any("left") and m.any("howmuch"):
         return Reading("cart", True, "left")
 
     change = read_change(m, scene, plain)

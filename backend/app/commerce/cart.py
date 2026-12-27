@@ -194,12 +194,29 @@ class ActiveCart:
         if op == "add":
             # Keep fingerprints of ordinary adds issued before atomic swaps existed.
             arguments.pop("replace_dish_id", None)
+        if not arguments.get("also"):
+            arguments.pop("also", None)  # The same, for writes issued before several at once.
         payload = [dish_id, arguments]
         return self.ctx.once(
             op, command.idempotency_key, payload, Basket, lambda: self._edit(command, dish_id)
         )
 
+    def _add_all(self, command):
+        """Several dishes or none. A refusal raises, and the caller rolls the transaction back."""
+        items = {command.dish_id: command.quantity}
+        items |= {extra.dish_id: extra.quantity for extra in command.also}
+        if command.replace_dish_id or len(items) != len(command.also) + 1:
+            raise Conflict("invalid_arguments")
+        self.check_version(command)
+        for dish_id, quantity in items.items():
+            result = self._edit(
+                Change(dish_id=dish_id, quantity=quantity, limits=command.limits), dish_id
+            )
+        return result
+
     def _edit(self, command, dish_id):
+        if isinstance(command, Change) and command.also:
+            return self._add_all(command)
         self.check_version(command)
         row = self.row
         key = CartItem.cart_id == row.id

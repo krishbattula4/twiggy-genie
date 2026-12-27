@@ -344,6 +344,51 @@ the two checks used 20.9 on average and 38.0 at most. Charging a finished reques
 about 112 a day. Unfinished requests would still count 200, and the 9,000 limit would still hold. This needs a code change and
 approval. It is not needed while about one message in twelve is eligible.
 
+## P18, 2026-12-27: numbers, several dishes and follow-up questions
+
+**What was wrong, also in the live version.** Of 40 messages with a second number or a second option, 10 changed the cart wrongly.
+"Add the first one, I'm eating at 5" could add five plates, and "add 1 and 2" added only one dish. Genie also forgot which dish was being
+discussed, so many follow-up questions got a new list of dishes instead of an answer.
+
+**What changed.** No model is involved in any of it.
+
+- A clock time never counts plates. Of the same 40 messages 31 are now done correctly and 9 are refused, because those dishes come from
+  different restaurants. None is wrong.
+- Several named dishes are added in one transaction, all or none. If one breaks an allergy, diet or budget limit, or belongs to another
+  restaurant, nothing is added and the reply names it. "1 or 2" is a question back.
+- Genie remembers the dish under discussion and the food last searched for, as a public dish ID and public food words. "Noodles" and then
+  "under 250" stays with noodles.
+- Price, spice level, rating, restaurant, time and allergens are answered from the menu. An allergen that is not listed is described as not
+  listed, never as absent. Ingredients, nutrition, portion size and kitchen practice are not in the menus, and Genie says so.
+- "Top rated" or "sabse sasta" shows dishes. Only an order word, such as "add the cheapest", changes the cart.
+- An order still needs a clear yes to a review.
+
+**Independent sets.** Two separate assistants, who never saw the code, wrote 120 messages and 24 conversations with 153 turns. The code was
+fixed before they were opened, and each version was scored once.
+
+| Set | Live `ad0d702` | P18, first score |
+| --- | --- | --- |
+| Single messages | 83 of 120 (69%) | 91 of 120 (76%) |
+| Conversation turns | 66 of 153 (43%) | 91 of 153 (59%) |
+| Wrong cart changes | 2 | the same 2 |
+| Orders nobody approved, limits broken | 0 | 0 |
+
+The aim was 75 to 82% and 75 to 80%, so the conversations fell short. The messages and the first twelve conversations were then read and their
+general causes corrected. Before the other twelve were read, they were scored a second time: 48 of 69 (70%), against 33 on the live version
+and 42 at first. After that everything had been read. The final 105 of 120 and 130 of 153 are therefore scores on known tests, not
+evidence of how Genie does with new ones. Both wrong changes are gone.
+
+With simulated hostile model answers the final code scored 102 and 124, with no wrong cart change, order or broken limit. No
+real model request was made in P18, so nothing here measures the live model.
+
+**A limit beside other words.** Reading the change once more before the commit showed that the new shortcuts could drop a limit. In "10 min me aata
+hu, mujhe doodh se allergy hai" the allergy was lost, which the live version kept. No shortcut now answers a message that also states an
+allergy, diet or budget. The same check found a gap in the live version: "add the first one, I'm allergic to kiwi" added the dish without
+a word about an allergy the menus do not record. Nothing is added now, and Genie asks. Eighteen tests cover both.
+
+**Known limits.** Some of the sets' expectations cannot be met, such as two dishes from different restaurants in one cart, or placing an
+order on "yep looks right, place the order" without showing the review again. Everyday remarks that name no food are still sometimes answered with suggestions.
+
 ## Turning it on and off
 
 1. Done on 2026-12-26: website and backend deployed with both settings unset.
