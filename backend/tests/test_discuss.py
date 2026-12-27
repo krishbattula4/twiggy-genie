@@ -5,6 +5,7 @@ Every sentence here was written for this file. Facts come from the test catalog,
 
 import pytest
 
+from app.config import ROOT
 from app.genie import facts
 from app.genie.discuss import Discussing
 from app.genie.picks import (
@@ -226,6 +227,8 @@ def test_what_menus_do_not_record_is_said_and_not_invented(text):
 
 @pytest.fixture(scope="module")
 def http():
+    if not (ROOT / "data").exists():
+        pytest.skip("Private catalog only")
     with running(official=True) as client:
         limiter, app.state.limiter = app.state.limiter, type(
             "Open", (), {"allow": lambda *a, **k: True}
