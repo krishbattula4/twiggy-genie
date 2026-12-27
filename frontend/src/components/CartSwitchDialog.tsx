@@ -6,7 +6,7 @@ export function CartSwitchDialog({ from, count, destination, confirm, cancel }: 
   from: string
   count: number
   destination: string
-  confirm: () => Promise<void>
+  confirm: () => Promise<void> | void
   cancel: () => void
 }) {
   const [busy, setBusy] = useState(false)

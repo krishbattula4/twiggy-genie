@@ -46,6 +46,29 @@ In English these warnings usually lead to a question about the allergy, and Geni
 
 **A failed run, kept on record.** Three hosted checks were first run together. The server accepts three chat turns at a time and refused the rest, so 18 of 40 intents ended in an error, and the ordering check stopped on a dropped connection. The log shows no restart. Both were repeated alone and passed.
 
+### Cart speed, 2026-12-27
+
+The owner noticed on the live website that the cart lagged, most of all when replacing one cart with another. The website drew a change only after the server had answered, and ignored other taps while it waited. Menus and the cart also shared one lock, and past-order suggestions reloaded menus after every cart change, even when that page was closed.
+
+The website now shows a change at once and sends the changes one after another, each against the last saved cart. The server still decides. If it refuses, the saved cart comes back with the reason. An increase above the budget is never shown first. An order can be reviewed only when every change is saved. An interrupted request is repeated once with the same key, so it cannot count twice. Only the website changes: no backend, migration or setting change.
+
+Measured on the testing computer against a local backend, old and new build at the same time, with 150 ms of added network delay. The phone is a small screen with a four times slower processor. Median of four:
+
+| Time until the cart shows it | Desktop, before | Desktop, after | Phone, before | Phone, after |
+| --- | --- | --- | --- | --- |
+| Add | 242 ms | 20 ms | 256 ms | 25 ms |
+| Increase | 226 ms | 13 ms | 263 ms | 29 ms |
+| Decrease | 234 ms | 21 ms | 263 ms | 28 ms |
+| Replace cart | 234 ms | 15 ms | 285 ms | 43 ms |
+| Remove | 216 ms | 16 ms | 260 ms | 38 ms |
+| Four quick taps that counted | 2 of 4 | 4 of 4 | 2 of 4 | 4 of 4 |
+
+Saving a change on the server takes as long as before, about 210 to 250 ms here. Changing the cart through chat is not faster.
+
+Browser tests: 99 of 99 with the settings CI uses. Ten are new, and nine of those fail on the old build. With `GENIE_UNDERSTANDING` on, five older tests failed that afternoon, on the old build in the same way as on the new one. They allow three searches for "show food", and Genie made four. The tests were not changed.
+
+`npm audit` now names 9 packages (1 low, 7 moderate, 1 critical), after 0 earlier. This fix changed no package. All are development tools, the local Vite server and the linter. The packages in the website itself have 0. The tools were not upgraded in this fix.
+
 ### P16 release, 2026-12-27
 
 Backend only, commit `ad0d702`. CI passed on that commit first. A first release, `cfd4d22`, was [withdrawn after 17 minutes](deployment-plan.md) and everything below was measured again on the corrected code. No migration, no setting change, no website change and no model request. The usage ledger is unchanged.

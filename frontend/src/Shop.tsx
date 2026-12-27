@@ -37,6 +37,7 @@ import {
   type TraceEntry,
 } from './api'
 import type { Session } from './Account'
+import { useCartQueue } from './cartQueue'
 import { Drawer } from './components/Drawer'
 import { AllergyNotice } from './components/Allergens'
 import { CartSwitchDialog } from './components/CartSwitchDialog'
@@ -264,11 +265,13 @@ export function Shop({
   const [availability, setAvailability] = useState<'all' | 'open' | 'closed'>('open')
   const availabilityRef = useRef(availability)
   const workRef = useRef(false)
+  const browseRef = useRef(false)
   const [timeLabel, setTimeLabel] = useState('')
   const [closingNotes, setClosingNotes] = useState<Record<string, string>>({})
   const [error, setError] = useState('')
   const [addressError, setAddressError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [browsing, setBrowsing] = useState(false)
   const [initialLoading, setInitialLoading] = useState(true)
   const [cartLoading, setCartLoading] = useState(true)
   const [cartLoadFailed, setCartLoadFailed] = useState(false)
@@ -387,7 +390,7 @@ export function Shop({
     setCatalogError('')
     account<Page>(`/restaurants?availability=${availabilityRef.current}${viewOnly ? '&view_only=true' : ''}`, 'GET', token).then(restaurants => {
       if (!active) return
-      setPage(restaurants); setQuery(''); setShown(''); setTimeLabel(''); setClosingNotes({})
+      setPage(restaurants); setQuery(''); setSearched(''); setTimeLabel(''); setClosingNotes({})
     }).catch(failure => { if (active) setCatalogError(catalogFailure(failure)) })
       .finally(() => { if (active) setCatalogLoading(false) })
     return () => { active = false }
@@ -409,10 +412,25 @@ export function Shop({
     }
   }, [])
 
-  const [shown, setShown] = useState('')
+  /** Looking through menus never holds up the cart, and the cart never holds up the menus. */
+  async function runBrowse(work: () => Promise<void>) {
+    if (browseRef.current) return
+    browseRef.current = true
+    setBrowsing(true)
+    try {
+      await work()
+    } catch (failure) {
+      setCatalogError(catalogFailure(failure))
+    } finally {
+      browseRef.current = false
+      setBrowsing(false)
+    }
+  }
+
+  const [searched, setSearched] = useState('')
 
   function browse(menu?: string, offset = 0, text = '') {
-    void run(async () => {
+    void runBrowse(async () => {
       const args = new URLSearchParams({ query: text, offset: String(offset), availability: availabilityRef.current })
       if (viewOnly) args.set('view_only', 'true')
       const path = menu ? '/' + menu + '/menu' : ''
@@ -420,18 +438,18 @@ export function Shop({
       try { data = await account<Page>(`/restaurants${path}?${args}`, 'GET', token) }
       catch (failure) { setCatalogError(catalogFailure(failure)); return }
       setPage(data)
-      setShown(text.trim())
+      setSearched(text.trim())
       setCatalogError('')
       setQuery(text)
       setTimeLabel('')
       setClosingNotes({})
       centerRef.current?.scrollTo({ top: 0, behavior: 'auto' })
       window.scrollTo({ top: 0, behavior: 'auto' })
-    }, true)
+    })
   }
 
   function suggestNow() {
-    void run(async () => {
+    void runBrowse(async () => {
       const data = await account<{ meal_period: string; local_time_iso: string; recommendations: { match: Page['matches'][number]; closing_soon: boolean; minutes_until_close: number | null }[] }>('/recommendations/now', 'GET', token)
       setPage({ matches: data.recommendations.map(item => item.match), restaurant: null, next_offset: null })
       setCatalogError('')
@@ -440,7 +458,7 @@ export function Shop({
       setQuery('')
       setClosingNotes(Object.fromEntries(data.recommendations.filter(item => item.closing_soon).map(item => [item.match.dish.id, item.minutes_until_close == null ? 'Closing soon' : `Closes in ${item.minutes_until_close} min`])))
       setTimeLabel(`Good for ${data.meal_period === 'evening_snack' ? 'an evening snack' : data.meal_period.replaceAll('_', ' ')} (${new Date(data.local_time_iso).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: 'numeric', minute: '2-digit' })})`)
-    }, true)
+    })
   }
 
   function applyCartUpdate(nextCart: Cart, autoReveal = false) {
@@ -456,35 +474,38 @@ export function Shop({
     }
   }
 
-  function edit(method: 'POST' | 'PUT' | 'DELETE', id?: string, quantity = 1) {
-    if (!cart) return
-    void run(async () => {
-      const guard = { expected_version: cart.version, idempotency_key: crypto.randomUUID() }
-      const path = method === 'POST' ? '/items' : id ? '/items/' + id : ''
-      const options = method === 'DELETE'
-        ? `?expected_version=${guard.expected_version}&idempotency_key=${guard.idempotency_key}` : ''
-      const updated = await account<Cart>(`/cart${path}${options}`, method, token, method === 'DELETE'
-        ? undefined : { ...guard, quantity, ...(method === 'POST' && { dish_id: id }) })
-      applyCartUpdate(updated, method === 'POST')
-    })
+  const { shown, waiting, change } = useCartQueue({
+    token, cart,
+    onSaved: applyCartUpdate,
+    onFailed: (failure, stale) => {
+      setError(warning(failure))
+      // What was shown early has just been taken back, so the reason must be in view.
+      revealCart()
+      if (stale) void account<Cart>('/cart', 'GET', token).then(applyCartUpdate, () => setCartLoadFailed(true))
+    },
+  })
+  const saving = waiting.length > 0
+
+  function edit(next: Parameters<typeof change>[0]) {
+    if (!cart || cartLoading || workRef.current) return
+    setError('')
+    setCheckout(undefined)
+    change(next)
   }
 
   function addDish(dish: Dish, restaurant: Restaurant) {
-    if (!cart || cartLoading) return
-    if (cart.restaurant && cart.lines.length && cart.restaurant.id !== restaurant.id) {
-      setSwitchChoice({ cart, dish, restaurant })
+    if (!shown || cartLoading) return
+    if (shown.restaurant && shown.lines.length && shown.restaurant.id !== restaurant.id) {
+      setSwitchChoice({ cart: shown, dish, restaurant })
     } else {
-      edit('POST', dish.id)
+      edit({ kind: 'add', dish, restaurant })
+      if (desktop) setCartOpen(true)
     }
   }
 
-  async function switchCart() {
+  function switchCart() {
     if (!switchChoice) return
-    const next = await account<Cart>('/cart/switch', 'POST', token, {
-      cart_id: switchChoice.cart.cart_id, expected_version: switchChoice.cart.version,
-      idempotency_key: crypto.randomUUID(), dish_id: switchChoice.dish.id, restaurant_id: switchChoice.restaurant.id,
-    })
-    applyCartUpdate(next)
+    edit({ kind: 'switch', dish: switchChoice.dish, restaurant: switchChoice.restaurant, seen: switchChoice.cart })
     setSwitchChoice(undefined)
     revealCart()
   }
@@ -495,7 +516,7 @@ export function Shop({
   }
 
   function previewOrder() {
-    if (!cart) return
+    if (!cart || saving) return
     void run(async () => {
       const quote = await account<Preview>('/orders/preview', 'POST', token,
         { expected_version: cart.version, idempotency_key: crypto.randomUUID() })
@@ -598,15 +619,20 @@ export function Shop({
   }, [])
 
   const menu = page?.restaurant
-  const itemCount = cart?.lines.reduce((sum, line) => sum + line.quantity, 0) ?? 0
+  const itemCount = shown?.lines.reduce((sum, line) => sum + line.quantity, 0) ?? 0
   const activeOrdersCount = orders.filter(order => !TERMINAL_ORDER.has(order.status)).length
   const profileSummary = `${profile.city} · ${dietName(profile.diet)}${profile.budget ? ' · ₹' + profile.budget : ''}`
   const place = addresses.find(item => item.city === profile.city && item.is_default)
-  const previewBlockers = cart ? [...new Set([
+  // A quantity keeps the delivery time. Another dish may take longer, and only the server knows.
+  const dishesChanging = waiting.some(item => item.kind !== 'set')
+  const previewBlockers = cart && !saving ? [...new Set([
     ...cart.blockers,
     ...(cartLoadFailed ? ['cart_changed'] : []),
     ...(cart.lines.length > 0 && cart.eta?.total_minutes == null && !cart.blockers.includes('destination_missing') ? ['eta_unknown'] : []),
   ])] : []
+
+  // Reviews and other pages use the saved cart only, never one that is still being changed.
+  const settledCart = saving ? undefined : cart
 
   const traceTotalMs = traceEntries.reduce((sum, item) => sum + (item.running ? 0 : item.ms || 0), 0)
 
@@ -627,7 +653,7 @@ export function Shop({
         <ShoppingBag aria-hidden size={14} />
         <span className="tabular">
           {itemCount > 0
-            ? `Cart · ${itemCount} · ${formatRupees(cart?.total_paise ?? 0)}`
+            ? `Cart · ${itemCount} · ${formatRupees(shown?.total_paise ?? 0)}`
             : 'Cart'}
         </span>
       </button>
@@ -686,11 +712,11 @@ export function Shop({
               type="button"
               className="icon-btn icon-btn-sm"
               onClick={refresh}
-              disabled={busy || cartLoading}
+              disabled={busy || saving || cartLoading}
               aria-label="Refresh cart"
               title="Refresh cart"
             >
-              <RefreshCw aria-hidden size={14} className={busy ? 'spin' : ''} />
+              <RefreshCw aria-hidden size={14} className={busy || saving ? 'spin' : ''} />
             </button>
             {!inDrawer && (
               <button
@@ -706,8 +732,8 @@ export function Shop({
           </div>
         </div>
 
-        {cart?.restaurant && <p className="cart-restaurant"><strong>{cart.restaurant.name}</strong></p>}
-        <BudgetMeter totalPaise={cart?.total_paise ?? 0} capPaise={cart?.constraints ? cart.constraints.max_total_paise : profile.budget != null ? profile.budget * 100 : null} profileBudget={profile.budget} />
+        {shown?.restaurant && <p className="cart-restaurant"><strong>{shown.restaurant.name}</strong></p>}
+        <BudgetMeter totalPaise={shown?.total_paise ?? 0} capPaise={shown?.constraints ? shown.constraints.max_total_paise : profile.budget != null ? profile.budget * 100 : null} profileBudget={profile.budget} />
 
         {error && (
           <p className="inline-alert" aria-live="assertive">
@@ -720,8 +746,8 @@ export function Shop({
         {initialLoading && !cart && <CartSkeleton />}
 
         {cartLoading && cart && <p className="muted-copy" role="status">Updating your cart…</p>}
-        <fieldset disabled={busy || cartLoading} className="cart-fieldset">
-          {cart?.lines.length === 0 && (
+        <fieldset disabled={busy || cartLoading} aria-busy={saving} className="cart-fieldset">
+          {shown?.lines.length === 0 && (
             <div className="empty-state cart-empty">
               <span className="empty-icon empty-icon-sm" aria-hidden="true">
                 <ShoppingBag size={18} />
@@ -754,7 +780,7 @@ export function Shop({
             </div>
           )}
 
-          {cart?.lines.map(({ dish, quantity, subtotal_paise, blockers }) => (
+          {shown?.lines.map(({ dish, quantity, subtotal_paise, blockers }) => (
             <article key={dish.id} className="cart-line">
               <div className="cart-line-top">
                 <div className="cart-line-photo"><FoodPhoto dishName={dish.name} compact /></div>
@@ -775,7 +801,7 @@ export function Shop({
                     className="stepper-btn"
                     aria-label={'Decrease ' + dish.name}
                     disabled={quantity <= 1}
-                    onClick={() => edit('PUT', dish.id, quantity - 1)}
+                    onClick={() => edit({ kind: 'set', id: dish.id, quantity: quantity - 1 })}
                   >
                     −
                   </button>
@@ -785,7 +811,7 @@ export function Shop({
                     className="stepper-btn"
                     aria-label={'Increase ' + dish.name}
                     disabled={quantity >= 99}
-                    onClick={() => edit('PUT', dish.id, quantity + 1)}
+                    onClick={() => edit({ kind: 'set', id: dish.id, quantity: quantity + 1 })}
                   >
                     +
                   </button>
@@ -793,7 +819,7 @@ export function Shop({
                 <button
                   type="button"
                   className="btn-ghost remove-btn"
-                  onClick={() => edit('DELETE', dish.id)}
+                  onClick={() => edit({ kind: 'remove', id: dish.id })}
                 >
                   Remove
                 </button>
@@ -801,14 +827,14 @@ export function Shop({
             </article>
           ))}
 
-          {cart && (
+          {shown && (
             <div className="cart-footer">
-              {cart.lines.length > 0 && <>
+              {shown.lines.length > 0 && <>
               <div className="cart-total-row">
-                  <strong>Total {formatRupees(cart.total_paise)}</strong>
-                <span className="muted-copy tabular">{formatEta(cart.eta)}</span>
+                  <strong>Total {formatRupees(shown.total_paise)}</strong>
+                <span className="muted-copy tabular">{dishesChanging ? 'Checking the delivery time…' : formatEta(shown.eta)}</span>
               </div>
-              <p className="muted-copy tabular">Items {formatRupees(cart.total_paise - (cart.additional_fees_paise ?? 0))} · Fees {formatRupees(cart.additional_fees_paise ?? 0)} (simulated)</p>
+              <p className="muted-copy tabular">Items {formatRupees(shown.total_paise - (shown.additional_fees_paise ?? 0))} · Fees {formatRupees(shown.additional_fees_paise ?? 0)} (simulated)</p>
               </>}
 
               <div className="cart-place">
@@ -820,17 +846,17 @@ export function Shop({
                 <ul>{previewBlockers.map(code => <li key={code}>{BLOCKER_TEXT[code] ?? 'Refresh the cart to see what changed.'}</li>)}</ul>
               </div>}
 
-              {cart.lines.length > 0 && <div className="cart-actions">
+              {shown.lines.length > 0 && <div className="cart-actions">
                 <button
                   type="button"
                   className={checkout ? 'btn-soft' : 'btn-primary'}
-                  disabled={previewBlockers.length > 0}
+                  disabled={saving || previewBlockers.length > 0}
                   aria-describedby={previewBlockers.length ? inDrawer ? 'drawer-preview-blockers' : 'rail-preview-blockers' : undefined}
                   onClick={previewOrder}
                 >
                   Review order
                 </button>
-                <button type="button" className="btn-ghost" onClick={() => edit('DELETE')}>
+                <button type="button" className="btn-ghost" onClick={() => edit({ kind: 'clear' })}>
                   <Trash2 aria-hidden size={14} />
                   <span>Clear cart</span>
                 </button>
@@ -877,6 +903,7 @@ export function Shop({
           <Genie
             token={token}
             cart={cart}
+            cartChanging={saving}
             orders={orders}
             tracking={tracking}
             memory={memory}
@@ -929,9 +956,9 @@ export function Shop({
               <AllergyNotice profile={profile} onFix={() => navigateTo('account')}>You can look through menus, but nothing can be added. Dishes may contain it.</AllergyNotice>
               {catalogError && <div className="inline-alert" role="alert">
                 <span>{catalogError}</span>
-                <button type="button" className="btn-soft btn-compact" disabled={busy} onClick={() => browse(menu?.id, 0, query)}>Try again</button>
+                <button type="button" className="btn-soft btn-compact" disabled={browsing} onClick={() => browse(menu?.id, 0, query)}>Try again</button>
               </div>}
-              <fieldset disabled={busy || catalogLoading} className="catalog-fieldset">
+              <fieldset disabled={browsing || catalogLoading} className="catalog-fieldset">
                 <form className="search-form" onSubmit={e => { e.preventDefault(); browse(menu?.id, 0, query) }}>
                   <div className="search-input-wrap">
                     <Search aria-hidden size={16} />
@@ -968,7 +995,7 @@ export function Shop({
                     <span className="empty-icon" aria-hidden="true">
                       <Search size={22} />
                     </span>
-                    <h3>{shown ? `Nothing found for “${shown}”` : 'Nothing to show right now'}</h3>
+                    <h3>{searched ? `Nothing found for “${searched}”` : 'Nothing to show right now'}</h3>
                     <p className="muted-copy">We looked in {profile.city} for {dietName(profile.diet).toLowerCase()} dishes that fit your profile{availability === 'open' ? ', at places open now' : ''}. Try another word, or change your diet, allergies or budget in Account.</p>
                     <button type="button" className="btn-soft" onClick={() => browse()}>
                       Show everything
@@ -990,7 +1017,7 @@ export function Shop({
                           <button
                             type="button"
                             className="btn-primary"
-                            disabled={!orderable || !cart || cartLoading}
+                            disabled={!orderable || !cart || cartLoading || busy}
                             onClick={() => addDish(dish, restaurant)}
                           >
                             {orderable ? 'Add ' + dish.name : viewOnly ? 'View only' : 'Unavailable'}
@@ -1027,7 +1054,7 @@ export function Shop({
 
           <OrderTracker
             token={token}
-            cart={cartLoading ? undefined : cart}
+            cart={cartLoading ? undefined : settledCart}
             activeOrderId={activeView === 'chat' ? chatOrderId ?? activeOrderId : activeOrderId}
             refreshKey={ordersRefresh}
             hidden={activeView !== 'orders'}
@@ -1064,12 +1091,12 @@ export function Shop({
             hidden={activeView !== 'group'}
             token={token}
             profile={profile}
-            cart={cartLoading ? undefined : cart}
+            cart={cartLoading ? undefined : settledCart}
             onFixAllergy={() => navigateTo('account')}
             onTrackOrder={showOrder}
             onOrderChange={() => setOrdersRefresh(n => n + 1)}
             onCommerceChange={() => {
-              void run(async () => applyCartUpdate(await account<Cart>('/cart', 'GET', token)))
+              void account<Cart>('/cart', 'GET', token).then(applyCartUpdate, failure => { setError(warning(failure)); setCartLoadFailed(true) })
               setOrdersRefresh(n => n + 1)
             }}
             destination={renderPlaceButton()}

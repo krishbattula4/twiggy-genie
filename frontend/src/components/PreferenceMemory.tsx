@@ -82,6 +82,8 @@ export function PreferenceMemory({
       setSuggestions([])
       return
     }
+    // Checked when the page is opened. Loading these menus after every cart change slowed the cart.
+    if (hidden) return
     setLoading(true)
     setSuggestions([])
     setError('')
@@ -213,7 +215,7 @@ export function PreferenceMemory({
     } finally {
       if (generation.current === requestGeneration) setLoading(false)
     }
-  }, [enabled, orders, clearedAt, token, profile, cart])
+  }, [enabled, hidden, orders, clearedAt, token, profile, cart])
 
   useEffect(() => {
     void revalidate()

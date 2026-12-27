@@ -137,6 +137,7 @@ export function Genie({
   token,
   onCart,
   cart,
+  cartChanging = false,
   orders = [],
   tracking,
   memory,
@@ -157,6 +158,8 @@ export function Genie({
   onCart: (value: Cart) => void
   contextVersion?: string
   cart?: Cart
+  /** A change is on its way to the server, so nothing reviewed before it may be approved. */
+  cartChanging?: boolean
   orders?: OrderReceipt[]
   tracking?: TrackingStatus
   memory?: PastOrderMemory
@@ -407,7 +410,7 @@ export function Genie({
   const review = data?.review
   const proposal = data?.cart_switch
   const switchItems = proposal && (proposal.summary ?? `${proposal.quantity} × ${proposal.dish_name}`)
-  const canSwitch = proposal && proposal.cart_id === cart?.cart_id && proposal.cart_version === cart?.version
+  const canSwitch = proposal && !cartChanging && proposal.cart_id === cart?.cart_id && proposal.cart_version === cart?.version
 
   async function decideSwitch(accepted: boolean) {
     if (!data || !proposal) return
@@ -452,6 +455,7 @@ export function Genie({
   }, [review, placed])
   const valid =
     review &&
+    !cartChanging &&
     review.quote.cart.cart_id === cart?.cart_id &&
     review.quote.cart.version === cart?.version &&
     Date.parse(review.quote.expires_at) > now

@@ -92,6 +92,7 @@ CLOCKED = {
 # These register several customers each, so they do not share a server with the general suite.
 P12K = ["allergy.spec.ts", "layout.spec.ts", "password.spec.ts"]
 ASSIST = ["assist.spec.ts"]
+CART = ["cart.spec.ts"]
 
 
 def browser_suite(args=()):
@@ -102,9 +103,9 @@ def browser_suite(args=()):
     # Each batch has a fresh disposable API and database; production limits
     # remain active for every browser test.
     existing = [path.name for path in sorted((web / "tests").glob("*.spec.ts"))
-                if path.name not in {"p12.spec.ts", *P12K, *ASSIST, *CLOCKED}]
+                if path.name not in {"p12.spec.ts", *P12K, *ASSIST, *CART, *CLOCKED}]
     batches = [list(args)] if args else [
-        existing, ["p12.spec.ts"], P12K, ASSIST, *([name] for name in CLOCKED)
+        existing, ["p12.spec.ts"], P12K, ASSIST, CART, *([name] for name in CLOCKED)
     ]
     result = 0
     for batch in batches:

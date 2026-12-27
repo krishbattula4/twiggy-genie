@@ -386,3 +386,8 @@ P16 release, 2026-12-27: the owner approved the push and a backend deployment af
 server. It went back to the previous version, corrected that pattern and three older kinds, tested everything again and released
 `ad0d702`. Its first correction changed how some allergy warnings were read. A comparison with the old patterns caught that before
 the commit. The pattern was not the cause of the dropped connections, which continued on the way to the website.
+
+Cart speed, 2026-12-27: the owner noticed the lag while testing the live website and asked for a narrow fix. Claude Code measured the
+network, the server and the page, found that the website itself was waiting, and changed only the website. Its first test for past-order
+suggestions failed because its own stand-in for the order list did not match the real address. The owner approved the push and a
+website deployment after CI. AI was simulated in these tests, with no model request.
