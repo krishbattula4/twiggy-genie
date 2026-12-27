@@ -6,7 +6,7 @@ India AI Open 2026 · Sitanshu
 
 Twiggy Genie is a food ordering app with a chat assistant. Ask for food in English, Hindi or Hinglish. Genie searches the catalog, edits the cart, shows a priced review and waits for approval before it orders. It works through the same eight MCP tools that outside clients can use. All orders are simulated: no payment, no restaurant and no real delivery.
 
-[Quick start](#evaluator-quick-start) · [Turn on AI](#turn-on-ai-assistance) · [Demo prompts](#demo-prompts) · [Limits](#good-to-know) · [Test MCP](#test-mcp) · [Evaluation](#evaluation) · [Run locally](#local-checks) · [Architecture](ARCHITECTURE.md)
+[Quick start](#evaluator-quick-start) · [Turn on AI](#turn-on-ai-assistance) · [Demo prompts](#demo-prompts) · [Features](#feature-status) · [Limits](#good-to-know) · [Test MCP](#test-mcp) · [Evaluation](#evaluation) · [Run locally](#local-checks) · [Architecture](ARCHITECTURE.md)
 
 ## Evaluator quick start
 
@@ -55,6 +55,25 @@ We wrote these prompts for this page. On 2026-12-26 we ran the first 14 rows off
 | Microphone and speaker buttons in the chat | Voice input and spoken replies, where the browser supports them |
 
 Start the two Hinglish rows after `shellfish` with a new account. A spending limit or allergy typed in chat stays active until an order is placed or the chat and cart are cleared.
+
+## Feature status
+
+Everything below is live. All ordering is simulated.
+
+| Feature | Status | Note |
+| --- | --- | --- |
+| Accounts, profile, delivery address, diet, allergies and budget | Working | Each customer sees only their own data |
+| Restaurant search, menus, cart, checkout, tracking and cancellation | Working | Closed restaurants cannot take orders |
+| MCP server with eight typed tools | Working | Tested with the official Python and TypeScript clients, Inspector and Claude Code. The organizer's own client is untested |
+| Genie chat over several turns | Working | Unusual wording can still be misread |
+| Diet, allergy and budget rules, confirmation ID, second approval above ₹2,000 | Working | Enforced in server code, not by the model |
+| Evaluation of the 40 official intents | Working | 34 pass. [Results](#evaluation) |
+| Streamed replies with tool steps, past-order memory, live order tracking | Working | Memory is off until the customer turns it on |
+| Voice, Hinglish, group orders, suggestions for the time of day | Working | Voice depends on the browser |
+| Model suggestions through Cloudflare Workers AI | Working, optional | Off until the customer enables it, with [daily limits](#good-to-know) |
+| Model help with unclear messages | Off | It did not pass its live check |
+
+The [requirements record](docs/requirements-checklist.md) has the evidence for each row.
 
 ## Good to know
 
@@ -109,6 +128,26 @@ All figures are our own measurements, not organizer scores. The results measure 
 We observed zero constraint violations in all four.
 
 A newer layer for everyday requests, such as "I had a long day, surprise me", is on in production without model help since 2026-12-26. It raised a sealed set of 115 requests from 34 to 105 correct. The same author wrote that set. Letting the model help with unclear messages failed its live check on 2026-12-27, with 5 of 10 correct and one unrequested cart change. A [second check](docs/understanding.md#second-live-check-2026-12-27-safe-but-not-passed) on the next version was safe, with 8 of 12 correct and no cart change, but local code alone gets 7 and the rule asked for 3 more. That setting stays off. A later audit corrected how allergies, budgets and food names are read, and showed that unusual wordings can still be misread. The current version also understands remarks about an order: 122 of 180 new messages from a separate assistant, against 69 before. See [Understanding everyday requests](docs/understanding.md).
+
+### Latest release: P18, 2026-12-27
+
+This release changed only the backend and uses no model.
+
+- **Numbers:** a clock time no longer counts plates. "Add the first one, I'm eating at 5" adds one.
+- **Several dishes at once:** all are added or none. If one breaks a limit, Genie names it. MCP clients can do the same with the optional `also` field of `add_to_cart`.
+- **Follow-up questions:** Genie remembers the dish being discussed and answers from the menu. It describes an allergen as "not listed", never as absent.
+- **Limits beside other words:** an allergy, diet or budget stated next to another request is kept.
+
+Separate AI assistants that had not seen the code wrote new test messages. Both versions were scored before anyone working on the code read them.
+
+| New messages, no model | Previous version | P18, first score |
+| --- | --- | --- |
+| Single messages | 83 of 120 (69%) | 91 of 120 (76%) |
+| Conversation turns | 66 of 153 (43%) | 91 of 153 (59%) |
+| Wrong cart changes | 2 | 2, both corrected before release |
+| Unapproved orders or broken limits | 0 | 0 |
+
+The conversations missed our 75 to 80% target. The released version scores 105 and 130 on the same sets, but only after we had read them, so those are not independent results. See [the P18 record](docs/understanding.md#p18-2026-12-27-numbers-several-dishes-and-follow-up-questions).
 
 ### How Genie decides
 
