@@ -4,7 +4,7 @@
 
 This section describes the app now. Everything below it is a dated record. Words such as "pending", "disabled" and "not deployed" there describe that date.
 
-Production: website on Vercel, backend on Render, backend at `ad0d702` and website at `34733c3`, both since 2026-12-27, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
+Production: website on Vercel, backend on Render, backend at `ad0d702` and website at `76e54d3`, both since 2026-12-27, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
@@ -66,6 +66,21 @@ Measured on the testing computer against a local backend, old and new build at t
 Saving a change on the server takes as long as before, about 210 to 250 ms here. Changing the cart through chat is not faster.
 
 Browser tests: 99 of 99 with the settings CI uses. Ten are new, and nine of those fail on the old build. With `GENIE_UNDERSTANDING` on, five older tests failed that afternoon, on the old build in the same way as on the new one. They allow three searches for "show food", and Genie made four. The tests were not changed.
+
+**Hosted, after the release at 17:05 IST.** Commit `76e54d3`, CI passed first. The live website was measured with the same script just before and just after, on a desktop and a phone screen (processor four times slower), five rounds each. Median, from the tap to the drawn cart:
+
+| Live website | Desktop, before | Desktop, after | Phone, before | Phone, after |
+| --- | --- | --- | --- | --- |
+| Add | 234 ms | 13 ms | 251 ms | 36 ms |
+| Increase | 205 ms | 13 ms | 286 ms | 34 ms |
+| Decrease | 227 ms | 12 ms | 265 ms | 39 ms |
+| Replace cart | 219 ms | 19 ms | 324 ms | 66 ms |
+| Remove | 219 ms | 10 ms | 310 ms | 42 ms |
+| Four quick taps that counted | 2 of 4 | 4 of 4 | 2 of 4 | 4 of 4 |
+
+The server confirms a single change after about 200 to 300 ms, as before. After every round the cart on the server was compared with the one on the screen. Also checked live on both sizes: Review order stays blocked until the cart is saved, a double click adds one item, a refused increase over the budget leaves the saved cart, a lost connection brings the saved cart back, and a cart changed in another tab is never overwritten or replaced. One desktop check failed at first because the script looked before the second tab had loaded its cart. Repeated four times, the cart appeared within 0.11 seconds. The whole customer journey passed 24 of 24 checks on each size. No model request: the usage ledger is unchanged.
+
+An open tab does not follow another tab by itself. It catches up at the next cart change, with the refresh button or after signing in again. That was so before.
 
 `npm audit` now names 9 packages (1 low, 7 moderate, 1 critical), after 0 earlier. This fix changed no package. All are development tools, the local Vite server and the linter. The packages in the website itself have 0. The tools were not upgraded in this fix.
 
