@@ -286,6 +286,58 @@ What was fixed before the run:
 
 **Recovery stays off for customers.** The faults behind the five wrong answers of the first check are corrected. In the second check no cart changed, but the model improved only one answer in twelve. When the first check's twelve prompts are replayed with a stand-in that repeats the model's choices, all twelve now end in a wanted result, and no cart changes. Two are answered without the model. That is a simulation, not a measurement of the model.
 
+## P16, 2026-12-27: remarks about an order
+
+**Remarks about an order.** `remarks.py` tells apart finishing an order, putting it off, doubting the amount, disliking the
+dish, asking about quality, asking what was chosen, and passing on news. It works on the shape of a sentence in English, Hindi and
+Hinglish, not on stored sentences. Each reading leads to an answer, a question, replacements to choose from or a review. None
+changes a cart or places an order.
+
+| Set | Deployed `96150e8` | P16 |
+| --- | --- | --- |
+| 180 new messages, sealed and scored once | 69 right (38%) | 122 right (68%) |
+| Of these, 30 that finish an order | 3 | 22 |
+| Needless or wrong questions in the 180 | 48 | 26 |
+| Unrequested cart changes in the 180 | 1 | 1, corrected before the release |
+| 268 earlier messages, used while tuning | 116 | 208 |
+| Both live checks replayed, 24 prompts, **simulated** model | 19 | 23 |
+
+The sealed messages came from a separate assistant that did not see the code. Its background did mention two example phrases
+and the weak areas, so the set is independent but not perfectly blind. After the corrections it led to, the same set gives 139,
+which is no longer an independent result.
+
+**News that emptied a cart.** Up to `96150e8`, news told in the words of an order could empty the cart: "main ab nikal raha hoon"
+(I am leaving now), "she removed me from the group", "my plate is empty now". Three sets were written for this and scored on both
+versions. The author was Claude Code, so they are new but not independent.
+
+| New messages beside a filled cart | Emptied by `96150e8` | Emptied by P16 |
+| --- | --- | --- |
+| First set, 36 of news | 0 | 0 |
+| Second set, 39 of news, short and in common words | 20 | 2, both English |
+| Third set, 34 of news, after the English correction | 6 | 0 |
+| 54 real requests in the three sets | 51 done, 3 asked about | the same |
+
+The first set was too easy to show the fault, and the second found that the first correction missed English. Both are kept here.
+P16 now treats a cart verb that reports something, or "empty" as a description, as news. "Empty it" and "I want this removed"
+still work.
+
+**Why so little reaches the model.** Of the 180 sealed messages 12 reached it on the deployed version. Of the unclear ones that
+stayed, about three in four held a word outside the public list. The rest were about people, places, health or habits.
+
+- Sending the message with each hidden word replaced by a marker was tested and rejected. It would have sent something from 131
+  of 470 private messages, because the remaining words still tell the story.
+- About 190 reviewed everyday words were added instead. All 470 private messages still stay here. When first scored, 15 of the 180 reached the
+  model.
+- Local code was already right for 7 of those 15. So a perfect model could improve at most 8 of 180 answers, about 4%.
+
+**Every answer the model may give.** 24 prompts were replayed with each permitted tool and value, 336 runs. The cart never
+changed and nothing was ordered.
+
+**Free allowance, advice only.** Each request is charged at least 200 neurons, so 9,000 allow 45 a day. The 22 requests of
+the two checks used 20.9 on average and 38.0 at most. Charging a finished request its measured use, but at least 75, would allow
+about 112 a day. Unfinished requests would still count 200, and the 9,000 limit would still hold. This needs a code change and
+approval. It is not needed while about one message in twelve is eligible.
+
 ## Turning it on and off
 
 1. Done on 2026-12-26: website and backend deployed with both settings unset.

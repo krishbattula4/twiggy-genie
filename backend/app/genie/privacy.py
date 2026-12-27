@@ -13,7 +13,7 @@ therefore neither hide a private word nor invent one. No list recognises every p
 import re
 import unicodedata
 
-from .words import FOOD, MEANINGS, OFF_TOPIC, SENDABLE
+from .words import EVERYDAY, FOOD, MEANINGS, OFF_TOPIC, SENDABLE
 
 _DIGIT = (
     "zero|oh|one|two|three|four|five|six|seven|eight|nine|double|triple|"
@@ -245,7 +245,8 @@ def sendable_words(raw, tidied, words, typed):
             return None  # A guess about what was meant is not something the customer said.
         # The strict parser's spelling is undone, so the model reads what the customer meant.
         word = {"describe": "about", "dont": "not"}.get(word, word)
-        shown = word if kind == "word" and word in SENDABLE or word in _INFLECTED else (
+        public = kind == "word" and word in SENDABLE or kind == "other" and word in EVERYDAY
+        shown = word if public or word in _INFLECTED else (
             "NONFOOD" if word in OFF_TOPIC  # That it isn't food matters. Which subject does not.
             else "PEOPLE" if word in _PARTY
             else {"number": "NUMBER", "dish": "DISH", "option": "OPTION"}.get(kind)

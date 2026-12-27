@@ -266,7 +266,28 @@ KNOWN = frozenset().union(*MEANINGS.values()) | GLUE | YES
 _LOCAL_ONLY = YES | _set(
     "namaskar bhai sir yaar genie he she they their people everyone minutes cook cooking hour"
 )
-SENDABLE = KNOWN - _LOCAL_ONLY
+# Everyday words the local reader has no meaning for but a model can use: they compare, connect or
+# judge. Reviewed one by one: none names a person, place, date, body, belief, amount or subject.
+# They stay unknown to the local reader, and are never changed into another word.
+EVERYDAY = _set(
+    "after again already alike along although because better besides both bigger smaller choice "
+    "choices choosing compare compared confused confusing continue decided deciding decision did "
+    "difference dull each early either exciting expected finally flavour flavours "
+    "flavor flavors forgetting forgot full fully fun happen happens happening hoping "
+    "interesting kinds like maybe meh missed missing most move moving nicer nicely normal often "
+    "ones oily particular plenty portion portions prefer proper properly quality rather "
+    "right same saucy see seem seems share since size sizes soggy sound sounded "
+    "special spare step still stuck such suit suits surely taste tastes tasted tempting "
+    "tough typical unsure variety well while wish wonder wondering wrong yourself "
+    "aage aisa aise aisi alag arre bataiye behtar behtareen bilkul chal chalo chalein chaliye "
+    "cheez cheezein chuna chunna dekh dekho dekhna dekhte dikhta dikhte dikhaiye doosra "
+    "dusre ekdum hoga hogi hota hoti inme inmein itne itni jaise jaisa jaisi jaye jaaye jaldi "
+    "kaafi kaisa kaisi kaunse kis kisi kyu lag lage lagti lagte laga lekin lena lete leti le "
+    "magar mangwa mangao maza maja mil milta naya nayi naye padega pasand phir fir sach saath "
+    "samajh shayad soch socho tareeka thoda thodi thode tum tumhi tumhe waisa waise waisi wahi "
+    "yahi zara zaroor"
+)
+SENDABLE = (KNOWN | EVERYDAY) - _LOCAL_ONLY
 HINDI = _set(
     "bhook bhookh bhukh bhooka bhookha khana khaana khane khaane kha khau khaun khaye khaao "
     "khilao kuch batao koi dikhao mann abhi waqt samay nashta naashta nashte naashte subah "
@@ -330,7 +351,7 @@ OFF_TOPIC = _set(
     "story stories essay homework code coding program python javascript math maths equation "
     "calculate translate translation president minister capital country countries stock stocks "
     "bitcoin crypto flight flights train trains ticket tickets taxi cab game games video videos "
-    "politics election horoscope lottery car laptop history geography science"
+    "politics election horoscope lottery car laptop history geography science gaana gaane"
 )
 # Help topics, most specific first. The answers live beside the assistant.
 TOPICS = {name: _set(text) for name, text in {
@@ -379,8 +400,8 @@ REAL_WORDS = _set(
     "past coast deer dear tear spell smell deal base bass lover thick lather chart sleep hat theme "
     "chose tried meat hoti hota hote band dono maida atta jaan wahi yahi vahi kahi rahi jaana jana "
     "jane jean jeans "
-    "khata khati khate dost dosto"
-)
+    "khata khati khate dost dosto haal"
+) | (EVERYDAY - {"nayi"})
 ALLOWANCE = _set("ok okay fine allowed safe alright again back theek")
 ORDINALS = {
     "1st": 1, "pehle": 1, "2nd": 2, "dusre": 2, "doosre": 2, "doosri": 2, "3rd": 3, "teesri": 3,

@@ -79,6 +79,21 @@ _SUPPOSED = re.compile(
     r"too (?:many|much)|zyada hai|(?:was|were) (?:going|about)|"
     r"if (?:it|i|we|you|that|there|they)|cannot|can't|cant|"
     r"(?:i|we|they|he|she|that) would(?! (?:like|love)))\b"
+    # "Main office se nikal gaya" is about somebody leaving. "Isko nikal do" is an instruction.
+    r"|\bnikal (?:hi |bhi |to |toh )?(?:ga[eiy]\w*|rah\w+|chuk\w+|aay?\w*|pad\w*|jaa?\w*|jaun\w*)\b"
+)
+# "They removed us", "it is empty outside", "road khali hai", "usne sofa hataya": news in the words
+# of an order. Somebody did it, or something is. "I want it removed" and "empty it" ask for it.
+_REPORTED = re.compile(
+    r"\b(?:i|we|he|she|they|you|who|someone|somebody|everyone|everybody|nobody|people|and)"
+    r"(?: (?:have|has|had|just|already|all|also|even|then|finally|accidentally|almost|never))* "
+    r"(?:removed|deleted|dropped|cleared|emptied|skipped|scrapped|scratched|discarded|added|"
+    r"doubled|halved|reduced|took|taken|threw|thrown|got rid)\b"
+    r"|\b(?:is|are|was|were|be|been|looks?|looked|feels?|felt|seems?|seemed|so|very|got|gets)"
+    r"(?: (?:so|very|really|quite|totally|completely|all|almost|half|not|now))* (?:empty|clear)\b"
+    r"|'s (?:so |all |quite )?(?:empty|clear)\b"
+    r"|\bkhali (?:hai|hain|tha|thi|the|ho ga\w+|pad\w+|lag\w+|rah\w+)\b"
+    r"|\b(?:hata|nikal|nikaal) (?:di(?:ya|ye)?|li(?:ya|ye)?)\b(?! ja)|\bhat (?:ga\w+|chuk\w+)\b"
 )
 _DENIED = re.compile(  # "Never said I wanted another one"
     r"\b(?:never|did(?: not|n't)|dont|don't|do not) (?:remember )?"
@@ -775,7 +790,10 @@ def bare(m):
 
 def supposed(m):
     """Talk about a change that might be, or was: reported, imagined, put off or regretted."""
-    return bool(_SUPPOSED.search(m.text) or _DENIED.search(m.text))
+    # A repair can turn "removed" into "remove", so what was typed is read as well.
+    return bool(_SUPPOSED.search(m.text) or _DENIED.search(m.text)) or any(
+        _REPORTED.search(text) for text in (m.text, seen(m.raw))
+    )
 
 
 def refused(m):

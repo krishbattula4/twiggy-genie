@@ -373,3 +373,10 @@ too many at once, so they were repeated one at a time. A separate assistant that
 check, and Claude Code prepared the check without reading them. The owner supplied the private settings and read the Cloudflare
 usage, 241.4 neurons before the run. The check then ran once with 12 model requests and an estimated 224 neurons. It was safe but
 did not pass: 8 correct against 7 for local code. Nothing was retried or scored again. No migration or production setting change.
+
+P16, 2026-12-27: the owner asked for better understanding, a study of what may reach the model, and advice on the free
+allowance. Claude Code wrote and tested the change. Two separate assistants wrote the new conversation and privacy sets, which
+Claude Code opened only after the code was fixed. The conversation set exposed a cart change nobody asked for, present in the live
+version too. Eight browser specs first failed because Claude Code had not given them the right tool address, and it reported one of
+them as passed by mistake. The whole suite was then repeated and passed. Before the release, new messages showed that the first
+correction had missed English, so it was extended and everything was tested again.

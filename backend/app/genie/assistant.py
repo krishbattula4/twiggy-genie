@@ -21,7 +21,7 @@ from ..p9.time_aware import (
     classify_meal_period,
     parse_open_hours,
 )
-from . import advisor, consent, everyday, nothing, orders, store
+from . import advisor, consent, everyday, nothing, orders, remarks, store
 from .commands import command
 from .controller import Controller, pick, singular
 from .exchange import Traded, exchange
@@ -201,6 +201,12 @@ TALK["unhappy"] = (
     "Sorry about that. Tell me what you'd like instead: a dish, a price, or something like "
     "“less spicy”.",
     "Maaf kijiye. Batayein kya chahiye: koi dish, daam, ya jaise “kam teekha”.",
+)
+TALK["quality"] = (
+    "Menus here don't record freshness, portion size or how a dish is made, so I won't guess. "
+    "I can compare price, rating, spice level, delivery time and listed allergens.",
+    "Menu mein taazgi, portion size ya banane ka tareeka nahi likha, isliye main andaza nahi "
+    "lagaunga. Daam, rating, spice level, delivery time aur listed allergens bata sakta hoon.",
 )
 TALK["own_only"] = (
     "I can only see your own cart and orders, never anyone else's.",
@@ -460,6 +466,14 @@ class Assistant(Controller):
             )
         if scene.lines and (everyday.orders_now(m) or not previous and everyday.next_step(m)):
             return await self.do_review(None, m, scene, plan)  # Only ever a review, never an order.
+        if scene.lines and not previous:
+            if remarks.finished(m):
+                return await self.do_review(None, m, scene, plan)  # A review orders nothing.
+            if remarks.doubts_amount(m) and not (editing or requested(m) and not m.asking):
+                self.memory.pop("pending", None)
+                raise Ask("quantity")
+            if remarks.recalls(m):
+                return await self.do_cart(Reading("cart", True, "total"), m, scene, plan)
         if plan and self.settled(plan, m, scene):
             if avoiding(m) and plan.operation == "search" and not plan.query:
                 await self.keep_out(m)  # Say it was heard before showing what is left.
@@ -471,8 +485,12 @@ class Assistant(Controller):
             reading = Reading("search", True, food, wish=wanted or Wish()) if food else Reading(
                 "suggest", True, "avoid", wish=wanted or OPEN
             )
+        if not previous and (reading is None or not reading.sure and reading.kind in {
+            "suggest", "search", "stay",  # A cart change that was heard is asked about as before.
+        }):
+            reading = remarks.remark(m, scene) or reading
         if not (reading and reading.sure):
-            reading = await self.consult(m, scene, reading) or reading
+            reading = await self.consult(m, scene, reading) or remarks.aside(m, scene, reading)
         self.memory.pop("pending", None)
         late = self.memory["limits"].get("max_eta_minutes")
         if reading is None and late and late != self.earlier.get("max_eta_minutes"):
@@ -488,7 +506,7 @@ class Assistant(Controller):
                 "Kya khana hai?",
             )
         if reading is None:
-            raise Ask("intent" if scene.lines and not m.unknown else "dish")
+            raise Ask("intent" if scene.lines and not m.slips else "dish")
         await self.follow(reading, m, scene, plan)
 
     @staticmethod
@@ -679,7 +697,13 @@ class Assistant(Controller):
     def adopt(proposal, m, scene, local):
         """Turn a model choice into a host reading, or None when it contradicts the message."""
         args = proposal.args
-        refusing = m.negative or m.any("hesitate", "leave")
+        # "I think" introduces an opinion. "Nothing more" refuses only what would come next.
+        unsure = m.any("leave") or bool(set(m.words) & (MEANINGS["hesitate"] - {"think"}))
+        refusing = m.negative and not remarks.finished(m) or unsure
+        if scene.lines and proposal.name in {advisor.PREVIEW, advisor.EDIT} and (
+            remarks.doubts_amount(m)
+        ):
+            return Reading("ask", True, "quantity")  # Too much or too little is not yet a number.
         if proposal.name == advisor.SEARCH:
             stated = local.wish if local else Wish()
             if m.dish and local and local.kind == "search":

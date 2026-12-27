@@ -46,6 +46,21 @@ In English these warnings usually lead to a question about the allergy, and Geni
 
 **A failed run, kept on record.** Three hosted checks were first run together. The server accepts three chat turns at a time and refused the rest, so 18 of 40 intents ended in an error, and the ordering check stopped on a dropped connection. The log shows no restart. Both were repeated alone and passed.
 
+### P16, 2026-12-27: local results, not released
+
+| Check | Result |
+| --- | --- |
+| Backend tests | 1,328 passed and 1 skipped, in each of three modes. MCP tests are included |
+| Official set, offline | 34 of 40 and no violations, as before. The other six ask for food or a restaurant the catalog does not have |
+| Adversarial set, offline | 19 of 19 on the official catalog, no violations |
+| New sealed messages | 122 of 180, against 69 on the deployed version |
+| Private messages that would leave | 0 of 470, of which 160 are new and sealed |
+| Browser tests | 89 of 89, with the better reading on and off |
+| Dataset, lint, types, build, npm audit | Passed, 0 known vulnerabilities |
+
+Details are in [understanding](understanding.md#p16-2026-12-27-remarks-about-an-order). No model request, deployment, migration or
+setting change was made.
+
 ### Second live check of model help, 2026-12-27: not passed
 
 Run once against `96150e8` with the owner's approval: 12 of 12 requests answered, 8 correct with the model, 7 locally, 0 worse, 0 violations and an estimated 224 neurons. The rule asked for at least 3 more than local code. `GENIE_RECOVERY` stays off. [Every prompt and result](understanding.md#second-live-check-2026-12-27-safe-but-not-passed)
