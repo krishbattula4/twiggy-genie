@@ -4,7 +4,9 @@
 
 **Released 2026-12-26.** The consent line, consent that survives renewal and the [understanding layer](understanding.md#turning-it-on-and-off). `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off.
 
-**Released 2026-12-27, morning. This is the current backend and website.** [Everyday wordings and direct orders](understanding.md#everyday-wordings-and-direct-orders-p15), one group per attempt, waiting for a sleeping server, and stored photos, commit `34733c3`. Backend first, then the website, because the older backend refuses the new field for groups. No migration or setting change. The [hosted checks](requirements-checklist.md#p15-release-2026-12-27) passed except one allergy wording. To undo it, redeploy the website at `515a655` first, then the backend at `d9f6b13`.
+**Released 2026-12-27, 09:17 IST. This is the current backend.** Foods that do something to the body count as [warnings](requirements-checklist.md#p151-release-2026-12-27), commit `96150e8`. Backend only: no migration, no setting change and no website change. The hosted checks passed. To undo it, redeploy the backend at `34733c3`. The website can stay.
+
+**Released 2026-12-27, morning. This is the current website.** [Everyday wordings and direct orders](understanding.md#everyday-wordings-and-direct-orders-p15), one group per attempt, waiting for a sleeping server, and stored photos, commit `34733c3`. Backend first, then the website, because the older backend refuses the new field for groups. No migration or setting change. The [hosted checks](requirements-checklist.md#p15-release-2026-12-27) passed except one allergy wording. To undo it, redeploy the website at `515a655` first, then the backend at `d9f6b13`.
 
 **Released 2026-12-27, night.** Swaps by name, whole menus by default and [limits said in unusual ways](understanding.md#a-second-opinion-on-unusual-limits), commit `d9f6b13`. Backend only: no migration, no website change, no new dependency or setting. The [hosted checks](requirements-checklist.md#p142-release-2026-12-27) passed. To undo it, redeploy the backend at `515a655`.
 

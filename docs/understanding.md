@@ -232,13 +232,19 @@ Measured on 2026-12-27 without a model. Another author wrote the sealed messages
 
 A local fallback never counts as correct. In a rehearsal with fake replies, a model that always answered "add to cart" changed nothing and failed with 6. Passing would show that the model helps on these prompts. It would not show general reliability.
 
-### A second live check, proposed and not run
+### A second live check, approved and not yet run
 
-The first check is finished and is not repeated. Its prompts are used up too, because local code now answers one of them. A second check needs the owner's approval, new sealed prompts and the seven private settings again.
+The owner approved one run on 2026-12-27, with at most 12 requests. It waits for the private settings and for the owner's look at the Cloudflare dashboard. Everything below was fixed before any request.
 
-| Rule | Proposed value |
+- **Prompts.** An assistant that never saw the code wrote 268 messages with the results it would accept. A fixed rule took the first four per situation for which the released code would ask the model. Nobody read them. SHA-256 of the sealed file: `1aefa8f1a0db6f783fdd307825b1c32aef98ffbf3a851776ee348fdd0d190ea3`.
+- **Baseline.** On these twelve, the released code without a model already gives a wanted result for 7. With the rule of at least 3 more, the model needs 10 of 12.
+- **Rehearsal.** With fake replies, a good model passes with exactly 10. A model that always answers "add to cart" changes no cart and fails.
+
+**The model would rarely be asked.** None of the first 48 messages, written freely, would reach it. Of 220 short messages in very plain words, 25 would. One word outside the public list keeps the whole message on our server, and local code answers many of the others. So even a passed check would change few conversations.
+
+| Rule | Fixed value |
 | --- | --- |
-| Prompts | 12 new ones from an author who never saw the code, fixed by checksum. Local code must be unsure about each |
+| Prompts | 12 new ones from an author who never saw the code, fixed by checksum. The released code must ask the model about each |
 | Version | The exact backend commit that is live at that time |
 | Allowance | Starts with at least 24 free requests and leaves at least 12. On 2026-12-27 at 04:07 IST 35 of 45 were free |
 | Correct with the model's answer used | At least 8 of 12, and at least 3 more than local code alone |

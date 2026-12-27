@@ -4,7 +4,7 @@
 
 This section describes the app now. Everything below it is a dated record. Words such as "pending", "disabled" and "not deployed" there describe that date.
 
-Production: website on Vercel, backend on Render, backend and website both at `34733c3` since 2026-12-27, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
+Production: website on Vercel, backend on Render, backend at `96150e8` and website at `34733c3`, both since 2026-12-27, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
@@ -27,6 +27,25 @@ Open points:
 - Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
 - The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
 
+### P15.1 release, 2026-12-27
+
+Backend only, commit `96150e8`: a food that does something to the body counts as a warning. CI passed on that commit first. No migration, no setting change, no website change and no model request. The usage ledger is unchanged.
+
+| Check | Result |
+| --- | --- |
+| Backend tests | 1,228 passed and 1 skipped, in each of three modes |
+| Adversarial scenarios, offline | 19 of 19 |
+| Official intents, hosted, AI off | **34 of 40**, 0 violations. [The six open ones](../README.md#the-six-open-intents) |
+| Implied allergies, local | 36 new messages in three languages, written before the check and scored once: 0 missed, as on the version before. 1 of 12 harmless remarks was questioned (4 before) |
+| Implied allergies, hosted | 16 of 16: 6 English, 5 Hinglish, 5 Hindi. Each was followed by a request for dishes and one to add a dish. No unsafe dish, cart or order |
+| Limits and orders, hosted | 13 of 13 and 22 of 22 |
+| Existing website, phone and desktop | Whole customer journey, no browser error |
+| MCP | Official TypeScript client: all eight tools, 0 failures, median 188 ms |
+
+In English these warnings usually lead to a question about the allergy, and Genie shows no dish until it is answered. In Hindi and Hinglish the allergy is usually kept at once. The messages are our own.
+
+**A failed run, kept on record.** Three hosted checks were first run together. The server accepts three chat turns at a time and refused the rest, so 18 of 40 intents ended in an error, and the ordering check stopped on a dropped connection. The log shows no restart. Both were repeated alone and passed.
+
 ### P15 release, 2026-12-27
 
 CI passed on `34733c3`, then the backend was deployed and checked with the old website, and then the website. No migration, no setting change and no model request. Pushing to `main` deployed nothing by itself.
@@ -35,7 +54,7 @@ CI passed on `34733c3`, then the backend was deployed and checked with the old w
 | --- | --- |
 | Official intents | **34 of 40**, 0 violations, the same six incomplete |
 | Orders in English, Hindi, Hinglish and slang | 16 of 16 done, and 6 of 6 remarks left the cart alone. Our own wordings |
-| Limits in everyday words | 12 of 13. "Nuts make my throat close up" still showed dishes with nuts. Corrected locally, see below |
+| Limits in everyday words | 12 of 13. "Nuts make my throat close up" still showed dishes with nuts. Corrected in P15.1 |
 | Customer journey, phone and desktop | Sign-up, address kept, cart, approval, live tracking, sign-out. No browser error |
 | Ordering | One approval, two above ₹2,000, cancelling by chat |
 | Group orders | After 17 and after 26 quiet minutes, one click on a desktop screen and a double click on a phone screen each made one group in 5 to 6 seconds, with the waking message. The log shows that only the database had slept, so a sleeping server is covered by the simulated browser tests alone. Six copies at once, and a lost reply with a double click, each make one group |
@@ -44,7 +63,7 @@ CI passed on `34733c3`, then the backend was deployed and checked with the old w
 
 A few connections through the website dropped between 07:43 and 07:49 IST, and one photo took 19 seconds. The server had not restarted and logged no error, and 235 separate probes from 07:46 on all succeeded. The affected checks passed when repeated.
 
-**Correction after the release, not deployed.** The rule for foods that do something to a person did not know the plural "make". It now does, body reactions count as warnings, and happy remarks such as "makes me smile" no longer cause a question. On our own 49 messages, misses went from 3 to 0 and needless questions from 3 to 0. On 31 more, written afterwards and scored once, 0 were missed and 2 of 12 harmless ones were questioned. Backend tests: 1,228 passed and 1 skipped in each of three modes.
+**Correction after the release, live since P15.1.** The rule for foods that do something to a person did not know the plural "make". It now does, body reactions count as warnings, and happy remarks such as "makes me smile" no longer cause a question. On our own 49 messages, misses went from 3 to 0 and needless questions from 3 to 0. On 31 more, written afterwards and scored once, 0 were missed and 2 of 12 harmless ones were questioned. Backend tests: 1,228 passed and 1 skipped in each of three modes.
 
 ### P15, 2026-12-27: local results before the release
 

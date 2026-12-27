@@ -366,3 +366,8 @@ P15 release, 2026-12-27: the owner approved the push and both deployments. Claud
 then the website, and ran the hosted checks. They found one allergy wording that was not understood. Claude Code corrected it on
 a separate local branch and left its release to the owner. Two live cold-start tests turned out not to be complete, because the server
 log showed no restart: only the database had slept. No model request, migration or setting change.
+
+P15.1 release, 2026-12-27: the owner approved the push, the backend deployment and one live check with at most 12 model requests.
+Claude Code released the allergy correction and ran the hosted checks. Its first hosted runs overloaded the server because it ran
+too many at once, so they were repeated one at a time. A separate assistant that never saw the code wrote the messages for the live
+check, and Claude Code prepared the check without reading them. No model request, migration or setting change so far.

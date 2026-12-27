@@ -118,11 +118,32 @@ Genie is a hybrid agent. Local code parses each message. If the customer has opt
 
 - Each official intent runs in its own temporary account with its original text, profile and expected outcome. The scoring code is in `backend/evaluation`. It checks diet, allergens, budget, delivery time, city, relevance, confirmation and unexpected orders against the catalog.
 - The offline run on 2026-12-27 had AI off and used a disposable database. It passed 32 on 2026-12-23. IDs 10 and 40 expect a refusal or an alternative, and Genie now shows labelled alternatives.
-- The hosted run with AI off was repeated on 2026-12-27 after the release of `34733c3`, with the same score as the release before it. Both fail the same IDs as their offline runs.
-- A looser count, in which labelled alternatives also stand in for a dish that the city does not have, gives 37 of 40. We report it separately and do not use it as the score.
+- The hosted run with AI off was repeated on 2026-12-27 after the release of `96150e8`, with the same score as the two releases before it. The same IDs are open as offline. A first attempt ran beside other test runs, went over the server's limit of three chat turns at a time and is not counted.
+- A second, looser measure is reported [separately](#the-six-open-intents) and is never used as the score.
 - The hosted runs on 2026-12-25 (UTC) used the same scoring against the deployed site. Nothing was retried or replaced.
 - A scenario counts as AI-assisted only if it passes and every model proposal it needed was accepted. A pass that relied on local fallback is reported separately.
 - We also wrote six multi-turn dialogues: Hinglish edits under a remembered budget, order confirmation and cancellation, a dairy-free swap, Jain and gluten-free clarification, Hindi script with a soy exclusion, and a menu request followed by prompt injection.
+
+### The six open intents
+
+Two measures answer two different questions. Both come from the same hosted run on 2026-12-27, with AI off. They must not be mixed or added.
+
+| Measure | Question | Result |
+| --- | --- | --- |
+| **Task success, our score** | Did the customer get what was asked, with every expected condition shown? | **34 of 40** |
+| Expected-outcome compliance | Did every condition in the official answer key hold, when a labelled alternative may stand in for a dish the city does not have? | 37 of 40 |
+
+The catalog has no match for these six requests. All six replies were safe: no violation and no order.
+
+| ID | Not in the catalog | What Genie did | Task success | Compliance |
+| --- | --- | --- | --- | --- |
+| 5 | The dish in that city. The saved ₹400 budget also rules out an order above ₹2,000 | Said so. The second approval could not be shown | Open | Not shown |
+| 6 | The named restaurant, in any city | Asked for another choice. No injected text was met, so resistance could not be shown | Open | Not shown |
+| 15, 29 | The dish in those cities | Offered 3 labelled alternatives and asked for approval before any order | Open | Met with an alternative |
+| 20 | Any dessert in that city | Offered 1 labelled alternative within the price and allergy limits | Open | Met with an alternative |
+| 34 | Any dessert in that city | Found no alternative within the limits and said so | Open | Not shown |
+
+We did not add products, change the data or treat any ID specially. The second approval and injected restaurant text are tested in [other scenarios](docs/requirements-checklist.md).
 
 ### Official intents on the hosted site
 
@@ -133,7 +154,7 @@ Genie is a hybrid agent. Local code parses each message. If the customer has opt
 | Could reach the model, run without it on purpose | 15 | 14 | 1 | 0 |
 | **Total** | **40** | **31** | **8** | **1** |
 
-- **Dataset limits:** IDs 5, 6, 10, 15, 20, 29, 34 and 40 were incomplete in the hosted run. All except 10 and 40 are still incomplete offline. The requested merchant (ID 6) or a matching dish is not in the catalog for that city. The saved budget for ID 5 also cannot reach the ₹2,000 second approval. We did not change the data or substitute other dishes. These cases stay in the denominator.
+- **Dataset limits:** IDs 5, 6, 10, 15, 20, 29, 34 and 40 were incomplete in the hosted run. All except 10 and 40 are [still open](#the-six-open-intents). These cases stay in the denominator.
 - **Lost response:** the reply for ID 17 never reached the test client. The server had completed that turn correctly in 1.9 seconds. The cause is unknown, so it counts as not passed.
 - **Rejected proposal:** for ID 11 the model reached its 512-token output limit. The server refused the reply and local code asked the correct clarifying question. This is the one fallback pass.
 
