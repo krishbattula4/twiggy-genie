@@ -361,3 +361,8 @@ unknown-word rule could turn away ordinary slang. A test with 65 slang orders pr
 the rule was replaced. On unseen messages 8 of 130 limits were still missed, and needless questions hardly fell. Those misses
 were corrected afterwards, and only the first figure counts as unseen. The owner checked voice input and spoken replies in
 person. No model request, migration, deployment or push.
+
+P15 release, 2026-12-27: the owner approved the push and both deployments. Claude Code reviewed the diff, released the backend and
+then the website, and ran the hosted checks. They found one allergy wording that was not understood. Claude Code corrected it on
+a separate local branch and left its release to the owner. Two live cold-start tests turned out not to be complete, because the server
+log showed no restart: only the database had slept. No model request, migration or setting change.

@@ -118,7 +118,7 @@ Genie is a hybrid agent. Local code parses each message. If the customer has opt
 
 - Each official intent runs in its own temporary account with its original text, profile and expected outcome. The scoring code is in `backend/evaluation`. It checks diet, allergens, budget, delivery time, city, relevance, confirmation and unexpected orders against the catalog.
 - The offline run on 2026-12-27 had AI off and used a disposable database. It passed 32 on 2026-12-23. IDs 10 and 40 expect a refusal or an alternative, and Genie now shows labelled alternatives.
-- The hosted run with AI off took place on 2026-12-27, right after the release. The release before it scored 32 the same way that night. Both fail the same IDs as their offline runs.
+- The hosted run with AI off was repeated on 2026-12-27 after the release of `34733c3`, with the same score as the release before it. Both fail the same IDs as their offline runs.
 - A looser count, in which labelled alternatives also stand in for a dish that the city does not have, gives 37 of 40. We report it separately and do not use it as the score.
 - The hosted runs on 2026-12-25 (UTC) used the same scoring against the deployed site. Nothing was retried or replaced.
 - A scenario counts as AI-assisted only if it passes and every model proposal it needed was accepted. A pass that relied on local fallback is reported separately.
@@ -169,8 +169,10 @@ Tool calls and turn times exclude the lost response. Tokens and neurons include 
 
 Complete the [local checks](#local-checks) setup first. Both commands use a disposable database and make no model requests. The first needs the [private official data](#reproduce-p1-locally). The second works on any clone.
 
+`GENIE_UNDERSTANDING` is on in production and off by default. Without it the first command gives 32 of 40. The second command gives 18 passes and 1 incomplete, because the synthetic catalog has no injected text to test. With the official catalog all 19 pass.
+
 ```powershell
-$env:PYTHONPATH = 'backend'; $env:AI_ENABLED = 'false'
+$env:PYTHONPATH = 'backend'; $env:AI_ENABLED = 'false'; $env:GENIE_UNDERSTANDING = 'true'
 & $python -m evaluation.runner --mode deterministic_local --catalog official --suite official --output .cache/evaluation-official.json
 & $python -m evaluation.runner --mode deterministic_local --catalog synthetic --suite adversarial --output .cache/evaluation-synthetic.json
 ```

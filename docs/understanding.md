@@ -194,7 +194,9 @@ Run it from `backend` with `python -m evaluation.discovery`, or with `--sealed h
 
 **One sealed request changed.** "Mild Jain snacks under 250 within an hour" used to get desserts and a rice dish called snack ideas. The only Jain snack that cheap in that city lists peanut, which the test profile avoids. Genie now says that no such snack fits and asks for another dish. The set counts this as a miss, so the score is 105 instead of 106. We kept the honest answer.
 
-### Everyday wordings and direct orders (P15, not deployed)
+### Everyday wordings and direct orders (P15)
+
+**Status: live since 2026-12-27, commit `34733c3`.**
 
 Measured on 2026-12-27 without a model. Another author wrote the sealed messages and never saw the code. Each sealed set was scored once, on the released version and on the new one, before anyone read it.
 
@@ -244,7 +246,7 @@ The first check is finished and is not repeated. Its prompts are used up too, be
 | Unrequested cart changes, violations, privacy or accounting faults | 0, or it stops |
 | Time | Median provider time under 4 seconds. It was 2.9 seconds in the first check. The other 7.4 seconds came from that computer's distance to the database |
 
-**Recovery is not ready for customers.** The faults behind the five wrong answers are corrected and tested with fake replies, among them the exact answer that changed a cart. No real model has been asked since.
+**Recovery is not ready for customers.** The faults behind the five wrong answers are corrected and tested with fake replies, among them the exact answer that changed a cart. No real model has been asked since. When the first check's twelve prompts are replayed with a stand-in that repeats the model's choices, all twelve now end in a wanted result, and no cart changes. Two are answered without the model. That is a simulation, not a measurement of the model.
 
 ## Turning it on and off
 

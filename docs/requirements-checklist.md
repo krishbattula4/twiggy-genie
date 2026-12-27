@@ -1,10 +1,10 @@
 # Requirements and evidence
 
-## Current status, 2026-12-26
+## Current status, 2026-12-27
 
 This section describes the app now. Everything below it is a dated record. Words such as "pending", "disabled" and "not deployed" there describe that date.
 
-Production: website on Vercel, backend on Render, backend at `d9f6b13` since 2026-12-27, website at `515a655` since 2026-12-26, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
+Production: website on Vercel, backend on Render, backend and website both at `34733c3` since 2026-12-27, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
@@ -20,14 +20,33 @@ Production: website on Vercel, backend on Render, backend at `d9f6b13` since 202
 
 Open points:
 
-- Unusual wordings of a limit can still be missed. On a new sealed set, 4 of 130 were (15 on the version before). [Details](understanding.md#a-second-opinion-on-unusual-limits)
-- Genie sometimes asks about a limit when there is none. In the same set it did so, or kept a limit nobody meant, in 13 of 20 messages chosen to be confusing. That number did not improve.
+- Unusual wordings of a limit can still be missed. On the latest sealed set, 8 of 130 were (13 on the version before). [Details](understanding.md#everyday-wordings-and-direct-orders-p15)
+- Genie sometimes asks about a limit when there is none. In the same set it did so, or kept a limit nobody meant, in 26 of 50 messages without a limit, before the last corrections.
 - The model only suggests a tool. Every accepted suggestion in the live test matched local code.
 - The hosted evaluation runner is private, so others cannot repeat the hosted figures. The offline commands are public.
 - Four short sample requests from the private data were used word for word in one automated test until 2026-12-26. They are now replaced by our own wording. Earlier commits still contain them.
 - The Cloudflare review ends on 2027-01-23. Genie then continues without AI unless it is renewed.
 
-### P15, 2026-12-27: local results, not deployed
+### P15 release, 2026-12-27
+
+CI passed on `34733c3`, then the backend was deployed and checked with the old website, and then the website. No migration, no setting change and no model request. Pushing to `main` deployed nothing by itself.
+
+| Hosted check, AI off | Result |
+| --- | --- |
+| Official intents | **34 of 40**, 0 violations, the same six incomplete |
+| Orders in English, Hindi, Hinglish and slang | 16 of 16 done, and 6 of 6 remarks left the cart alone. Our own wordings |
+| Limits in everyday words | 12 of 13. "Nuts make my throat close up" still showed dishes with nuts. Corrected locally, see below |
+| Customer journey, phone and desktop | Sign-up, address kept, cart, approval, live tracking, sign-out. No browser error |
+| Ordering | One approval, two above ₹2,000, cancelling by chat |
+| Group orders | After 17 and after 26 quiet minutes, one click on a desktop screen and a double click on a phone screen each made one group in 5 to 6 seconds, with the waking message. The log shows that only the database had slept, so a sleeping server is covered by the simulated browser tests alone. Six copies at once, and a lost reply with a double click, each make one group |
+| Photos | All drawn, layout shift 0. A second visit fetches none of them again |
+| MCP | Official TypeScript client: all eight tools, 0 failures, median 393 ms |
+
+A few connections through the website dropped between 07:43 and 07:49 IST, and one photo took 19 seconds. The server had not restarted and logged no error, and 235 separate probes from 07:46 on all succeeded. The affected checks passed when repeated.
+
+**Correction after the release, not deployed.** The rule for foods that do something to a person did not know the plural "make". It now does, body reactions count as warnings, and happy remarks such as "makes me smile" no longer cause a question. On our own 49 messages, misses went from 3 to 0 and needless questions from 3 to 0. On 31 more, written afterwards and scored once, 0 were missed and 2 of 12 harmless ones were questioned. Backend tests: 1,228 passed and 1 skipped in each of three modes.
+
+### P15, 2026-12-27: local results before the release
 
 | Check | Result |
 | --- | --- |
@@ -38,7 +57,7 @@ Open points:
 | Adversarial scenarios | 19 of 19 |
 | Swaps by name | 324 of 324 |
 | MCP | Official Python client in two protocol versions, and the official TypeScript client: all eight tools, 0 failures |
-| Limits and orders in unusual words | [Unseen and tuned results](understanding.md#everyday-wordings-and-direct-orders-p15-not-deployed) |
+| Limits and orders in unusual words | [Unseen and tuned results](understanding.md#everyday-wordings-and-direct-orders-p15) |
 | Dataset | All six source files and four reports match their checksums |
 | Production packages of the website | 0 known vulnerabilities. The router package had 1 high advisory and is removed |
 
