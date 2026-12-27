@@ -118,7 +118,7 @@ Genie is a hybrid agent. Local code parses each message. If the customer has opt
 
 - Each official intent runs in its own temporary account with its original text, profile and expected outcome. The scoring code is in `backend/evaluation`. It checks diet, allergens, budget, delivery time, city, relevance, confirmation and unexpected orders against the catalog.
 - The offline run on 2026-12-27 had AI off and used a disposable database. It passed 32 on 2026-12-23. IDs 10 and 40 expect a refusal or an alternative, and Genie now shows labelled alternatives.
-- The hosted run with AI off was repeated on 2026-12-27 after the release of `ad0d702`, with the same score as the three releases before it. The same IDs are open as offline. After `96150e8`, a first attempt ran beside other test runs, went over the server's limit of three chat turns at a time and is not counted.
+- The hosted run with AI off was repeated on 2026-12-27 after the release of `b6c913e`, with the same score as the four releases before it. The same IDs are open as offline. After `96150e8`, a first attempt ran beside other test runs, went over the server's limit of three chat turns at a time and is not counted.
 - A second, looser measure is reported [separately](#the-six-open-intents) and is never used as the score.
 - The hosted runs on 2026-12-25 (UTC) used the same scoring against the deployed site. Nothing was retried or replaced.
 - A scenario counts as AI-assisted only if it passes and every model proposal it needed was accepted. A pass that relied on local fallback is reported separately.

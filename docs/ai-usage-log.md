@@ -400,3 +400,7 @@ added one plate instead of two. All three are corrected and tested. Its
 own review before the commit found a fourth and worse one: an allergy said beside "give me ten minutes" was dropped. It was corrected, together
 with an older gap of the same kind, and everything was tested again. It also ran some browser tests without their clock and the official intents without the production setting, and
 repeated both properly. No model request, migration or setting change. The owner approved the commit, the push and a backend deployment after CI.
+
+P18 release, 2026-12-27: Claude Code pushed the change and CI failed, because its new tests needed the private catalog. It had not tried them
+without that data. It corrected the tests, ran the whole suite in a clean clone, pushed again and deployed `b6c913e` after CI passed. The hosted checks
+found nothing that called for a rollback. No model request, migration or setting change.

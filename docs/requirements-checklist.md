@@ -4,7 +4,7 @@
 
 This section describes the app now. Everything below it is a dated record. Words such as "pending", "disabled" and "not deployed" there describe that date.
 
-Production: website on Vercel, backend on Render, backend at `ad0d702` and website at `76e54d3`, both since 2026-12-27, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
+Production: website on Vercel, backend on Render, backend at `b6c913e` and website at `76e54d3`, both since 2026-12-27, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
@@ -84,7 +84,7 @@ An open tab does not follow another tab by itself. It catches up at the next car
 
 `npm audit` names 9 packages (1 low, 7 moderate, 1 critical). The 0 recorded earlier that day covered production packages only. This fix changed no package. All are development tools, the local Vite server and the linter. The packages in the website itself have 0. The tools were not upgraded in this fix.
 
-### P18, 2026-12-27, tested locally
+### P18 release, 2026-12-27
 
 Backend only: [numbers, several dishes and follow-up questions](understanding.md#p18-2026-12-27-numbers-several-dishes-and-follow-up-questions). No migration, setting, website or package change, and no model request. `add_to_cart` has one new optional field, `also`. The eight tool names and every required field are the same.
 
@@ -97,6 +97,23 @@ Backend only: [numbers, several dishes and follow-up questions](understanding.md
 | Older multi-turn set | 107 of 115 turns, 0 violations |
 | Every text pattern, 350 characters of repeated words | one took about 160 ms, unchanged from the live version, the rest under 50 ms |
 | Six source files | unchanged |
+
+**Hosted, after the release at 19:42 IST.** Commit `b6c913e`, CI passed first. The commit before it, `cdc616d`, failed CI because 66 new tests need the private catalog, which GitHub does not have. They are now skipped there, like the older ones, so CI does not cover them. The app code is the same in both.
+
+| Hosted check, AI off | Result |
+| --- | --- |
+| P18: times, counts, several dishes, questions, kept limits | 20 of 20 |
+| Allergy wordings, limits, everyday orders, groups | all passed |
+| Order flow: review, approval, second approval above ₹2,000, tracking, cancellation | all passed |
+| Official intents | 34 of 40, 0 violations, the same six open |
+| README demo prompts, two cities | all passed |
+| MCP: official TypeScript client, and several dishes at once | all passed. Two restaurants in one call were refused and the cart stayed empty |
+| Missing or wrong bearer, REST and MCP | 401 |
+| Website in a real browser, desktop and phone | Sign-up, sign-in, address, cart, order, tracking and sign-out passed |
+
+The browser runs were not clean. Two desktop runs logged one reset connection each. In one probe, one of 60 requests to the website and one of 60 to the API through it timed out in the same second, while none of 60 sent directly to the backend did. A repeat had none in 80 each. The cause is not known. Two cart scripts also stopped on their own timing: one looked for the cart in a second tab up to 0.35 seconds too early, as in the run before this release, and one searched before it had left a restaurant's page.
+
+The usage ledger is identical before and after. AI was switched on once to test the switch, and no message was sent while it was on.
 
 ### P16 release, 2026-12-27
 
@@ -671,7 +688,7 @@ P5 scope as of 2026-12-22. The supplied v1 README and owner-confirmed challenge 
 | Treat catalog text as untrusted | All eight flagged descriptions preserved exactly. Deferred ORM field requires explicit loading. P5 excluded descriptions from MCP output. P6-R also excludes catalog content from Gemini |
 | POST /api/eval/token and eight required tools | [Issuance](api-contracts.md) verified with exact token envelope and fresh isolated identities. Live SDK discovery, ordering and cancellation passed |
 | Enforce profile, cart, budget and explicit consent including a second approval above ₹2,000 | [External host attestations and internal signed verification](security-design.md) tested separately. Genie host consent subsequently verified in P6-R |
-| Evaluate at least 25 supplied intents end to end for M6 | Pending at P5. Superseded: all 40 were later run offline and hosted. See [current status](#current-status-2026-12-26) |
+| Evaluate at least 25 supplied intents end to end for M6 | Pending at P5. Superseded: all 40 were later run offline and hosted. See [current status](#current-status-2026-12-27) |
 | Original challenge-window history and public source | Existing repository had no commits or remotes. Verified [public initial commit](https://github.com/krishbattula4/twiggy-genie/commit/3bc54e67d33ae85869d2b5e1aa0f41a0641f4dc5) on main with matching remote HEAD. No history rewritten |
 
 ## P5 verification
