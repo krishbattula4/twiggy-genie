@@ -106,7 +106,7 @@ _FORMS = [(name, re.compile(rf"(?:{shape})")) for name, shape in (
     ("remove", rf"(?:remove|delete|scrap|ditch|get rid of|lose) {_IT}(?: {_LEAVE})?"),
     ("remove", rf"(?:take|get|chuck|throw|toss|kick|pull) {_IT}(?: (?:off|out|{_LEAVE}"
                rf"|out {_LEAVE}))"),
-    ("remove", rf"(?:(?:{_IT}|cart se) )*(?:hata|hataa|nikal|nikaal|remove|delete) ?"
+    ("remove", rf"(?:(?:{_IT}|cart se) ){{0,4}}(?:hata|hataa|nikal|nikaal|remove|delete) ?"
                rf"(?:{_DO}|{_KAR})(?: (?:isko|usko|cart se))*"),
     ("swap", rf"(?:swap|replace|change|exchange|switch) {_IT} (?:with|for|to|by) {_THE}{_WHICH}"),
     ("swap", rf"(?:(?:swap|badal|change) {_KAR} )?{_IT} (?:ko )?{_THE}{_WHICH} se"

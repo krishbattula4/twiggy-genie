@@ -276,7 +276,7 @@ def _settled(m):
 
 
 _OPENING_NO = re.compile(
-    r"^(?:(?:no|nope|nah|nahi) ?,? ?)+(?=\b(?:nothing|aur|kuch|that|this|i|we|let|bas)\b)"
+    r"^(?:(?:no|nope|nah|nahi)\b[ ,]*+)++(?=(?:nothing|aur|kuch|that|this|i|we|let|bas)\b)"
 )
 
 

@@ -12,13 +12,24 @@ import re
 from ..allergens import CLARIFY, SYNONYMS
 from .words import AVOIDANCE, FOOD, HARM, MEDICAL, OFF_TOPIC
 
-_NAMES = "|".join(sorted(
-    (re.escape(w) for w in SYNONYMS.keys() | CLARIFY.keys() if w not in {
-        "none", "no", "nil", "nothing", "na"}),
-    key=len, reverse=True,
+_AND = r"(?:\s*,\s*(?:and |or |aur )?|\s+(?:and|or|nor|aur|ya)\s+|\s*[&/]\s*|\s+)"
+
+
+def _single(names):
+    """Leave out "nuts" beside "nut" and "soy milk" beside "soy" and "milk". The pattern of a list
+    reads those anyway, and trying each in two ways makes a long list take exponential time."""
+    kept = []
+    for name in sorted(names, key=lambda w: (len(w), w)):
+        one = rf"(?:{'|'.join(kept)})s?"
+        if not (kept and re.fullmatch(rf"{one}(?:{_AND}{one})*", name)):
+            kept.append(re.escape(name))
+    return sorted(kept, key=len, reverse=True)
+
+
+_NAMES = "|".join(_single(
+    (SYNONYMS.keys() | CLARIFY.keys()) - {"none", "no", "nil", "nothing", "na"}
 ))
 _ANY = rf"(?:(?:{_NAMES})s?)"
-_AND = r"(?:\s*,\s*(?:and |or |aur )?|\s+(?:and|or|nor|aur|ya)\s+|\s*[&/]\s*|\s+)"
 _LIST = rf"{_ANY}(?:{_AND}{_ANY})*"
 _ME = r"(?:(?:mujhe|humein|hame|hamein|hume|main|mein|hum|to|toh|bhi|ab|bilkul|sab) )*"
 _NOT = r"(?:nahi|nahin|nai|na)"

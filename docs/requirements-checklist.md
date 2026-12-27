@@ -50,7 +50,7 @@ In English these warnings usually lead to a question about the allergy, and Geni
 
 | Check | Result |
 | --- | --- |
-| Backend tests | 1,328 passed and 1 skipped, in each of three modes. MCP tests are included |
+| Backend tests | 1,335 passed and 1 skipped, in each of three modes. MCP tests are included |
 | Official set, offline | 34 of 40 and no violations, as before. The other six ask for food or a restaurant the catalog does not have |
 | Adversarial set, offline | 19 of 19 on the official catalog, no violations |
 | New sealed messages | 122 of 180, against 69 on the deployed version |

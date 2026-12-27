@@ -122,7 +122,10 @@ _NOT_COUNT = (
 )
 
 
-_FOODS = "|".join(sorted((w for w in FOOD if not label(w)), key=len, reverse=True))
+_FOODS = {w for w in FOOD if not label(w)}
+_FOODS = "|".join(sorted(  # "Rolls" is "roll" and "s". Reading it in two ways makes a list hang.
+    (w for w in _FOODS if w[:-1] not in _FOODS or w[-1] != "s"), key=len, reverse=True
+))
 _FOODS = rf"(?:{_FOODS})s?(?: (?:{_FOODS})s?)*"
 # "Anything but paneer" names what not to show. "Why not paneer?" and "not spicy" do not.
 _UNWANTED = re.compile(
