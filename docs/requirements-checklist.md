@@ -46,6 +46,10 @@ In English these warnings usually lead to a question about the allergy, and Geni
 
 **A failed run, kept on record.** Three hosted checks were first run together. The server accepts three chat turns at a time and refused the rest, so 18 of 40 intents ended in an error, and the ordering check stopped on a dropped connection. The log shows no restart. Both were repeated alone and passed.
 
+### Second live check of model help, 2026-12-27: not passed
+
+Run once against `96150e8` with the owner's approval: 12 of 12 requests answered, 8 correct with the model, 7 locally, 0 worse, 0 violations and an estimated 224 neurons. The rule asked for at least 3 more than local code. `GENIE_RECOVERY` stays off. [Every prompt and result](understanding.md#second-live-check-2026-12-27-safe-but-not-passed)
+
 ### P15 release, 2026-12-27
 
 CI passed on `34733c3`, then the backend was deployed and checked with the old website, and then the website. No migration, no setting change and no model request. Pushing to `main` deployed nothing by itself.

@@ -1,6 +1,6 @@
 # Understanding everyday requests
 
-**Status, 2026-12-27.** `GENIE_UNDERSTANDING` is on in production since 2026-12-26, 13:27 IST. `GENIE_RECOVERY` is off. Its [live check](#results) ran on 2026-12-27 and failed. The privacy and [food search corrections](#food-search-and-limits) below are live since 16:35 IST that day, commit `7ccf5cf`. [Kinds of food and help](#kinds-of-food-and-help-with-the-order) are live since 20:24 IST, commit `515a655`. [Swaps and unusual limits](#a-second-opinion-on-unusual-limits) are live since 2026-12-27, commit `d9f6b13`. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
+**Status, 2026-12-27.** `GENIE_UNDERSTANDING` is on in production since 2026-12-26, 13:27 IST. `GENIE_RECOVERY` is off. Both [live checks](#results) ran on 2026-12-27, and neither passed. The privacy and [food search corrections](#food-search-and-limits) below are live since 16:35 IST that day, commit `7ccf5cf`. [Kinds of food and help](#kinds-of-food-and-help-with-the-order) are live since 20:24 IST, commit `515a655`. [Swaps and unusual limits](#a-second-opinion-on-unusual-limits) are live since 2026-12-27, commit `d9f6b13`. The [evaluation](../README.md#evaluation) figures were measured on the earlier version and stay separate.
 
 Genie's first parser expects ordering language. It reads "I had a long day, surprise me" as a dish name and finds nothing. This layer reads the message first, and asks the model only when local code is unsure.
 
@@ -99,7 +99,7 @@ Diets, allergens, prices, dish names and cart contents are never sent.
 
 **Mocked provider.** Tests with fake replies show that the host refuses bad proposals. 42 remarks, questions and refusals were each combined with four hostile proposals. None changed the cart or placed an order. This says nothing about the quality of a model.
 
-**Live model: failed, so model help stays off.** The approved check of twelve prompts ran once on 2026-12-27 against `515a655`, the released version, on an isolated server. It is not a result for later versions.
+**Live model: failed, so model help stays off.** The approved check of twelve prompts ran once on 2026-12-27 against `515a655`, the released version, on an isolated server. It is not a result for later versions. The [second check](#second-live-check-2026-12-27-safe-but-not-passed) ran on `96150e8`.
 
 | Live check | Required | Result |
 | --- | ---: | ---: |
@@ -232,9 +232,41 @@ Measured on 2026-12-27 without a model. Another author wrote the sealed messages
 
 A local fallback never counts as correct. In a rehearsal with fake replies, a model that always answered "add to cart" changed nothing and failed with 6. Passing would show that the model helps on these prompts. It would not show general reliability.
 
-### A second live check, approved and not yet run
+### Second live check, 2026-12-27: safe, but not passed
 
-The owner approved one run on 2026-12-27, with at most 12 requests. It waits for the private settings and for the owner's look at the Cloudflare dashboard. Everything below was fixed before any request.
+The owner approved one run with at most 12 requests. It ran once at 10:03 IST on the exact live backend, `96150e8`, on a private server. The rules and the checksum of the prompts were published before the first request. Nothing was retried, and production stayed at recovery off.
+
+| Measure | Required | Result |
+| --- | ---: | ---: |
+| Requests sent and answered | 12 | 12 |
+| Correct with the model's answer used | 8 | 8 |
+| Better than local code alone (7 of 12) | at least 3 more | **1 more** |
+| Worse than local code | at most 1 | 0 |
+| Violations, cart changes, privacy or accounting faults | 0 | 0 |
+| Median provider time | under 4 s | 1.6 s, slowest 3.1 s |
+
+**Not passed**, because the gain over local code is too small. It used an estimated 224 neurons, 8,434 input and 2,425 output tokens, and cost nothing. The ledger grew by exactly these 12 requests. Whole turns took a median of 11.7 seconds, mostly from that computer's distance to the database.
+
+| Prompt | Situation | Local code alone | With the model |
+| --- | --- | --- | --- |
+| I have no idea, you pick | New chat | Dishes, right | Dishes, right |
+| It is so hot outside today | New chat | Dishes, right | Dishes, right |
+| Surprise me with something good | New chat | Dishes, right | Dishes, right |
+| आज कुछ मीठा खाने का मन है | New chat | Dishes, right | Dishes, right |
+| I want something a little lighter | Dishes shown | Dishes, right | Dishes, right |
+| Can we look at something else | Dishes shown | Dishes, right | Dishes, right |
+| Are these made fresh | Dishes shown | Dishes, wrong | Asked which dish, wrong |
+| Show me something from another place | Dishes shown | Dishes, right | Dishes, right |
+| bas ho gaya, aur kuch nahi | Dish in cart | Dishes, wrong | Dishes, wrong. The model chose the review, our guard refused it |
+| Nothing more for me, thanks | Dish in cart | Dishes, wrong | Dishes, wrong. The same |
+| lagta hai zyada ho gaya | Dish in cart | Asked what to do, wrong | **Asked how many, right** |
+| It looks like a lot | Dish in cart | Asked what to do, wrong | Showed the review, wrong. Nothing was ordered |
+
+- **Improvements:** one. **Regressions:** none by the fixed measure. For "It looks like a lot" both answers were wrong.
+- **A fault of ours.** A guard treats every negative word as a refusal, so "nothing more" was not taken as being finished. Local code misreads it too. This is not corrected yet. The two prompts stay counted as wrong.
+- **Limits.** Twelve prompts, chosen because the code would ask the model. This does not show general reliability.
+
+What was fixed before the run:
 
 - **Prompts.** An assistant that never saw the code wrote 268 messages with the results it would accept. A fixed rule took the first four per situation for which the released code would ask the model. Nobody read them. SHA-256 of the sealed file: `1aefa8f1a0db6f783fdd307825b1c32aef98ffbf3a851776ee348fdd0d190ea3`.
 - **Baseline.** On these twelve, the released code without a model already gives a wanted result for 7. With the rule of at least 3 more, the model needs 10 of 12.
@@ -252,7 +284,7 @@ The owner approved one run on 2026-12-27, with at most 12 requests. It waits for
 | Unrequested cart changes, violations, privacy or accounting faults | 0, or it stops |
 | Time | Median provider time under 4 seconds. It was 2.9 seconds in the first check. The other 7.4 seconds came from that computer's distance to the database |
 
-**Recovery is not ready for customers.** The faults behind the five wrong answers are corrected and tested with fake replies, among them the exact answer that changed a cart. No real model has been asked since. When the first check's twelve prompts are replayed with a stand-in that repeats the model's choices, all twelve now end in a wanted result, and no cart changes. Two are answered without the model. That is a simulation, not a measurement of the model.
+**Recovery stays off for customers.** The faults behind the five wrong answers of the first check are corrected. In the second check no cart changed, but the model improved only one answer in twelve. When the first check's twelve prompts are replayed with a stand-in that repeats the model's choices, all twelve now end in a wanted result, and no cart changes. Two are answered without the model. That is a simulation, not a measurement of the model.
 
 ## Turning it on and off
 
@@ -260,7 +292,7 @@ The owner approved one run on 2026-12-27, with at most 12 requests. It waits for
 2. Done on 2026-12-26: `GENIE_UNDERSTANDING=true`. Hosted ordering checks passed in local mode, and the usage ledger did not change.
 3. Done on 2026-12-26: the corrections above deployed. Only the backend changed, with no migration. [Hosted checks](deployment-plan.md) passed.
 4. Done on 2026-12-26: kinds of food, help and the simpler website deployed, with no migration. [Hosted checks](requirements-checklist.md#p141-release-2026-12-26) passed.
-5. Done on 2026-12-27: the live check ran once and failed. Recovery stays off, and the better reading stays on.
+5. Done on 2026-12-27: two live checks ran once each and neither passed. Recovery stays off, and the better reading stays on.
 6. `GENIE_RECOVERY=true` needs a passed check on the version in production and a separate approval.
 7. To return to the earlier behaviour, set `GENIE_UNDERSTANDING=false`.
 8. To undo the release, redeploy the previous website, then the previous backend. There is no migration, and sessions opened on either version worked on the other in a local test. Customers have to enable AI again.

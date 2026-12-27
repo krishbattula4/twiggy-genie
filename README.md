@@ -108,7 +108,7 @@ All figures are our own measurements, not organizer scores. The results measure 
 
 We observed zero constraint violations in all four.
 
-A newer layer for everyday requests, such as "I had a long day, surprise me", is on in production without model help since 2026-12-26. It raised a sealed set of 115 requests from 34 to 105 correct. The same author wrote that set. Letting the model help with unclear messages failed its live check on 2026-12-27, with 5 of 10 correct and one unrequested cart change, so that setting stays off. A later audit corrected how allergies, budgets and food names are read, and showed that unusual wordings can still be misread. See [Understanding everyday requests](docs/understanding.md).
+A newer layer for everyday requests, such as "I had a long day, surprise me", is on in production without model help since 2026-12-26. It raised a sealed set of 115 requests from 34 to 105 correct. The same author wrote that set. Letting the model help with unclear messages failed its live check on 2026-12-27, with 5 of 10 correct and one unrequested cart change. A [second check](docs/understanding.md#second-live-check-2026-12-27-safe-but-not-passed) on the current version was safe, with 8 of 12 correct and no cart change, but local code alone gets 7 and the rule asked for 3 more. That setting stays off. A later audit corrected how allergies, budgets and food names are read, and showed that unusual wordings can still be misread. See [Understanding everyday requests](docs/understanding.md).
 
 ### How Genie decides
 

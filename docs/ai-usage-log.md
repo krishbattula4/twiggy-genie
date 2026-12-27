@@ -370,4 +370,6 @@ log showed no restart: only the database had slept. No model request, migration 
 P15.1 release, 2026-12-27: the owner approved the push, the backend deployment and one live check with at most 12 model requests.
 Claude Code released the allergy correction and ran the hosted checks. Its first hosted runs overloaded the server because it ran
 too many at once, so they were repeated one at a time. A separate assistant that never saw the code wrote the messages for the live
-check, and Claude Code prepared the check without reading them. No model request, migration or setting change so far.
+check, and Claude Code prepared the check without reading them. The owner supplied the private settings and read the Cloudflare
+usage, 241.4 neurons before the run. The check then ran once with 12 model requests and an estimated 224 neurons. It was safe but
+did not pass: 8 correct against 7 for local code. Nothing was retried or scored again. No migration or production setting change.
