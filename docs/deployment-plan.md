@@ -4,7 +4,11 @@
 
 **Released 2026-12-26.** The consent line, consent that survives renewal and the [understanding layer](understanding.md#turning-it-on-and-off). `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off.
 
-**Released 2026-12-27, 09:17 IST. This is the current backend.** Foods that do something to the body count as [warnings](requirements-checklist.md#p151-release-2026-12-27), commit `96150e8`. Backend only: no migration, no setting change and no website change. The hosted checks passed. To undo it, redeploy the backend at `34733c3`. The website can stay.
+**Released 2026-12-27, 12:56 IST. This is the current backend.** [Remarks about an order](understanding.md#p16-2026-12-27-remarks-about-an-order), news that no longer empties a cart, and quick reading of long repeated messages, commit `ad0d702`. Backend only: no migration, no setting change and no website change. The [hosted checks](requirements-checklist.md#p16-release-2026-12-27) passed. To undo it, redeploy the backend at `96150e8`. That version is safe with ordinary messages, but it still has both faults named here.
+
+**Withdrawn 2026-12-27.** A first P16 release, commit `cfd4d22`, was live from 11:59 to 12:16 IST. During its hosted checks a [message that could hold up the server](understanding.md#p16-2026-12-27-remarks-about-an-order) was found, so the backend went back to `96150e8` until the correction had passed every test and CI. Do not redeploy `cfd4d22`.
+
+**Released 2026-12-27, 09:17 IST.** Foods that do something to the body count as [warnings](requirements-checklist.md#p151-release-2026-12-27), commit `96150e8`. Backend only: no migration, no setting change and no website change. The hosted checks passed. To undo it, redeploy the backend at `34733c3`. The website can stay.
 
 **Released 2026-12-27, morning. This is the current website.** [Everyday wordings and direct orders](understanding.md#everyday-wordings-and-direct-orders-p15), one group per attempt, waiting for a sleeping server, and stored photos, commit `34733c3`. Backend first, then the website, because the older backend refuses the new field for groups. No migration or setting change. The [hosted checks](requirements-checklist.md#p15-release-2026-12-27) passed except one allergy wording. To undo it, redeploy the website at `515a655` first, then the backend at `d9f6b13`.
 

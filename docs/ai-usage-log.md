@@ -380,3 +380,9 @@ Claude Code opened only after the code was fixed. The conversation set exposed a
 version too. Eight browser specs first failed because Claude Code had not given them the right tool address, and it reported one of
 them as passed by mistake. The whole suite was then repeated and passed. Before the release, new messages showed that the first
 correction had missed English, so it was extended and everything was tested again.
+
+P16 release, 2026-12-27: the owner approved the push and a backend deployment after CI, with no model request. Claude Code released
+`cfd4d22`, saw dropped connections in the hosted checks, looked for a cause and found that a pattern it had written could hold up the
+server. It went back to the previous version, corrected that pattern and three older kinds, tested everything again and released
+`ad0d702`. Its first correction changed how some allergy warnings were read. A comparison with the old patterns caught that before
+the commit. The pattern was not the cause of the dropped connections, which continued on the way to the website.

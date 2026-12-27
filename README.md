@@ -108,7 +108,7 @@ All figures are our own measurements, not organizer scores. The results measure 
 
 We observed zero constraint violations in all four.
 
-A newer layer for everyday requests, such as "I had a long day, surprise me", is on in production without model help since 2026-12-26. It raised a sealed set of 115 requests from 34 to 105 correct. The same author wrote that set. Letting the model help with unclear messages failed its live check on 2026-12-27, with 5 of 10 correct and one unrequested cart change. A [second check](docs/understanding.md#second-live-check-2026-12-27-safe-but-not-passed) on the current version was safe, with 8 of 12 correct and no cart change, but local code alone gets 7 and the rule asked for 3 more. That setting stays off. A later audit corrected how allergies, budgets and food names are read, and showed that unusual wordings can still be misread. See [Understanding everyday requests](docs/understanding.md).
+A newer layer for everyday requests, such as "I had a long day, surprise me", is on in production without model help since 2026-12-26. It raised a sealed set of 115 requests from 34 to 105 correct. The same author wrote that set. Letting the model help with unclear messages failed its live check on 2026-12-27, with 5 of 10 correct and one unrequested cart change. A [second check](docs/understanding.md#second-live-check-2026-12-27-safe-but-not-passed) on the next version was safe, with 8 of 12 correct and no cart change, but local code alone gets 7 and the rule asked for 3 more. That setting stays off. A later audit corrected how allergies, budgets and food names are read, and showed that unusual wordings can still be misread. The current version also understands remarks about an order: 122 of 180 new messages from a separate assistant, against 69 before. See [Understanding everyday requests](docs/understanding.md).
 
 ### How Genie decides
 
@@ -118,7 +118,7 @@ Genie is a hybrid agent. Local code parses each message. If the customer has opt
 
 - Each official intent runs in its own temporary account with its original text, profile and expected outcome. The scoring code is in `backend/evaluation`. It checks diet, allergens, budget, delivery time, city, relevance, confirmation and unexpected orders against the catalog.
 - The offline run on 2026-12-27 had AI off and used a disposable database. It passed 32 on 2026-12-23. IDs 10 and 40 expect a refusal or an alternative, and Genie now shows labelled alternatives.
-- The hosted run with AI off was repeated on 2026-12-27 after the release of `96150e8`, with the same score as the two releases before it. The same IDs are open as offline. A first attempt ran beside other test runs, went over the server's limit of three chat turns at a time and is not counted.
+- The hosted run with AI off was repeated on 2026-12-27 after the release of `ad0d702`, with the same score as the three releases before it. The same IDs are open as offline. After `96150e8`, a first attempt ran beside other test runs, went over the server's limit of three chat turns at a time and is not counted.
 - A second, looser measure is reported [separately](#the-six-open-intents) and is never used as the score.
 - The hosted runs on 2026-12-25 (UTC) used the same scoring against the deployed site. Nothing was retried or replaced.
 - A scenario counts as AI-assisted only if it passes and every model proposal it needed was accepted. A pass that relied on local fallback is reported separately.

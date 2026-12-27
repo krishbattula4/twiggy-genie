@@ -321,6 +321,12 @@ The first set was too easy to show the fault, and the second found that the firs
 P16 now treats a cart verb that reports something, or "empty" as a description, as news. "Empty it" and "I want this removed"
 still work.
 
+**One message could hold up the server.** The backend has one worker. A few search patterns could read the same word in two ways
+("nuts" as one name, or as "nut" and an "s"), so a message repeating such a word about 25 times took from seconds to far longer. P16 had
+added one such pattern, and three older kinds were live before it. Each word now has one reading. Ordinary text is read as before:
+5,902 real test sentences gave the same result, and among about 620,000 random ones only words that do not exist, such as "nutss",
+differed. A test now repeats every food and allergen name.
+
 **Why so little reaches the model.** Of the 180 sealed messages 12 reached it on the deployed version. Of the unclear ones that
 stayed, about three in four held a word outside the public list. The rest were about people, places, health or habits.
 

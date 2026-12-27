@@ -4,7 +4,7 @@
 
 This section describes the app now. Everything below it is a dated record. Words such as "pending", "disabled" and "not deployed" there describe that date.
 
-Production: website on Vercel, backend on Render, backend at `96150e8` and website at `34733c3`, both since 2026-12-27, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
+Production: website on Vercel, backend on Render, backend at `ad0d702` and website at `34733c3`, both since 2026-12-27, database on Neon at revision 0007. AI is on, and each customer opts in. `GENIE_UNDERSTANDING` is on and `GENIE_RECOVERY` is off. The model-assisted scores in the README were measured on the earlier version `158c212`.
 
 | Requirement | Status | Evidence |
 | --- | --- | --- |
@@ -46,7 +46,9 @@ In English these warnings usually lead to a question about the allergy, and Geni
 
 **A failed run, kept on record.** Three hosted checks were first run together. The server accepts three chat turns at a time and refused the rest, so 18 of 40 intents ended in an error, and the ordering check stopped on a dropped connection. The log shows no restart. Both were repeated alone and passed.
 
-### P16, 2026-12-27: local results, not released
+### P16 release, 2026-12-27
+
+Backend only, commit `ad0d702`. CI passed on that commit first. A first release, `cfd4d22`, was [withdrawn after 17 minutes](deployment-plan.md) and everything below was measured again on the corrected code. No migration, no setting change, no website change and no model request. The usage ledger is unchanged.
 
 | Check | Result |
 | --- | --- |
@@ -57,9 +59,17 @@ In English these warnings usually lead to a question about the allergy, and Geni
 | Private messages that would leave | 0 of 470, of which 160 are new and sealed |
 | Browser tests | 89 of 89, with the better reading on and off |
 | Dataset, lint, types, build, npm audit | Passed, 0 known vulnerabilities |
+| Long repeated messages | About 14,600 random ones, 0.16 seconds at most. Seven sent to the live backend took about a second each |
+| Hosted, all 40 official requests, AI off | 34 of 40 and no violations, the same six open |
+| Hosted, news, orders, limits, groups, order flow, allergies | 97 of 97 checks. 12 of them are news in three languages beside a filled cart, and none changed it |
+| Hosted website, desktop and phone | 24 of 24 checks on each |
+| Hosted MCP, official TypeScript client | 14 of 14 checks, all eight tools |
 
-Details are in [understanding](understanding.md#p16-2026-12-27-remarks-about-an-order). No model request, deployment, migration or
-setting change was made.
+Some connections to the website dropped during the hosted checks, and those conversations were repeated from the start. A probe at
+the same moments showed the static start page dropping too, while the backend kept answering directly. So the backend was not the
+cause. Whether it was Vercel or the network of the testing computer is not known.
+
+Details are in [understanding](understanding.md#p16-2026-12-27-remarks-about-an-order).
 
 ### Second live check of model help, 2026-12-27: not passed
 
