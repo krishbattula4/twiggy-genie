@@ -193,9 +193,30 @@ _INSIDE = re.compile(  # "Is there milk in it?" may well be asked for a reason.
 # "Egg would finish me", "milk ruins my day", "prawns got the better of my brother": the food does
 # something to somebody. Every such verb is a possible warning, except the clearly happy ones.
 _ACTS = re.compile(
-    rf"\b{_LIST} (?P<does>(?:(?!(?:and|or|with|for|to|please|show|give|get|send|bring|make|find|"
-    r"let|tell|suggest|recommend|order|want|need|i|we)\b)\w+ ){1,4}?)"
-    r"(?:me|us|him|her|them|my|our|his)\b"
+    rf"\b{_LIST} (?P<does>(?:(?!(?:and|or|with|for|to|please|show|give|get|send|bring|find|"
+    r"let|tell|suggest|recommend|order|want|need|i|we)\b)"
+    r"(?!make (?:me |us )?(?:a|an|some|it|this)\b)\w+ ){1,4}?)"
+    r"(?:me|us|him|her|them|my|our|his)\b(?P<then>(?: [\w']+){0,3})"
+)
+# "Prawn curry makes me smile", "milk makes my chai perfect". Only straight after make or give.
+_GLAD = re.compile(
+    r"^(?: (?:feel|so|very|really|truly|just|all))*"
+    r" (?:happy|happier|smile|grin|drool|hungry|hungrier|nostalgic|crave|strong|stronger|energy|"
+    r"joy|life|day|week|evening|mouth water\w*|heart (?:sing|happy|full|melt)|soul (?:sing|happy)|"
+    r"full|(?:chai|tea|coffee|curry|dessert|meal|snack|lunch|dinner|breakfast|biryani|dish) "
+    r"(?:perfect|better|complete|great|tasty|tastier|special))\b"
+)
+_CHEER = re.compile(r"\b(?:makes?|made|gives?|gave) $")
+_BODY = (
+    r"(?:throat|tongue|lips?|mouth|face|cheeks?|skin|eyes?|eyelids?|nose|ears?|chest|lungs?|"
+    r"airways?|windpipe|stomach|tummy|belly|gut|insides|hands?|body)"
+)
+# "Nuts make my throat close up", "my airway tightens after milk", "moongfali se gala band".
+_HURTS = re.compile(
+    rf"\b(?:makes?|made|making|leaves?|left) (?:(?:my|his|her|our|their|the|[\w']+'s) )"
+    rf"(?:\w+ )?{_BODY}\b(?! (?:water|happy|full|sing|smile|glow|warm)\w*)"
+    r"|\b(?:throat|airways?|windpipe|chest|gala|gale)(?: \w+)? "
+    r"(?:clos\w*|tight\w*|shut\w*|seiz\w*|constrict\w*|narrow\w*|block\w*|band|bandh|jam)\b"
 )
 _HAPPY = re.compile(
     r"\b(?:happy|smile|smiling|drool\w*|hungry|calls?|calling|cheers?|comforts?|remind\w*|suits?|"
@@ -204,7 +225,18 @@ _HAPPY = re.compile(
 
 
 def acts(text):
-    return any(not _HAPPY.search(found["does"]) for found in _ACTS.finditer(text))
+    return any(
+        not _HAPPY.search(found["does"])
+        and not (_CHEER.search(found["does"]) and _GLAD.search(found["then"]))
+        for found in _ACTS.finditer(text)
+    )
+
+
+def reactions(text):
+    """What a food does to a body, marked as a reaction. The menus' own foods only."""
+    if not re.search(rf"\b{_ANY}\b", text):
+        return text
+    return _HURTS.sub(lambda m: m[0] + " allergic reaction ", text)
 
 
 def put_away(m):

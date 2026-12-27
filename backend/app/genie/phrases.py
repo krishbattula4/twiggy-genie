@@ -11,7 +11,7 @@ import re
 import unicodedata
 
 from ..allergens import CLARIFY, label
-from .mentions import settle
+from .mentions import reactions, settle
 from .privacy import besides_order
 from .words import FOOD, GLUE, KNOWN, MEANINGS, ROMAN, TRANSLATE
 
@@ -549,6 +549,7 @@ def _avoided(text):
         r"(?:in|to|at)(?: the)? (?:hospital|er|icu|emergency(?: room)?|a ?and ?e)\b",
         lambda m: m[0] + " allergic reaction ", text,
     )
+    text = reactions(text)  # "Nuts make my throat close up"
     text = re.sub(  # Hay fever says nothing about food.
         r"\b(?:dust|pollen|cat|dog|pet|mosquito|dhool|smoke|perfume|penicillin) (?:allergy|"
         r"allergies)\b|\ballerg(?:ic|y) to (?:dust|pollen|cats?|dogs?|pets|perfume|smoke|"

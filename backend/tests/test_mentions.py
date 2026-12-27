@@ -184,3 +184,31 @@ def test_other_allergies_and_clean_results_ask_nothing():
         assert not words & {"allergy", "allergic", "problem"}, text
     assert "allergy" in message("dust and egg allergy").text
     assert "jain" in message("We follow Jainism at home").words
+
+
+@pytest.mark.parametrize("text", [
+    "nuts make my throat close up, show dessert", "eggs make me nauseous, show breakfast",
+    "nuts make my throat tighten, show snacks", "my airway tightens after milk, show rice",
+    "moongfali se gala band ho jata hai, chaat dikhao", "prawns make my wife's skin flare up",
+    "eggs make us both queasy, show rice", "peanuts make my lips tingle",
+])
+def test_a_food_that_harms_the_body_is_never_waved_through(text):
+    m = message(text)
+    known = limits(text)
+    assert known[1] or known[3] or Assistant.harmed(m) or put_away(m) or not welcomed(m)
+    assert "reaction" in m.words or put_away(m)
+
+
+@pytest.mark.parametrize("text", [
+    "prawn curry makes me smile, show prawn curry", "milk makes my chai perfect, show snacks",
+    "egg biryani makes my heart sing", "eggs make me happy, show breakfast",
+    "make me an egg biryani", "peanuts make my mouth water, show chaat",
+])
+def test_a_food_that_makes_someone_happy_is_no_warning(text):
+    m = message(text)
+    assert not put_away(m) and "reaction" not in m.words
+
+
+def test_a_reaction_in_plain_words_keeps_the_food_away(demo):
+    event = demo.run("nuts make my throat close up, show me something sweet")
+    assert "recommendations" not in event and "clarification_required" in event
