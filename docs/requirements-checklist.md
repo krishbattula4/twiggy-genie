@@ -82,7 +82,7 @@ The server confirms a single change after about 200 to 300 ms, as before. After 
 
 An open tab does not follow another tab by itself. It catches up at the next cart change, with the refresh button or after signing in again. That was so before.
 
-`npm audit` now names 9 packages (1 low, 7 moderate, 1 critical), after 0 earlier. This fix changed no package. All are development tools, the local Vite server and the linter. The packages in the website itself have 0. The tools were not upgraded in this fix.
+`npm audit` names 9 packages (1 low, 7 moderate, 1 critical). The 0 recorded earlier that day covered production packages only. This fix changed no package. All are development tools, the local Vite server and the linter. The packages in the website itself have 0. The tools were not upgraded in this fix.
 
 ### P16 release, 2026-12-27
 
@@ -96,7 +96,7 @@ Backend only, commit `ad0d702`. CI passed on that commit first. A first release,
 | New sealed messages | 122 of 180, against 69 on the deployed version |
 | Private messages that would leave | 0 of 470, of which 160 are new and sealed |
 | Browser tests | 89 of 89, with the better reading on and off |
-| Dataset, lint, types, build, npm audit | Passed, 0 known vulnerabilities |
+| Dataset, lint, types, build, npm audit | Passed, 0 known vulnerabilities in production packages only |
 | Long repeated messages | About 14,600 random ones, 0.16 seconds at most. Seven sent to the live backend took about a second each |
 | Hosted, all 40 official requests, AI off | 34 of 40 and no violations, the same six open |
 | Hosted, news, orders, limits, groups, order flow, allergies | 97 of 97 checks. 12 of them are news in three languages beside a filled cart, and none changed it |
